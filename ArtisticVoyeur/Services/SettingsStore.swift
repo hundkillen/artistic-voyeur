@@ -60,6 +60,27 @@ final class SettingsStore {
         didSet { defaults.set(chatSeesImage, forKey: "chatSeesImage") }
     }
 
+    /// Edited character card instructions, by `PromptBuilder.CardPromptKind` raw value. Missing = default.
+    private var cardPrompts: [String: String] {
+        didSet { defaults.set(cardPrompts, forKey: "cardPrompts") }
+    }
+
+    func cardPrompt(_ kind: PromptBuilder.CardPromptKind) -> String {
+        cardPrompts[kind.rawValue] ?? kind.defaultText
+    }
+
+    func setCardPrompt(_ text: String, for kind: PromptBuilder.CardPromptKind) {
+        if text == kind.defaultText { cardPrompts[kind.rawValue] = nil } else { cardPrompts[kind.rawValue] = text }
+    }
+
+    func isCardPromptCustomized(_ kind: PromptBuilder.CardPromptKind) -> Bool {
+        cardPrompts[kind.rawValue] != nil
+    }
+
+    func restoreCardPrompt(_ kind: PromptBuilder.CardPromptKind) {
+        cardPrompts[kind.rawValue] = nil
+    }
+
     /// Creator name written into exported character cards.
     var cardCreator: String {
         didSet { defaults.set(cardCreator, forKey: "cardCreator") }
@@ -76,6 +97,7 @@ final class SettingsStore {
     }
 
     init() {
+        cardPrompts = defaults.dictionary(forKey: "cardPrompts") as? [String: String] ?? [:]
         cardCreator = defaults.string(forKey: "cardCreator") ?? ""
         assistantName = defaults.string(forKey: "assistantName") ?? "Tom"
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))

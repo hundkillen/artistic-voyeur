@@ -493,7 +493,7 @@ final class AnalysisController {
     }
 
     /// The richest prompt, used as a detailed description of the image.
-    private var appearanceText: String? {
+    var appearanceText: String? {
         results.max { $0.prompt.count < $1.prompt.count }?.prompt
     }
 
@@ -501,7 +501,7 @@ final class AnalysisController {
     func scanTraits(library: [String], settings: SettingsStore, provider override: AIProviderKind? = nil) {
         lastAction = .custom { [weak self] in self?.scanTraits(library: library, settings: settings, provider: $0) }
         guard let image, !library.isEmpty else { return }
-        let instructions = PromptBuilder.cardTraitScanInstructions(traits: library)
+        let instructions = PromptBuilder.cardTraitScanInstructions(traits: library, guidance: settings.cardPrompt(.scan))
         perform(.card("Scanning the image for traits…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()
@@ -520,7 +520,7 @@ final class AnalysisController {
     func extractCustomTraits(settings: SettingsStore, provider override: AIProviderKind? = nil) {
         lastAction = .custom { [weak self] in self?.extractCustomTraits(settings: settings, provider: $0) }
         guard let image else { return }
-        let instructions = PromptBuilder.cardTraitExtractInstructions(existing: card.customTraits)
+        let instructions = PromptBuilder.cardTraitExtractInstructions(existing: card.customTraits, guidance: settings.cardPrompt(.extract))
         perform(.card("Extracting traits from the image…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()
@@ -540,7 +540,7 @@ final class AnalysisController {
         lastAction = .custom { [weak self] in self?.generateCard(settings: settings, provider: $0) }
         guard let image else { return }
         if card.creator.isEmpty, !settings.cardCreator.isEmpty { card.creator = settings.cardCreator }
-        let instructions = PromptBuilder.cardGenerateInstructions(card: card, appearance: appearanceText)
+        let instructions = PromptBuilder.cardGenerateInstructions(card: card, appearance: appearanceText, guidance: settings.cardPrompt(.generate))
         perform(.card("Writing your character…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()
@@ -564,7 +564,7 @@ final class AnalysisController {
     func regenerate(_ field: CardField, settings: SettingsStore, provider override: AIProviderKind? = nil) {
         lastAction = .custom { [weak self] in self?.regenerate(field, settings: settings, provider: $0) }
         guard let image else { return }
-        let instructions = PromptBuilder.cardRegenerateInstructions(field: field, card: card, appearance: appearanceText)
+        let instructions = PromptBuilder.cardRegenerateInstructions(field: field, card: card, appearance: appearanceText, guidance: settings.cardPrompt(.regenerate))
         perform(.card("Rewriting \(field.title.lowercased())…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()

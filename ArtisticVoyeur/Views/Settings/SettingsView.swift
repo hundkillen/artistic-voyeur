@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case general, providers, targets, mods, traits, analysisPrompt
+    case general, providers, targets, mods, traits, analysisPrompt, cardPrompts
     static let storageKey = "settingsTab"
 }
 
@@ -27,6 +27,9 @@ struct SettingsView: View {
             }
             Tab("Analysis Prompt", systemImage: "text.quote", value: SettingsTab.analysisPrompt) {
                 AnalysisPromptSettingsView()
+            }
+            Tab("Card Prompts", systemImage: "person.text.rectangle", value: SettingsTab.cardPrompts) {
+                CardPromptsSettingsView()
             }
         }
         .scenePadding(.minimum)

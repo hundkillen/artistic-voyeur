@@ -15,6 +15,7 @@ struct CharacterCardView: View {
     @State private var renameText = ""
     @State private var exportDocument: CardPNGDocument?
     @State private var exportError: String?
+    @State private var showingPrompt = false
 
     var body: some View {
         @Bindable var controller = controller
@@ -67,6 +68,7 @@ struct CharacterCardView: View {
         ) { result in
             if case .failure(let error) = result { exportError = error.localizedDescription }
         }
+        .sheet(isPresented: $showingPrompt) { CardPromptSheet() }
         .alert("Couldn't export the card", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -244,6 +246,18 @@ struct CharacterCardView: View {
             .controlSize(.extraLarge)
             .disabled(controller.isBusy || controller.image == nil)
             .help("Write 3 options each for name, bio, scenario, personality and first message")
+
+            HStack {
+                Spacer()
+                Button {
+                    showingPrompt = true
+                } label: {
+                    Label("View Prompt", systemImage: "text.quote")
+                }
+                .buttonStyle(.link)
+                .help("See and edit the instructions sent to the AI")
+            }
+            .font(.callout)
         }
         .padding(18)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))

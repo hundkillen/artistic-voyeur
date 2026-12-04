@@ -250,53 +250,38 @@ enum PromptBuilder {
 
     // MARK: Character cards
 
-    /// Rules for every character card request.
-    static let cardGuardrails = """
-    Rules:
-    - Every character must be an adult (18 or older). If the person in the image appears to be under 18, do not \
-    create the character: reply with {"refusal": "minor"} and nothing else.
-    - Never identify a real person from their appearance or use a real person's name. Treat the subject as an \
-    original character, unless the name hint names a fictional character, in which case write that character.
-    - Keep the writing non-explicit.
-    """
+    /// The editable instruction blocks for character cards (Settings → Card Prompts).
+    enum CardPromptKind: String, CaseIterable, Identifiable, Sendable {
+        case generate, regenerate, scan, extract
 
-    /// Which library traits clearly apply to the image.
-    static func cardTraitScanInstructions(traits: [String]) -> String {
-        """
-        Look at the attached image. From this list of character traits, pick only the ones that clearly apply to \
-        the main character in the image:
-        \(traits.map { "- \($0)" }.joined(separator: "\n"))
+        var id: String { rawValue }
 
-        \(cardGuardrails)
-        Reply with ONLY a JSON object, no markdown: {"traits": ["<trait copied exactly from the list>", ...]}
-        """
-    }
+        var title: String {
+            switch self {
+            case .generate: "Generate"
+            case .regenerate: "Regenerate Field"
+            case .scan: "Scan Image"
+            case .extract: "Extract Traits"
+            }
+        }
 
-    /// Specific, consistent visual traits for the character.
-    static func cardTraitExtractInstructions(existing: [String]) -> String {
-        """
-        Look at the attached image and list 5 to 10 specific, consistent visual traits of the main character that \
-        should stay the same in every depiction: hair (color, length, style), eyes, skin, build, distinctive \
-        clothing, accessories, marks or tattoos. Be concrete, e.g. "slicked-back platinum blond hair", \
-        "gold eagle shoulder pauldrons". Each trait is a short phrase. \
-        \(existing.isEmpty ? "" : "Skip anything already covered by: " + existing.joined(separator: "; ") + ".")
+        var explanation: String {
+            switch self {
+            case .generate: "Writes 3 options for every field, plus tags and example dialogue."
+            case .regenerate: "Writes 3 new options for one field, consistent with the rest of the card."
+            case .scan: "Picks which of your library traits apply to the image."
+            case .extract: "Suggests specific, consistent visual traits from the image."
+            }
+        }
 
-        \(cardGuardrails)
-        Reply with ONLY a JSON object, no markdown: {"traits": ["...", "..."]}
-        """
-    }
-
-    /// Context shared by full generation and single-field regeneration.
-    private static func cardContext(card: CharacterCard, appearance: String?) -> String {
-        var lines: [String] = []
-        if let appearance, !appearance.isEmpty { lines.append("Detailed description of the image:\n\(appearance)") }
-        if !card.includedTraits.isEmpty { lines.append("Selected traits to include in the bio: " + card.includedTraits.joined(separator: ", ")) }
-        if !card.customTraits.isEmpty { lines.append("Consistent traits that must appear in the bio's appearance section: " + card.customTraits.joined(separator: "; ")) }
-        let nameHint = card.nameHint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let scenarioHint = card.scenarioHint.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !nameHint.isEmpty { lines.append("Name hint: \(nameHint)") }
-        if !scenarioHint.isEmpty { lines.append("Scenario hint: \(scenarioHint)") }
-        return lines.joined(separator: "\n\n")
+        var defaultText: String {
+            switch self {
+            case .generate: PromptBuilder.defaultCardGenerate
+            case .regenerate: PromptBuilder.defaultCardRegenerate
+            case .scan: PromptBuilder.defaultCardScan
+            case .extract: PromptBuilder.defaultCardExtract
+            }
+        }
     }
 
     private static let cardFieldGuide = """
@@ -311,17 +296,69 @@ enum PromptBuilder {
     Use {{char}} and {{user}} exactly; never write {{user}}'s actions or words beyond the opening setup. 80 to 200 words.
     """
 
-    /// Three options for every field, plus tags and example dialogue.
-    static func cardGenerateInstructions(card: CharacterCard, appearance: String?) -> String {
+    static let defaultCardGenerate = """
+    You write character cards for AI roleplay chat. Create a character based on the attached image.
+
+    \(cardFieldGuide)
+
+    Write 3 clearly different options for each field. Also write 4 to 8 short lowercase tags and an example \
+    dialogue in the <START> format (each block starts with <START>, lines begin with {{user}}: or {{char}}:).
+    Keep the writing non-explicit.
+    """
+
+    static let defaultCardRegenerate = """
+    You write character cards for AI roleplay chat, based on the attached image.
+
+    \(cardFieldGuide)
+
+    Write 3 new, clearly different options for the requested field only, consistent with the card so far.
+    Keep the writing non-explicit.
+    """
+
+    static let defaultCardScan = """
+    Look at the attached image. From the list of character traits below, pick only the ones that clearly apply \
+    to the main character in the image.
+    """
+
+    static let defaultCardExtract = """
+    Look at the attached image and list 5 to 10 specific, consistent visual traits of the main character that \
+    should stay the same in every depiction: hair (color, length, style), eyes, skin, build, distinctive clothing, \
+    accessories, marks or tattoos. Be concrete, e.g. "slicked-back platinum blond hair", "gold eagle shoulder \
+    pauldrons". Each trait is a short phrase.
+    """
+
+    /// The two hard rules. Always appended and not editable.
+    static let cardGuardrails = """
+    Rules:
+    - Every character must be an adult (18 or older). If the person in the image appears to be under 18, do not \
+    create the character: reply with {"refusal": "minor"} and nothing else.
+    - Never identify a real person from their appearance or use a real person's name. Treat the subject as an \
+    original character, unless the name hint names a fictional character, in which case write that character.
+    """
+
+    /// Data injected from the card editor (always added).
+    private static func cardContext(card: CharacterCard, appearance: String?) -> String {
+        var lines: [String] = []
+        if let appearance, !appearance.isEmpty { lines.append("Detailed description of the image:\n\(appearance)") }
+        if !card.includedTraits.isEmpty { lines.append("Selected traits to include in the bio: " + card.includedTraits.joined(separator: ", ")) }
+        if !card.customTraits.isEmpty { lines.append("Consistent traits that must appear in the bio's appearance section: " + card.customTraits.joined(separator: "; ")) }
+        let nameHint = card.nameHint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scenarioHint = card.scenarioHint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !nameHint.isEmpty { lines.append("Name hint: \(nameHint)") }
+        if !scenarioHint.isEmpty { lines.append("Scenario hint: \(scenarioHint)") }
+        return lines.isEmpty ? "(No traits or hints given.)" : lines.joined(separator: "\n\n")
+    }
+
+    private static func guidance(_ text: String, default fallback: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+
+    // Locked sections (shown read-only in Settings).
+
+    static func cardGenerateLocked(card: CharacterCard, appearance: String?) -> String {
         """
-        You write character cards for AI roleplay chat. Create a character based on the attached image.
-
         \(cardContext(card: card, appearance: appearance))
-
-        \(cardFieldGuide)
-
-        Write 3 clearly different options for each field. Also write 4 to 8 short lowercase tags and an example \
-        dialogue in the <START> format (each block starts with <START>, lines begin with {{user}}: or {{char}}:).
 
         \(cardGuardrails)
         Reply with ONLY a JSON object, no markdown:
@@ -330,24 +367,55 @@ enum PromptBuilder {
         """
     }
 
-    /// Three fresh options for one field, consistent with the rest of the card.
-    static func cardRegenerateInstructions(field: CardField, card: CharacterCard, appearance: String?) -> String {
+    static func cardRegenerateLocked(field: CardField, card: CharacterCard, appearance: String?) -> String {
         let current = CardField.allCases.filter { $0 != field && !card.text($0).isEmpty }
             .map { "\($0.title): \(card.text($0))" }.joined(separator: "\n\n")
         return """
-        You write character cards for AI roleplay chat, based on the attached image.
-
         \(cardContext(card: card, appearance: appearance))
 
         The card so far:
         \(current.isEmpty ? "(nothing yet)" : current)
 
-        \(cardFieldGuide)
-
-        Write 3 new, clearly different options for the field "\(field.jsonKey)" only, consistent with the card so far.
+        Field to write: "\(field.jsonKey)" (3 options).
 
         \(cardGuardrails)
         Reply with ONLY a JSON object, no markdown: {"options": ["", "", ""]}
         """
+    }
+
+    static func cardScanLocked(traits: [String]) -> String {
+        """
+        Traits:
+        \(traits.isEmpty ? "(none)" : traits.map { "- \($0)" }.joined(separator: "\n"))
+
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown: {"traits": ["<trait copied exactly from the list>", ...]}
+        """
+    }
+
+    static func cardExtractLocked(existing: [String]) -> String {
+        """
+        \(existing.isEmpty ? "" : "Skip anything already covered by: " + existing.joined(separator: "; ") + "\n\n")\
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown: {"traits": ["...", "..."]}
+        """
+    }
+
+    // Full instructions = editable guidance + locked part.
+
+    static func cardGenerateInstructions(card: CharacterCard, appearance: String?, guidance text: String = defaultCardGenerate) -> String {
+        guidance(text, default: defaultCardGenerate) + "\n\n" + cardGenerateLocked(card: card, appearance: appearance)
+    }
+
+    static func cardRegenerateInstructions(field: CardField, card: CharacterCard, appearance: String?, guidance text: String = defaultCardRegenerate) -> String {
+        guidance(text, default: defaultCardRegenerate) + "\n\n" + cardRegenerateLocked(field: field, card: card, appearance: appearance)
+    }
+
+    static func cardTraitScanInstructions(traits: [String], guidance text: String = defaultCardScan) -> String {
+        guidance(text, default: defaultCardScan) + "\n\n" + cardScanLocked(traits: traits)
+    }
+
+    static func cardTraitExtractInstructions(existing: [String], guidance text: String = defaultCardExtract) -> String {
+        guidance(text, default: defaultCardExtract) + "\n\n" + cardExtractLocked(existing: existing)
     }
 }

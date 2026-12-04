@@ -52,6 +52,7 @@
 		CAD2A142B64C13FFE367AFC8 /* TraitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3278C64CB106448A1C263AE3 /* TraitStore.swift */; };
 		CC6B2794F4766D35E45B4165 /* AnalysisController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4904083005682FBA14F33C52 /* AnalysisController.swift */; };
 		CE2179CC02BE07445876CB70 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539FEB064D0FCA2A3E58566E /* WelcomeView.swift */; };
+		D01AC2E7EEB6044099F44318 /* CardPromptsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8597E950DEF2F7B6FEF6796E /* CardPromptsSettingsView.swift */; };
 		D45C47286C2EFD240173F141 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F806FA42F2E2874FBDA7B18E /* SettingsView.swift */; };
 		DB997F9F40E510CDF46E9D55 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67DBFFA888CD7B16B132379A /* HistoryStore.swift */; };
 		DE68A7997D20C9D3655D7B1C /* FlowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BF86CEE975341D602A82196 /* FlowLayout.swift */; };
@@ -96,6 +97,7 @@
 		7A51680814063E113875AAEC /* PromptBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptBuilder.swift; sourceTree = "<group>"; };
 		7CBC0B30D698CF6FD3E7DC5C /* AnalysisPromptSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisPromptSettingsView.swift; sourceTree = "<group>"; };
 		7FC65039F1A71A5749B27031 /* DropZoneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropZoneView.swift; sourceTree = "<group>"; };
+		8597E950DEF2F7B6FEF6796E /* CardPromptsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardPromptsSettingsView.swift; sourceTree = "<group>"; };
 		882BA7F0CEA7234DD5C5B53D /* ImageImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageImporter.swift; sourceTree = "<group>"; };
 		887F07C42A4D29647C022B72 /* AIProviderKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderKind.swift; sourceTree = "<group>"; };
 		8A6F0148590C1CD9C4D82479 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 			isa = PBXGroup;
 			children = (
 				7CBC0B30D698CF6FD3E7DC5C /* AnalysisPromptSettingsView.swift */,
+				8597E950DEF2F7B6FEF6796E /* CardPromptsSettingsView.swift */,
 				79F22AA221720BD8972AE00B /* ModDraftSheet.swift */,
 				F4B0C6B763678574D635E391 /* ModsSettingsView.swift */,
 				6DCC5D9113448B43316A5364 /* ProvidersSettingsView.swift */,
@@ -357,6 +360,7 @@
 				69FBBACDA4CAAAF7E6B58063 /* AppCommands.swift in Sources */,
 				F9FE2CBE1C9055506FD1EFDB /* AppFiles.swift in Sources */,
 				413DDB20E56B46628ADEC899 /* ArtisticVoyeurApp.swift in Sources */,
+				D01AC2E7EEB6044099F44318 /* CardPromptsSettingsView.swift in Sources */,
 				AA8803A1E54D7C61759E6927 /* CharacterCard.swift in Sources */,
 				5D3285E0D39FFA292137A612 /* CharacterCardPNG.swift in Sources */,
 				75306AB1C06B753579907E45 /* CharacterCardView.swift in Sources */,
