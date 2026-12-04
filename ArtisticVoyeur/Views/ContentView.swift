@@ -25,9 +25,9 @@ struct ContentView: View {
         }
         .background(PasteImageMonitor { controller.pasteFromClipboard() })
         .overlay {
-            // Everything above is already loaded; the intro only covers it briefly.
+            // Everything above is already loaded; the welcome screen only covers it.
             if showIntro && settings.playIntro {
-                IntroView {
+                WelcomeView {
                     showIntro = false
                 }
                 .transition(.opacity)

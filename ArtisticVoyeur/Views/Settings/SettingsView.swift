@@ -42,9 +42,9 @@ struct GeneralSettingsView: View {
         @Bindable var settings = settings
         Form {
             Section {
-                Toggle("Play intro on launch", isOn: $settings.playIntro)
+                Toggle("Show welcome screen on launch", isOn: $settings.playIntro)
             } footer: {
-                Text("A short animation when the app opens. Click or press any key to skip it. With Reduce Motion on, it's a simple fade.")
+                Text("Shown when the app opens. Get Started, Skip Intro, Esc or Return close it, and dropping an image starts right away.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
