@@ -43,6 +43,8 @@ struct SidebarView: View {
     @State private var selection: Set<UUID> = []
     @State private var query = ""
     @State private var pendingDelete: Set<UUID> = []
+    /// History starts folded in on every launch.
+    @State private var isExpanded = false
 
     var body: some View {
         if settings.lockHistory && !HistoryLock.shared.isUnlocked {
@@ -90,15 +92,31 @@ struct SidebarView: View {
             }
 
             if !history.entries.isEmpty {
-                Label("History", systemImage: "clock.arrow.circlepath")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.top, 4)
-                    .selectionDisabled()
-                    .listRowSeparator(.hidden)
-                    .help("Every analysis is saved here automatically")
+                // Collapsed on every launch: click to fold History out.
+                Button {
+                    withAnimation(.snappy) { isExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                            .font(.title3.weight(.semibold))
+                        Spacer()
+                        Text("\(history.entries.count)")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+                .selectionDisabled()
+                .listRowSeparator(.hidden)
+                .help(isExpanded ? "Fold History in" : "Fold History out")
             }
 
+            if isExpanded || !query.isEmpty {
             ForEach(groups, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.entries) { entry in
@@ -106,6 +124,7 @@ struct SidebarView: View {
                             .tag(entry.id)
                     }
                 }
+            }
             }
         }
         .listStyle(.sidebar)
