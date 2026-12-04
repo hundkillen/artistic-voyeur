@@ -90,6 +90,9 @@ private struct ReferenceTile: View {
                         }
                         .frame(maxWidth: 280, maxHeight: 180)
                         .frame(width: 280, height: 180)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onEdit)
+                        .help("Click to edit what's sent (and drag the pose)")
                         .background(.quaternary.opacity(0.5))
                         .clipShape(.rect(cornerRadius: 14))
                 }
@@ -212,6 +215,7 @@ private struct AddReferenceTile: View {
 /// The detected skeleton drawn over a reference (for checking).
 struct PoseOverlay: View {
     let pose: PoseData
+    var handleSize: CGFloat = 6
 
     var body: some View {
         Canvas { context, size in
@@ -227,7 +231,11 @@ struct PoseOverlay: View {
             }
             for name in pose.joints.keys {
                 guard let p = point(name) else { continue }
-                context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
+                let r = handleSize / 2
+                context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: handleSize, height: handleSize)), with: .color(.white))
+                if handleSize > 6 {
+                    context.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: handleSize, height: handleSize)), with: .color(.accentColor), lineWidth: 2)
+                }
             }
         }
         .allowsHitTesting(false)

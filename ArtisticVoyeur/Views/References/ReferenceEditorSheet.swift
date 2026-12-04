@@ -23,7 +23,7 @@ struct ReferenceEditorSheet: View {
             case .head: "Drag to draw the area sent for face, hair, expression and makeup."
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
-            case .pose: "Your Mac found this pose. Only the stick figure and a description are sent, never the photo. Click a limb to mark it toward or away from the camera."
+            case .pose: "Drag the white dots to reshape the pose. Click an arm or leg to mark it toward or away from the camera. Only the stick figure and a description are sent, never the photo."
             }
         }
     }
@@ -37,6 +37,9 @@ struct ReferenceEditorSheet: View {
     @State private var isBuilding = false
     @State private var exportPose: CardPNGDocument?
     @State private var lastPoint: CGPoint?
+    /// The joint being dragged in the Pose tool.
+    @State private var dragJoint: String?
+    @State private var poseUndo: [PoseData] = []
 
     private var index: Int? { controller.references.firstIndex { $0.id == referenceID } }
 
@@ -120,7 +123,7 @@ struct ReferenceEditorSheet: View {
 
                 if tool == .pose, let pose = reference.pose {
                     ZStack {
-                        PoseOverlay(pose: pose)
+                        PoseOverlay(pose: pose, handleSize: 12)
                         LimbDepthMarkers(pose: pose, perspective: reference.perspective)
                     }
                     .frame(width: fitted.width, height: fitted.height)
@@ -149,6 +152,22 @@ struct ReferenceEditorSheet: View {
                     currentStroke.append(point)
                 case .pose:
                     lastPoint = point
+                    guard let index, var pose = controller.references[index].pose else { break }
+                    if dragJoint == nil, hypot(value.translation.width, value.translation.height) > 3 {
+                        // Start dragging the joint nearest the press (within ~20 pt).
+                        let start = value.startLocation
+                        dragJoint = pose.joints.min { a, b in
+                            hypot(fitted.minX + a.value.x * fitted.width - start.x, fitted.minY + a.value.y * fitted.height - start.y)
+                                < hypot(fitted.minX + b.value.x * fitted.width - start.x, fitted.minY + b.value.y * fitted.height - start.y)
+                        }.flatMap { j in
+                            hypot(fitted.minX + j.value.x * fitted.width - start.x, fitted.minY + j.value.y * fitted.height - start.y) < 20 ? j.key : nil
+                        }
+                        if dragJoint != nil { poseUndo.append(pose) }
+                    }
+                    if let joint = dragJoint {
+                        pose.joints[joint] = point
+                        controller.references[index].pose = pose
+                    }
                 }
             }
             .onEnded { _ in
@@ -165,8 +184,12 @@ struct ReferenceEditorSheet: View {
                         controller.references[index].coverStrokes.append(CoverStroke(points: currentStroke, radius: brushRadius))
                     }
                 case .pose:
-                    // A click (not a drag) on a limb cycles its depth.
-                    if let start = dragStart ?? lastPoint, let pose = controller.references[index].pose,
+                    if dragJoint != nil, var pose = controller.references[index].pose {
+                        // Re-describe the edited pose; the stick figure sent follows the joints.
+                        let ref = controller.references[index]
+                        pose.description = ReferenceVision.describe(pose.joints, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
+                        controller.references[index].pose = pose
+                    } else if let start = dragStart ?? lastPoint, let pose = controller.references[index].pose,
                        let limb = ReferenceVision.limb(at: start, pose: pose,
                                                        aspect: Double(controller.references[index].pixelWidth) / Double(max(controller.references[index].pixelHeight, 1))) {
                         let current = controller.references[index].perspective.limbDepth[limb] ?? .neutral
@@ -174,6 +197,7 @@ struct ReferenceEditorSheet: View {
                     }
                 }
                 lastPoint = nil
+                dragJoint = nil
                 dragStart = nil
                 dragRect = nil
                 currentStroke = []
@@ -251,6 +275,18 @@ struct ReferenceEditorSheet: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 Spacer()
+                Button("Undo Move") {
+                    if let index, let last = poseUndo.popLast() { controller.references[index].pose = last }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(poseUndo.isEmpty)
+                Button(reference.pose == nil ? "Add Default Figure" : "Reset to Default Figure") {
+                    if let index {
+                        if let p = controller.references[index].pose { poseUndo.append(p) }
+                        controller.references[index].pose = ReferenceVision.defaultFigure(aspect: Double(reference.pixelWidth) / Double(max(reference.pixelHeight, 1)))
+                    }
+                }
+                .help("A neutral standing figure you can drag into shape")
                 Button {
                     if let data = controller.posePNG(for: referenceID) { exportPose = CardPNGDocument(data: data) }
                 } label: {

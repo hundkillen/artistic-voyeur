@@ -191,6 +191,23 @@ enum ReferenceVision {
         return CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
     }
 
+    /// A neutral standing figure (facing the camera) to drag into shape when no pose was found.
+    static func defaultFigure(aspect: Double) -> PoseData {
+        let w = min(1, 0.45 / max(aspect, 0.3))   // keep proportions on wide images
+        func x(_ v: Double) -> Double { 0.5 + (v - 0.5) * w }
+        let j: [String: CGPoint] = [
+            "nose": CGPoint(x: x(0.5), y: 0.15), "leftEye": CGPoint(x: x(0.52), y: 0.13), "rightEye": CGPoint(x: x(0.48), y: 0.13),
+            "leftEar": CGPoint(x: x(0.54), y: 0.14), "rightEar": CGPoint(x: x(0.46), y: 0.14), "neck": CGPoint(x: x(0.5), y: 0.22),
+            "leftShoulder": CGPoint(x: x(0.58), y: 0.24), "rightShoulder": CGPoint(x: x(0.42), y: 0.24),
+            "leftElbow": CGPoint(x: x(0.61), y: 0.38), "rightElbow": CGPoint(x: x(0.39), y: 0.38),
+            "leftWrist": CGPoint(x: x(0.62), y: 0.5), "rightWrist": CGPoint(x: x(0.38), y: 0.5),
+            "root": CGPoint(x: x(0.5), y: 0.5), "leftHip": CGPoint(x: x(0.55), y: 0.52), "rightHip": CGPoint(x: x(0.45), y: 0.52),
+            "leftKnee": CGPoint(x: x(0.56), y: 0.7), "rightKnee": CGPoint(x: x(0.44), y: 0.7),
+            "leftAnkle": CGPoint(x: x(0.56), y: 0.88), "rightAnkle": CGPoint(x: x(0.44), y: 0.88),
+        ]
+        return PoseData(joints: j, description: describe(j, aspect: aspect))
+    }
+
     // MARK: Pose description
 
     /// A plain-language description of the pose from 2D joints (the subject's own left/right).
