@@ -148,7 +148,9 @@ final class AnalysisController {
             return
         }
 
-        let instructions = PromptBuilder.analysisInstructions(targets: enabled, image: image, tasteful: settings.tasteful)
+        let instructions = PromptBuilder.analysisInstructions(
+            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance
+        )
         lastTargets = targets
         error = nil
         declinedDuringRun = []

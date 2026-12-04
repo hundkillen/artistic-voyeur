@@ -30,7 +30,23 @@ final class SettingsStore {
         didSet { defaults.set(tasteful, forKey: "tasteful") }
     }
 
+    /// The editable part of the analysis prompt. Stored only when it differs from the default.
+    var analysisGuidance: String {
+        didSet {
+            if analysisGuidance == PromptBuilder.defaultGuidance {
+                defaults.removeObject(forKey: "analysisGuidance")
+            } else {
+                defaults.set(analysisGuidance, forKey: "analysisGuidance")
+            }
+        }
+    }
+
+    var isGuidanceCustomized: Bool { analysisGuidance != PromptBuilder.defaultGuidance }
+
+    func restoreDefaultGuidance() { analysisGuidance = PromptBuilder.defaultGuidance }
+
     init() {
+        analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
         autoFallback = defaults.bool(forKey: "autoFallback")

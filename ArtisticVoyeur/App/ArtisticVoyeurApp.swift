@@ -23,6 +23,7 @@ struct ArtisticVoyeurApp: App {
             SettingsView()
                 .environment(targets)
                 .environment(settings)
+                .environment(controller)
         }
     }
 }

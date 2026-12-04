@@ -69,6 +69,7 @@ private struct AnalyzePanel: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
+    @State private var showingPrompt = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -146,8 +147,19 @@ private struct AnalyzePanel: View {
                 Text("\(settings.activeProvider.displayName) · \(settings.model(for: settings.activeProvider))")
                     .lineLimit(1)
                 Spacer()
+                Button {
+                    showingPrompt = true
+                } label: {
+                    Label("View Prompt", systemImage: "text.quote")
+                }
+                .buttonStyle(.link)
+                .help("See the exact instructions sent with your image")
                 SettingsLink { Text("Change…") }
                     .buttonStyle(.link)
+                    .padding(.leading, 8)
+            }
+            .sheet(isPresented: $showingPrompt) {
+                PromptPreviewSheet()
             }
             .font(.callout)
             .foregroundStyle(.secondary)
