@@ -154,8 +154,11 @@ private struct AnalyzePanel: View {
                 }
                 .buttonStyle(.link)
                 .help("See the exact instructions sent with your image")
-                SettingsLink { Text("Change…") }
-                    .buttonStyle(.link)
+                SettingsLink {
+                    Label("Settings…", systemImage: "gearshape")
+                }
+                .buttonStyle(.link)
+                .help("Settings (⌘,)")
                     .padding(.leading, 8)
             }
             .sheet(isPresented: $showingPrompt) {

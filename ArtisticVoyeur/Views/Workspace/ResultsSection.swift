@@ -94,15 +94,6 @@ struct ResultCardView: View {
                 Text(result.targetName)
                     .font(.headline)
                 Spacer(minLength: 8)
-                historyButtons
-                Button {
-                    controller.showTimeline(for: result.id)
-                } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help("Timeline: every version of this prompt")
                 modsMenu
                 CopyButton(label: "Copy", text: result.prompt)
             }
@@ -137,20 +128,24 @@ struct ResultCardView: View {
                     .background(.background.opacity(0.55), in: .rect(cornerRadius: 10))
             }
 
-            HStack(spacing: 6) {
-                Text("\(wordCount) words")
-                if let cause = result.hasUncommittedEdit ? "Edited" : result.currentCause {
-                    Text("·")
-                    Text(cause)
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("\(wordCount) words")
+                    if let cause = result.hasUncommittedEdit ? "Edited" : result.currentCause {
+                        Text("·")
+                        Text(cause)
+                    }
                 }
-                if result.versions.count > 1 {
-                    Text("·")
-                    Text("Version \(result.versionIndex + 1) of \(result.versions.count)")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                if hasHistory {
+                    historyControls
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
         }
         .padding(18)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))
@@ -170,26 +165,62 @@ struct ResultCardView: View {
         .animation(.smooth(duration: 0.25), value: isApplying)
     }
 
-    private var historyButtons: some View {
-        HStack(spacing: 2) {
-            Button {
-                withAnimation(.snappy) { result.undo() }
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-            }
-            .disabled(!(result.canUndo || (result.hasUncommittedEdit && !result.versions.isEmpty)))
-            .help("Undo the last change to this prompt")
+    /// Only shown once a prompt has changed at least once.
+    private var hasHistory: Bool {
+        result.versions.count > 1 || result.hasUncommittedEdit
+    }
 
-            Button {
-                withAnimation(.snappy) { result.redo() }
-            } label: {
-                Image(systemName: "arrow.uturn.forward")
+    private var versionCount: Int {
+        result.versions.count + (result.hasUncommittedEdit ? 1 : 0)
+    }
+
+    /// A labelled "History" pill (opens the timeline) with back/forward steps beside it.
+    private var historyControls: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 4) {
+                Button {
+                    withAnimation(.snappy) { result.undo() }
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .disabled(!(result.canUndo || (result.hasUncommittedEdit && !result.versions.isEmpty)))
+                .help("Go back to the previous version")
+
+                Button {
+                    controller.showTimeline(for: result.id)
+                } label: {
+                    Label {
+                        Text(result.hasUncommittedEdit
+                             ? "History · \(versionCount) versions"
+                             : "History · v\(result.versionIndex + 1) of \(result.versions.count)")
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .help("Show every version of this prompt")
+
+                Button {
+                    withAnimation(.snappy) { result.redo() }
+                } label: {
+                    Image(systemName: "chevron.forward")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .disabled(!result.canRedo)
+                .help("Go forward to the next version")
             }
-            .disabled(!result.canRedo)
-            .help("Redo")
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .font(.caption.weight(.semibold))
     }
 
     private var modsMenu: some View {

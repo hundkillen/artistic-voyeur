@@ -187,6 +187,7 @@ final class AnalysisController {
     func analyze(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
         guard let image, !isBusy else { return }
         let enabled = targets.filter(\.isEnabled)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
             return

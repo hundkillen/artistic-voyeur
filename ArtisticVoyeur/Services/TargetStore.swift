@@ -7,15 +7,25 @@ import Observation
 final class TargetStore {
     private static let fileName = "targets.json"
 
+    /// Stored in any order; shown and analyzed alphabetically via `sortedTargets`.
     var targets: [GeneratorTarget] {
         didSet { AppFiles.save(targets, to: Self.fileName) }
     }
+
+    /// Indices of `targets` in alphabetical order, for bindings in lists.
+    var sortedIndices: [Int] {
+        targets.indices.sorted {
+            targets[$0].name.localizedCaseInsensitiveCompare(targets[$1].name) == .orderedAscending
+        }
+    }
+
+    var sortedTargets: [GeneratorTarget] { sortedIndices.map { targets[$0] } }
 
     init() {
         targets = AppFiles.load([GeneratorTarget].self, from: Self.fileName) ?? GeneratorTarget.defaults
     }
 
-    var enabledTargets: [GeneratorTarget] { targets.filter(\.isEnabled) }
+    var enabledTargets: [GeneratorTarget] { sortedTargets.filter(\.isEnabled) }
 
     func index(of id: GeneratorTarget.ID?) -> Int? {
         guard let id else { return nil }

@@ -13,17 +13,19 @@ struct TargetsSettingsView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 List(selection: $selection) {
-                    ForEach($store.targets) { $target in
-                        HStack {
-                            Toggle(target.name, isOn: $target.isEnabled)
-                                .labelsHidden()
-                                .toggleStyle(.checkbox)
-                            Text(target.name)
-                                .lineLimit(1)
+                    // Alphabetical, like everywhere else.
+                    ForEach(store.sortedTargets) { target in
+                        if let i = store.index(of: target.id) {
+                            HStack {
+                                Toggle(target.name, isOn: $store.targets[i].isEnabled)
+                                    .labelsHidden()
+                                    .toggleStyle(.checkbox)
+                                Text(target.name)
+                                    .lineLimit(1)
+                            }
+                            .tag(target.id)
                         }
-                        .tag(target.id)
                     }
-                    .onMove { store.move(from: $0, to: $1) }
                 }
                 .listStyle(.sidebar)
 

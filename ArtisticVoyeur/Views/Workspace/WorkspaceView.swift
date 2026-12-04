@@ -77,13 +77,20 @@ struct WorkspaceView: View {
         }
 
         ToolbarItem(placement: .primaryAction) {
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .help("Settings (⌘,)")
+        }
+
+        ToolbarItem(placement: .primaryAction) {
             Button {
                 if controller.isTimelineShown { controller.isTimelineShown = false } else { controller.showTimeline(for: nil) }
             } label: {
-                Label("Timeline", systemImage: "clock.arrow.circlepath")
+                Label("History Timeline", systemImage: "clock.arrow.circlepath")
             }
             .disabled(controller.results.isEmpty)
-            .help("Show every change to the prompts (⌥⌘T)")
+            .help("History Timeline: every change to the prompts (⌥⌘T)")
         }
 
         if controller.image != nil {

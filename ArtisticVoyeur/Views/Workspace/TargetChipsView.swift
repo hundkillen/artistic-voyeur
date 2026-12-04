@@ -12,8 +12,10 @@ struct TargetChipsView: View {
         VStack(alignment: .leading, spacing: 10) {
             GlassEffectContainer(spacing: 8) {
                 FlowLayout(spacing: 8) {
-                    ForEach($store.targets) { $target in
-                        TargetChip(target: $target)
+                    ForEach(store.sortedTargets) { target in
+                        if let i = store.index(of: target.id) {
+                            TargetChip(target: $store.targets[i])
+                        }
                     }
                 }
             }

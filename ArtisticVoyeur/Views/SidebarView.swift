@@ -36,6 +36,16 @@ struct SidebarView: View {
                 }
             }
 
+            if !history.entries.isEmpty {
+                Label("History", systemImage: "clock.arrow.circlepath")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.top, 4)
+                    .selectionDisabled()
+                    .listRowSeparator(.hidden)
+                    .help("Every analysis is saved here automatically")
+            }
+
             ForEach(groups, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.entries) { entry in
