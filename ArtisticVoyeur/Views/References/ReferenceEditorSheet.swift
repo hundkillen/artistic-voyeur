@@ -23,7 +23,7 @@ struct ReferenceEditorSheet: View {
             case .head: "Drag to draw the area sent for face, hair, expression and makeup."
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
-            case .pose: "Your Mac found this pose. For Pose, only the stick figure and a description are sent, never the photo."
+            case .pose: "Your Mac found this pose. Only the stick figure and a description are sent, never the photo. Click a limb to mark it toward or away from the camera."
             }
         }
     }
@@ -36,6 +36,7 @@ struct ReferenceEditorSheet: View {
     @State private var parts: [ReferencePayload.Part] = []
     @State private var isBuilding = false
     @State private var exportPose: CardPNGDocument?
+    @State private var lastPoint: CGPoint?
 
     private var index: Int? { controller.references.firstIndex { $0.id == referenceID } }
 
@@ -118,9 +119,12 @@ struct ReferenceEditorSheet: View {
                 .allowsHitTesting(false)
 
                 if tool == .pose, let pose = reference.pose {
-                    PoseOverlay(pose: pose)
-                        .frame(width: fitted.width, height: fitted.height)
-                        .offset(x: fitted.minX, y: fitted.minY)
+                    ZStack {
+                        PoseOverlay(pose: pose)
+                        LimbDepthMarkers(pose: pose, perspective: reference.perspective)
+                    }
+                    .frame(width: fitted.width, height: fitted.height)
+                    .offset(x: fitted.minX, y: fitted.minY)
                 }
             }
             .contentShape(Rectangle())
@@ -144,7 +148,7 @@ struct ReferenceEditorSheet: View {
                 case .cover:
                     currentStroke.append(point)
                 case .pose:
-                    break
+                    lastPoint = point
                 }
             }
             .onEnded { _ in
@@ -161,8 +165,15 @@ struct ReferenceEditorSheet: View {
                         controller.references[index].coverStrokes.append(CoverStroke(points: currentStroke, radius: brushRadius))
                     }
                 case .pose:
-                    break
+                    // A click (not a drag) on a limb cycles its depth.
+                    if let start = dragStart ?? lastPoint, let pose = controller.references[index].pose,
+                       let limb = ReferenceVision.limb(at: start, pose: pose,
+                                                       aspect: Double(controller.references[index].pixelWidth) / Double(max(controller.references[index].pixelHeight, 1))) {
+                        let current = controller.references[index].perspective.limbDepth[limb] ?? .neutral
+                        controller.references[index].perspective.limbDepth[limb] = current.next
+                    }
                 }
+                lastPoint = nil
                 dragStart = nil
                 dragRect = nil
                 currentStroke = []
@@ -230,6 +241,10 @@ struct ReferenceEditorSheet: View {
             }
             .buttonStyle(.glass)
         case .pose:
+            if reference.pose != nil {
+                ScrollView { PerspectivePanel(referenceID: referenceID) }
+                    .frame(maxHeight: 230)
+            }
             HStack(alignment: .top) {
                 Text(reference.pose?.description ?? "No body pose found in this image.")
                     .font(.callout)

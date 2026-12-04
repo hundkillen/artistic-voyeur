@@ -20,6 +20,91 @@ struct PoseData: Codable, Hashable, Sendable {
     var description: String
 }
 
+/// Whether a limb points toward or away from the camera (depth that a 2D pose can't see).
+enum LimbDepth: String, Codable, CaseIterable, Sendable {
+    case neutral, toward, away
+
+    var next: LimbDepth {
+        switch self {
+        case .neutral: .toward
+        case .toward: .away
+        case .away: .neutral
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .neutral: "Neutral"
+        case .toward: "Toward camera"
+        case .away: "Away from camera"
+        }
+    }
+}
+
+/// Camera and body perspective for a pose. nil fields mean "Auto" (not stated).
+struct PosePerspective: Codable, Hashable, Sendable {
+    var cameraAngle: String?
+    var orientation: String?
+    var lean: String?
+    var framing: String?
+    /// "leftArm", "rightArm", "leftLeg", "rightLeg" → depth.
+    var limbDepth: [String: LimbDepth] = [:]
+
+    static let cameraAngles = ["Eye level", "Low angle", "High angle", "Bird's-eye", "Worm's-eye", "Dutch tilt"]
+    static let orientations = ["Facing camera", "3/4 left", "3/4 right", "Profile left", "Profile right", "Back to camera"]
+    static let leans = ["Upright", "Leaning toward camera", "Leaning back", "Leaning left", "Leaning right"]
+    static let framings = ["Full body", "Three-quarter (knees up)", "Cowboy shot", "Waist up", "Close-up"]
+    static let limbs = ["leftArm", "rightArm", "leftLeg", "rightLeg"]
+
+    static func limbName(_ limb: String) -> String {
+        switch limb {
+        case "leftArm": "Left arm"
+        case "rightArm": "Right arm"
+        case "leftLeg": "Left leg"
+        default: "Right leg"
+        }
+    }
+
+    var isEmpty: Bool {
+        cameraAngle == nil && orientation == nil && lean == nil && framing == nil && limbDepth.values.allSatisfy { $0 == .neutral }
+    }
+
+    /// Plain-language sentences appended to the pose description.
+    var sentence: String {
+        var parts: [String] = []
+        if let cameraAngle {
+            switch cameraAngle {
+            case "Eye level": parts.append("Camera at eye level.")
+            case "Low angle": parts.append("Low camera angle, looking up at the subject.")
+            case "High angle": parts.append("High camera angle, looking down at the subject.")
+            case "Bird's-eye": parts.append("Bird's-eye view from directly above.")
+            case "Worm's-eye": parts.append("Worm's-eye view from ground level, looking steeply up.")
+            case "Dutch tilt": parts.append("Dutch tilt: the camera is rolled so the horizon is diagonal.")
+            default: parts.append("Camera: \(cameraAngle).")
+            }
+        }
+        if let orientation {
+            switch orientation {
+            case "Facing camera": parts.append("Body facing the camera.")
+            case "3/4 left": parts.append("Body turned three-quarters toward the viewer's left.")
+            case "3/4 right": parts.append("Body turned three-quarters toward the viewer's right.")
+            case "Profile left": parts.append("Body in profile, facing the viewer's left.")
+            case "Profile right": parts.append("Body in profile, facing the viewer's right.")
+            case "Back to camera": parts.append("Back turned to the camera.")
+            default: parts.append("Body orientation: \(orientation).")
+            }
+        }
+        if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright" { parts.append("Standing or sitting upright.") }
+        if let framing { parts.append("Framing: \(framing.lowercased()).") }
+        for limb in Self.limbs {
+            guard let depth = limbDepth[limb], depth != .neutral else { continue }
+            let name = Self.limbName(limb).lowercased().replacingOccurrences(of: "left", with: "subject's left").replacingOccurrences(of: "right", with: "subject's right")
+            parts.append(depth == .toward ? "The \(name) reaches toward the viewer." : "The \(name) points away from the viewer, into the scene.")
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
 /// One reference image and what it contributes to the result.
 struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
@@ -33,6 +118,8 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var detailBoxes: [DetailBox] = []
     var coverStrokes: [CoverStroke] = []
     var pose: PoseData?
+    /// Camera angle, body orientation, lean, framing and limb depth for the pose.
+    var perspective = PosePerspective()
 
     init(id: UUID = UUID(), sourceName: String?, pixelWidth: Int, pixelHeight: Int) {
         self.id = id
@@ -52,6 +139,7 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
         detailBoxes = try c.decodeIfPresent([DetailBox].self, forKey: .detailBoxes) ?? []
         coverStrokes = try c.decodeIfPresent([CoverStroke].self, forKey: .coverStrokes) ?? []
         pose = try c.decodeIfPresent(PoseData.self, forKey: .pose)
+        perspective = try c.decodeIfPresent(PosePerspective.self, forKey: .perspective) ?? PosePerspective()
     }
 }
 

@@ -49,6 +49,7 @@
 		9DC59521CCFB9C717AED5993 /* AnalysisPromptSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBC0B30D698CF6FD3E7DC5C /* AnalysisPromptSettingsView.swift */; };
 		AA8803A1E54D7C61759E6927 /* CharacterCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365FDF15BA0967E37E90FE85 /* CharacterCard.swift */; };
 		AD31ADB2AAD0EBD20244D597 /* GeneratorTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A4495B88D9FAFC6F968A771 /* GeneratorTarget.swift */; };
+		B0D64B29B92D2BC3135098C8 /* PerspectivePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8BE984B83DDB0E403724587 /* PerspectivePanel.swift */; };
 		B3C9EB785F8EFB23579AFCC4 /* ProvidersSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCC5D9113448B43316A5364 /* ProvidersSettingsView.swift */; };
 		B9ED987A9A93EBB285FBF46D /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51680814063E113875AAEC /* PromptBuilder.swift */; };
 		BA323E8C15A25941702D289C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 12CE25C7B3ED8BF11E423162 /* Assets.xcassets */; };
@@ -127,6 +128,7 @@
 		D7338EB6E8F6E0BF9D5E4D79 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
 		E1328AD4E44CA4AD2E54F327 /* PromptResponseParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptResponseParser.swift; sourceTree = "<group>"; };
 		E6900A9FEBFF888B75E0CD4D /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		E8BE984B83DDB0E403724587 /* PerspectivePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerspectivePanel.swift; sourceTree = "<group>"; };
 		EF073372A8590448E4DC2AB2 /* ReferenceVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceVision.swift; sourceTree = "<group>"; };
 		EFE18CD555B54028F9FFB079 /* AnthropicProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicProvider.swift; sourceTree = "<group>"; };
 		F22A6577E7108A64647DD596 /* ProviderError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderError.swift; sourceTree = "<group>"; };
@@ -306,6 +308,7 @@
 		FAE1F374D6724583E018E4E5 /* References */ = {
 			isa = PBXGroup;
 			children = (
+				E8BE984B83DDB0E403724587 /* PerspectivePanel.swift */,
 				35579C4F48E2B3EB5B3043C4 /* ReferenceEditorSheet.swift */,
 				4FA5B43A6B6A926DBB58CE61 /* ReferencesStrip.swift */,
 			);
@@ -417,6 +420,7 @@
 				9897EA395B70A24D07BB5BAC /* ModStore.swift in Sources */,
 				0D617460939E307957341526 /* ModsSettingsView.swift in Sources */,
 				3529C684A335199D6BE89E3E /* PasteImageMonitor.swift in Sources */,
+				B0D64B29B92D2BC3135098C8 /* PerspectivePanel.swift in Sources */,
 				B9ED987A9A93EBB285FBF46D /* PromptBuilder.swift in Sources */,
 				715057436D0AE2E45FC63C0B /* PromptResponseParser.swift in Sources */,
 				31E43E8F8A0ACD931AD7C038 /* PromptResult.swift in Sources */,

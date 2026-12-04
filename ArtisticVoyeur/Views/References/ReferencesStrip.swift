@@ -74,6 +74,7 @@ private struct ReferenceTile: View {
     @Environment(AspectStore.self) private var aspects
     @State private var addingCustom = false
     @State private var customText = ""
+    @State private var showingPerspective = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -148,9 +149,24 @@ private struct ReferenceTile: View {
             }
             .frame(width: 280, alignment: .leading)
 
-            Button(action: onEdit) {
-                Label("Edit What's Sent…", systemImage: "eye")
-                    .frame(maxWidth: .infinity)
+            HStack(spacing: 6) {
+                Button(action: onEdit) {
+                    Label("Edit What's Sent…", systemImage: "eye")
+                        .frame(maxWidth: .infinity)
+                }
+                if reference.aspects.contains("Pose"), reference.pose != nil {
+                    Button {
+                        showingPerspective = true
+                    } label: {
+                        Image(systemName: reference.perspective.isEmpty ? "cube.transparent" : "cube.transparent.fill")
+                    }
+                    .help("Perspective: camera angle, body turn, lean, framing, limb depth")
+                    .popover(isPresented: $showingPerspective) {
+                        PerspectivePanel(referenceID: reference.id)
+                            .padding(16)
+                            .frame(width: 460)
+                    }
+                }
             }
             .buttonStyle(.glass)
             .controlSize(.small)

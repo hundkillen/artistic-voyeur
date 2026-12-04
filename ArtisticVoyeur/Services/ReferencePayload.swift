@@ -28,7 +28,7 @@ enum ReferencePayload {
                 parts.append(Part(
                     title: "Reference \(letter): pose (stick figure only)",
                     image: EncodedImage(data: png, mediaType: "image/png"),
-                    note: "Pose description: \(p.description)",
+                    note: "Pose description: \(p.description)" + (reference.perspective.isEmpty ? "" : " Perspective: \(reference.perspective.sentence)"),
                     preview: fig
                 ))
             } else {

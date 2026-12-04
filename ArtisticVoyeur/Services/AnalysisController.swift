@@ -640,6 +640,19 @@ final class AnalysisController {
         if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
     }
 
+    /// "Auto (3D)": pre-fills perspective with Vision's 3D body pose. Returns false when depth couldn't be estimated.
+    func autoPerspective(for id: UUID) async -> Bool {
+        guard let i = references.firstIndex(where: { $0.id == id }), let image = referenceImages[id],
+              let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return false }
+        let pose2D = references[i].pose
+        guard let estimate = await ReferenceVision.estimatePerspective(cg, pose2D: pose2D),
+              let j = references.firstIndex(where: { $0.id == id })
+        else { return false }
+        references[j].perspective = estimate
+        return true
+    }
+
     /// Exports a reference's pose as an OpenPose-style PNG (for ControlNet).
     func posePNG(for id: UUID) -> Data? {
         guard let ref = references.first(where: { $0.id == id }), let pose = ref.pose,

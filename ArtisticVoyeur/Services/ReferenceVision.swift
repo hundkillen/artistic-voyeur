@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 import Vision
+import simd
 
 /// On-device Vision work for references: body pose (→ stick figure + description) and an automatic head crop.
 /// Nothing here leaves the Mac.
@@ -70,6 +71,124 @@ enum ReferenceVision {
             if !crop.isNull, crop.width > 0.02 { result.headCrop = crop }
         }
         return result
+    }
+
+    // MARK: Perspective from 3D
+
+    /// Estimates camera angle, orientation, lean and limb depth with Vision's 3D body pose.
+    /// Returns nil when there's no usable 3D pose (e.g. the body is too cropped).
+    static func estimatePerspective(_ image: CGImage, pose2D: PoseData?) async -> PosePerspective? {
+        guard let observation = try? await DetectHumanBodyPose3DRequest().perform(on: image).first else { return nil }
+        let joints = observation.allJoints()
+        func pos(_ name: HumanBodyPose3DObservation.JointName) -> SIMD3<Float>? {
+            guard let j = joints[name] else { return nil }
+            let c = j.position.columns.3
+            return SIMD3(c.x, c.y, c.z)
+        }
+        guard let ls = pos(.leftShoulder), let rs = pos(.rightShoulder), let root = pos(.root) else { return nil }
+        let top = pos(.centerShoulder) ?? (ls + rs) / 2
+        let cam4 = observation.cameraOriginMatrix.columns.3
+        let camera = SIMD3(cam4.x, cam4.y, cam4.z)
+
+        var result = PosePerspective()
+        let up = SIMD3<Float>(0, 1, 0)
+        func horizontal(_ v: SIMD3<Float>) -> SIMD3<Float> { simd_normalize(SIMD3(v.x, 0, v.z) + SIMD3(0, 0, 1e-6)) }
+        let toCamera = horizontal(camera - root)
+
+        // Camera angle: elevation of the camera seen from the chest.
+        let chest = (top + root) / 2
+        let d = camera - chest
+        let elevation = atan2(d.y, simd_length(SIMD2(d.x, d.z))) * 180 / .pi
+        result.cameraAngle = elevation > 65 ? "Bird's-eye" : elevation > 15 ? "High angle"
+            : elevation < -60 ? "Worm's-eye" : elevation < -12 ? "Low angle" : "Eye level"
+
+        // Orientation: how the shoulder line sits relative to the camera, plus whether the face is visible (2D).
+        let shoulders = horizontal(rs - ls)
+        let across = abs(simd_dot(shoulders, toCamera))       // 1 = shoulders point at camera (profile)
+        let faceVisible = pose2D?.joints["nose"] != nil
+        if across > 0.85 {
+            // Profile: the side whose shoulder is nearer the camera faces away.
+            let leftNearer = simd_dot(ls - rs, toCamera) > 0
+            result.orientation = leftNearer ? "Profile right" : "Profile left"
+        } else if across > 0.35 {
+            let leftNearer = simd_dot(ls - rs, toCamera) > 0
+            if faceVisible { result.orientation = leftNearer ? "3/4 left" : "3/4 right" }
+            else { result.orientation = "Back to camera" }
+        } else {
+            result.orientation = faceVisible ? "Facing camera" : "Back to camera"
+        }
+
+        // Lean: spine direction relative to vertical and to the camera.
+        let spine = simd_normalize(top - root)
+        let towardCamera = simd_dot(spine, toCamera)
+        let sideways = simd_dot(spine, shoulders)
+        if simd_dot(spine, up) > 0.94 { result.lean = "Upright" }
+        else if towardCamera > 0.25 { result.lean = "Leaning toward camera" }
+        else if towardCamera < -0.25 { result.lean = "Leaning back" }
+        else if abs(sideways) > 0.2 { result.lean = sideways > 0 ? "Leaning right" : "Leaning left" }
+
+        // Limb depth: does the limb point toward or away from the camera?
+        let toCam3 = simd_normalize(camera - chest)
+        let limbs: [(String, HumanBodyPose3DObservation.JointName, HumanBodyPose3DObservation.JointName)] = [
+            ("leftArm", .leftShoulder, .leftWrist), ("rightArm", .rightShoulder, .rightWrist),
+            ("leftLeg", .leftHip, .leftAnkle), ("rightLeg", .rightHip, .rightAnkle),
+        ]
+        // Only limbs whose end is actually visible in the photo (3D fills in hidden limbs with guesses).
+        let visibleEnds = ["leftArm": "leftWrist", "rightArm": "rightWrist", "leftLeg": "leftAnkle", "rightLeg": "rightAnkle"]
+        for (limb, a, b) in limbs {
+            guard let end = visibleEnds[limb], pose2D?.joints[end] != nil else { continue }
+            guard let p = pos(a), let q = pos(b), simd_length(q - p) > 0.05 else { continue }
+            let dot = simd_dot(simd_normalize(q - p), toCam3)
+            result.limbDepth[limb] = dot > 0.55 ? .toward : dot < -0.55 ? .away : .neutral
+        }
+
+        // Framing from the 2D joints that are visible.
+        result.framing = framing(from: pose2D)
+        return result
+    }
+
+    static func framing(from pose: PoseData?) -> String? {
+        guard let j = pose?.joints else { return nil }
+        if j["leftAnkle"] != nil || j["rightAnkle"] != nil { return "Full body" }
+        if j["leftKnee"] != nil || j["rightKnee"] != nil { return "Three-quarter (knees up)" }
+        if j["leftHip"] != nil || j["rightHip"] != nil { return "Waist up" }
+        return "Close-up"
+    }
+
+    /// Which limb (arm or leg) is nearest a point, for clicking the stick figure. Normalized coordinates.
+    static func limb(at point: CGPoint, pose: PoseData, aspect: Double) -> String? {
+        let segments: [(String, String, String)] = [
+            ("leftArm", "leftShoulder", "leftElbow"), ("leftArm", "leftElbow", "leftWrist"),
+            ("rightArm", "rightShoulder", "rightElbow"), ("rightArm", "rightElbow", "rightWrist"),
+            ("leftLeg", "leftHip", "leftKnee"), ("leftLeg", "leftKnee", "leftAnkle"),
+            ("rightLeg", "rightHip", "rightKnee"), ("rightLeg", "rightKnee", "rightAnkle"),
+        ]
+        func scaled(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * aspect, y: p.y) }
+        let c = scaled(point)
+        var best: (String, Double)?
+        for (limb, a, b) in segments {
+            guard let p = pose.joints[a].map(scaled), let q = pose.joints[b].map(scaled) else { continue }
+            let dx = q.x - p.x, dy = q.y - p.y
+            let len = dx * dx + dy * dy
+            let t = len > 0 ? max(0, min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / len)) : 0
+            let d = hypot(c.x - (p.x + t * dx), c.y - (p.y + t * dy))
+            if d < (best?.1 ?? 0.06) { best = (limb, d) }
+        }
+        return best?.0
+    }
+
+    /// Midpoint of a limb, for drawing its depth marker.
+    static func limbMidpoint(_ limb: String, pose: PoseData) -> CGPoint? {
+        let pairs: [String: (String, String)] = [
+            "leftArm": ("leftElbow", "leftWrist"), "rightArm": ("rightElbow", "rightWrist"),
+            "leftLeg": ("leftKnee", "leftAnkle"), "rightLeg": ("rightKnee", "rightAnkle"),
+        ]
+        guard let (a, b) = pairs[limb] else { return nil }
+        let fallback: [String: String] = ["leftArm": "leftShoulder", "rightArm": "rightShoulder", "leftLeg": "leftHip", "rightLeg": "rightHip"]
+        let p = pose.joints[a] ?? pose.joints[fallback[limb] ?? ""]
+        guard let p else { return nil }
+        guard let q = pose.joints[b] else { return p }
+        return CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
     }
 
     // MARK: Pose description
