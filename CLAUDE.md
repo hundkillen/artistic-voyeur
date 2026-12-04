@@ -1,0 +1,60 @@
+# CLAUDE.md: working on Artistic Voyeur
+
+A native macOS SwiftUI app (macOS 26+, Liquid Glass) that analyzes an image with an AI vision model and writes recreation prompts per image generator ("target"), with Quick Mods, History and per-prompt Timelines. See README.md for features.
+
+## Build and run
+
+- The project is generated with **XcodeGen** from `project.yml`. Run `xcodegen generate` after adding or removing files.
+- Build: `xcodebuild -project ArtisticVoyeur.xcodeproj -scheme ArtisticVoyeur -configuration Debug -derivedDataPath build -allowProvisioningUpdates build`
+- **The bar: zero errors and zero warnings.** Swift language mode is 5 (Swift 6 compiler). The deployment target is macOS 26.0, so Liquid Glass APIs are used directly, without `#available`.
+- Signing: Automatic, team `P5F675ZW6E`, sandboxed (network client and user-selected read-only files).
+- Elias often has the app running from Xcode. **Don't kill his running instance.** Build, then ask him to relaunch (⌘Q, ⌘R).
+- To check UI without disturbing him, render views off-screen (ImageRenderer or small Swift scripts in the scratchpad), or screenshot his window with `screencapture -l <windowID>` when it's on screen.
+
+## Architecture
+
+```
+App/        ArtisticVoyeurApp (Window + Settings scenes; creates the stores), AppCommands (menus and shortcuts)
+Models/     GeneratorTarget, AIProviderKind, PromptResult + PromptVersion, QuickMod (+ ModIcon), HistoryEntry, LoadedImage/EncodedImage/AspectRatio
+Providers/  VisionProvider protocol, AnthropicProvider, ResponsesAPIProvider (OpenAI + xAI), ProviderError + HTTP helper
+Services/   AnalysisController (main window state, jobs, fallback, history saving), TargetStore, ModStore (mods + ModTab, ratings, sort/filter),
+            HistoryStore, SettingsStore, KeychainService, PromptBuilder, PromptResponseParser, ImageProcessor, ImageImporter, WordDiff, AppFiles
+Views/      ContentView, SidebarView (History), Workspace/ (drop zone, analyze panel, chips, results, Quick Mods bar),
+            Settings/ (General, Providers, Targets, Quick Mods, Analysis Prompt, mod draft sheet), Timeline/ (inspector), Components/
+```
+
+Key types and flows:
+- **`VisionProvider`**: `send(instructions:image:) async throws -> String`, with `analyze(image:instructions:)` and text-only `complete(instructions:)`. Create providers with `ProviderFactory` / `SettingsStore.provider(for:)`.
+- **`AnalysisController.perform(...)`** runs any job through the provider chain (`SettingsStore.providerChain`). A `ProviderError.refusal` moves on to the next provider. If all decline, it shows `PresentedError.declined` with "Try with …" retry options (`retry(with:)` repeats `lastAction`). Use this for every new model-calling feature.
+- **`PromptBuilder`**: analysis prompt = editable guidance (`SettingsStore.analysisGuidance`) + `lockedSection` (Tasteful line, image size, targets with style rules, strict JSON format). Also builds the mod-rewrite and mod-draft prompts. Always ask for strict JSON and parse it defensively with `PromptResponseParser`.
+- **`PromptResult`** carries an append-only `versions: [PromptVersion]` timeline plus `versionIndex`. `record`, `update`, `undo`/`redo` and `restore(versionAt:)` ("Revert to vN") never delete history. Manual edits are committed when a field loses focus.
+- **History**: `AnalysisController` autosaves (debounced) to `HistoryStore` once the first analysis creates an entry. Each entry is a folder `History/<id>/` with `entry.json`, `image.jpg` (≤4096px) and `thumb.jpg`, under the sandbox container's Application Support. Dates are ISO 8601.
+- **Mods**: `mods.json` stores `{mods, tabs}`. Tab membership lives in `ModTab.modIDs` (a mod can be in several tabs). `QuickMod` has rating (0–5), useCount and lastUsed. The legacy `category` field is only used for migration and AI-draft hints.
+
+## API shapes in use (raw URLSession, no SDKs)
+
+- **Claude:** `POST https://api.anthropic.com/v1/messages`, headers `x-api-key`, `anthropic-version: 2026-10-21`, `content-type: application/json`. Body `{model, max_tokens: 16000, messages:[{role:"user", content:[{type:"image", source:{type:"base64", media_type, data}}, {type:"text", text}]}]}`. Do **not** send temperature/top_p/top_k, budget_tokens or an assistant prefill. Handle `stop_reason == "refusal"` and `"max_tokens"`. Read `content` blocks where `type == "text"`. Default model `claude-opus-5-5`.
+- **OpenAI:** `POST https://api.openai.com/v1/responses`, `Authorization: Bearer`. `input:[{role:"user", content:[{type:"input_image", image_url:"data:image/jpeg;base64,…", detail:"high"}, {type:"input_text", text}]}]`. Read `output[].content[]` items of type `output_text`; `refusal` items and content-policy errors map to `.refusal`. Default model `gpt-6.2-astra`.
+- **xAI:** same shape as OpenAI at `https://api.x.ai/v1/responses`. Default model `grok-4.7`.
+- Key tests use `GET /v1/models` on each provider.
+
+## Conventions
+
+- **Design matters a lot to Elias. It must look gorgeous.** Follow Apple's HIG and Liquid Glass. Use `.glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass / .glassProminent)` for controls, and materials (not glass) for content cards. Use SF Symbols, system fonts, and full light and dark mode support. Respect Reduce Motion. Write helpful empty states and readable errors.
+- **Never make real API calls** in tests or checks; Elias enters his own keys. Test logic with small Swift scripts against sample data (scratchpad), pointing file storage at a scratch folder.
+- **API keys only in the Keychain** (`KeychainService`), never in UserDefaults, files, logs or commits. Scan for secrets before any push.
+- Keep data as editable data (targets, mods, tabs), not hard-coded enums, where the user should be able to change it.
+- Commit after each finished piece, with clear messages. The remote is a private GitHub repo `origin` (hundkillen/artistic-voyeur).
+
+## Content rules
+
+- The Tasteful switch, the planned crop and cover tools and on-device pose extraction exist so images with nudity can be used for **non-explicit** prompts. **Never try to trick or jailbreak providers into explicit output**, and never build features meant to get around their policies.
+- **No minors in any sexual or suggestive context.**
+- **No sexual or nude content involving real, identifiable people's faces without their consent.** Don't build features for that.
+
+## Working with Elias
+
+- Casual, friendly tone. He nicknamed the assistant **"Tom"** (as in Peeping Tom).
+- He wants things **looked up, not guessed**. Check current docs and the installed SDK, and say so when unsure.
+- He likes clear, short reports of what changed and how to see it, and he's honest when he doesn't like something (e.g. the current icon and splash are due for a redo).
+- Roadmap: step 4 multi-reference (see README), the icon/splash redo (concepts in `design/concepts/`), step 5 packaging, maybe Windows later.
