@@ -5,6 +5,7 @@ struct ModsSettingsView: View {
     @Environment(ModStore.self) private var store
     @State private var selection: QuickMod.ID?
     @State private var search = ""
+    @State private var filterTab: ModTab.ID?
     @State private var confirmingDelete = false
     @State private var confirmingRestore = false
     @State private var showingDraft = false
@@ -14,22 +15,34 @@ struct ModsSettingsView: View {
 
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                TextField("Search mods", text: $search, prompt: Text("Search"))
-                    .textFieldStyle(.roundedBorder)
-                    .padding(8)
+                VStack(spacing: 6) {
+                    Picker("Tab", selection: $filterTab) {
+                        Text("All Mods").tag(ModTab.ID?.none)
+                        if !store.tabs.isEmpty { Divider() }
+                        ForEach(store.tabs) { tab in
+                            Text(tab.name).tag(Optional(tab.id))
+                        }
+                    }
+                    .labelsHidden()
+                    TextField("Search mods", text: $search, prompt: Text("Search"))
+                        .textFieldStyle(.roundedBorder)
+                }
+                .padding(8)
 
                 List(selection: $selection) {
-                    ForEach(store.search(search)) { mod in
+                    ForEach(store.search(search, in: filterTab)) { mod in
                         HStack(spacing: 8) {
                             ModIcon(mod: mod)
                                 .foregroundStyle(mod.color)
                                 .frame(width: 20)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(mod.name).lineLimit(1)
-                                if !mod.category.isEmpty {
-                                    Text(mod.category)
+                                let tabNames = store.tabNames(for: mod.id)
+                                if !tabNames.isEmpty {
+                                    Text(tabNames.joined(separator: ", "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                 }
                             }
                         }
@@ -42,7 +55,7 @@ struct ModsSettingsView: View {
                             }
                         }
                     }
-                    .onMove(perform: search.isEmpty ? { store.move(from: $0, to: $1) } : nil)
+                    .onMove(perform: search.isEmpty && filterTab == nil ? { store.move(from: $0, to: $1) } : nil)
                 }
                 .listStyle(.sidebar)
 
@@ -50,7 +63,7 @@ struct ModsSettingsView: View {
 
                 HStack(spacing: 2) {
                     Button {
-                        selection = store.add().id
+                        selection = store.add(toTab: filterTab).id
                     } label: {
                         Image(systemName: "plus").frame(width: 22, height: 20)
                     }
@@ -142,7 +155,10 @@ struct ModsSettingsView: View {
             Text("Missing starter mods are added back and edited ones are reset. Your own mods stay.")
         }
         .sheet(isPresented: $showingDraft) {
-            ModDraftSheet { added in selection = added.id }
+            ModDraftSheet { added in
+                if let filterTab { store.add(added.id, to: filterTab) }
+                selection = added.id
+            }
         }
     }
 
@@ -159,6 +175,9 @@ struct ModsSettingsView: View {
 /// The fields of a mod. Used in Settings and in the AI draft sheet.
 struct ModEditorForm: View {
     @Binding var mod: QuickMod
+    /// Tabs can only be edited for mods already in the library.
+    var showsTabs = true
+    @Environment(ModStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -216,11 +235,33 @@ struct ModEditorForm: View {
                         }
                     }
                 }
-                GridRow {
-                    Text("Category").foregroundStyle(.secondary)
-                    TextField("Category", text: $mod.category, prompt: Text("e.g. Look, Light, Style"))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 220)
+                if showsTabs {
+                    GridRow {
+                        Text("Tabs").foregroundStyle(.secondary)
+                        if store.tabs.isEmpty {
+                            Text("No tabs yet. Add one with + above the Quick Mods.")
+                                .font(.callout)
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            FlowLayout(spacing: 6) {
+                                ForEach(store.tabs) { tab in
+                                    let isIn = store.contains(mod.id, in: tab.id)
+                                    Button {
+                                        store.toggle(mod.id, in: tab.id)
+                                    } label: {
+                                        Label(tab.name, systemImage: isIn ? "checkmark" : "plus")
+                                            .font(.callout.weight(.medium))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .foregroundStyle(isIn ? Color.white : Color.primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .glassEffect(isIn ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+                                    .accessibilityAddTraits(isIn ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

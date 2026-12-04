@@ -1,32 +1,106 @@
 import Foundation
 import Observation
 
-/// Quick mods, saved to mods.json whenever they change.
+/// A named group of mods, like a playlist. A mod can be in several tabs; "All" is implicit.
+struct ModTab: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var name: String
+    var modIDs: [QuickMod.ID] = []
+}
+
+/// What's saved in mods.json.
+private struct ModLibrary: Codable {
+    var mods: [QuickMod]
+    var tabs: [ModTab]
+}
+
+/// Quick mods and their tabs, saved to mods.json whenever they change.
 @MainActor
 @Observable
 final class ModStore {
     private static let fileName = "mods.json"
+    private static let selectedTabKey = "selectedModTab"
 
     var mods: [QuickMod] {
-        didSet { AppFiles.save(mods, to: Self.fileName) }
+        didSet { save() }
+    }
+
+    var tabs: [ModTab] {
+        didSet { save() }
+    }
+
+    /// The tab shown in the Quick Mods bar; nil means "All". Remembered between launches.
+    var selectedTabID: ModTab.ID? {
+        didSet { UserDefaults.standard.set(selectedTabID?.uuidString, forKey: Self.selectedTabKey) }
     }
 
     /// Set to a mod's ID to make the Mods settings tab select it when it opens.
     var pendingSelection: QuickMod.ID?
 
     init() {
-        mods = AppFiles.load([QuickMod].self, from: Self.fileName) ?? QuickMod.defaults
+        if let library = AppFiles.load(ModLibrary.self, from: Self.fileName) {
+            mods = library.mods
+            tabs = library.tabs
+        } else {
+            // First launch, or a mods.json from before tabs existed: turn categories into tabs.
+            let loaded = AppFiles.load([QuickMod].self, from: Self.fileName) ?? QuickMod.defaults
+            let migrated = Self.tabsFromCategories(loaded)
+            mods = migrated.mods
+            tabs = migrated.tabs
+            save()
+        }
+        let saved = UserDefaults.standard.string(forKey: Self.selectedTabKey).flatMap(UUID.init(uuidString:))
+        selectedTabID = tabs.contains { $0.id == saved } ? saved : nil
     }
+
+    private func save() {
+        AppFiles.save(ModLibrary(mods: mods, tabs: tabs), to: Self.fileName)
+    }
+
+    private static func tabsFromCategories(_ mods: [QuickMod]) -> (mods: [QuickMod], tabs: [ModTab]) {
+        var tabs: [ModTab] = []
+        for mod in mods {
+            let category = mod.category.trimmingCharacters(in: .whitespaces)
+            guard !category.isEmpty else { continue }
+            if let i = tabs.firstIndex(where: { $0.name.caseInsensitiveCompare(category) == .orderedSame }) {
+                tabs[i].modIDs.append(mod.id)
+            } else {
+                tabs.append(ModTab(name: category, modIDs: [mod.id]))
+            }
+        }
+        return (mods.map { var m = $0; m.category = ""; return m }, tabs)
+    }
+
+    // MARK: Mods
 
     func index(of id: QuickMod.ID?) -> Int? {
         guard let id else { return nil }
         return mods.firstIndex { $0.id == id }
     }
 
+    /// Mods in a tab (nil = All), in library order.
+    func mods(in tabID: ModTab.ID?) -> [QuickMod] {
+        guard let tabID, let tab = tabs.first(where: { $0.id == tabID }) else { return mods }
+        let members = Set(tab.modIDs)
+        return mods.filter { members.contains($0.id) }
+    }
+
+    var visibleMods: [QuickMod] { mods(in: selectedTabID) }
+
+    var selectedTab: ModTab? { tabs.first { $0.id == selectedTabID } }
+
+    /// Adds a mod; if a tab is selected, the new mod joins it too.
     @discardableResult
-    func add(_ mod: QuickMod? = nil) -> QuickMod {
-        let new = mod ?? QuickMod(name: uniqueName("New Mod"), rules: "Describe what this mod should change in the prompt.")
+    func add(_ mod: QuickMod? = nil, toTab tabID: ModTab.ID? = nil) -> QuickMod {
+        var new = mod ?? QuickMod(name: uniqueName("New Mod"), rules: "Describe what this mod should change in the prompt.")
+        // An AI-drafted mod may suggest a category: file it under a tab with that name, if there is one.
+        let suggested = new.category.trimmingCharacters(in: .whitespaces)
+        new.category = ""
         mods.append(new)
+        if let tabID { add(new.id, to: tabID) }
+        if !suggested.isEmpty, let tab = tabs.first(where: { $0.name.caseInsensitiveCompare(suggested) == .orderedSame }) {
+            add(new.id, to: tab.id)
+        }
         return new
     }
 
@@ -35,36 +109,43 @@ final class ModStore {
         copy.id = UUID()
         copy.name = uniqueName("\(mod.name) Copy")
         mods.insert(copy, at: (mods.firstIndex(of: mod) ?? mods.count - 1) + 1)
+        for i in tabs.indices where tabs[i].modIDs.contains(mod.id) { tabs[i].modIDs.append(copy.id) }
         return copy
     }
 
     func remove(id: QuickMod.ID) {
         mods.removeAll { $0.id == id }
+        for i in tabs.indices { tabs[i].modIDs.removeAll { $0 == id } }
     }
 
     func move(from source: IndexSet, to destination: Int) {
         mods.move(fromOffsets: source, toOffset: destination)
     }
 
-    /// Adds back any starter mods that are missing (by name) and resets their rules. Custom mods stay.
+    /// Adds back missing starter mods and resets edited ones. Custom mods and all tabs stay.
     func restoreStarterMods() {
         for starter in QuickMod.defaults {
+            var fresh = starter
+            fresh.category = ""
             if let i = mods.firstIndex(where: { $0.name == starter.name }) {
-                let id = mods[i].id
-                mods[i] = starter
-                mods[i].id = id
+                fresh.id = mods[i].id
+                mods[i] = fresh
             } else {
-                mods.append(starter)
+                mods.append(fresh)
+                // Put a returning starter mod back in its original tab, if that tab exists.
+                if let t = tabs.firstIndex(where: { $0.name.caseInsensitiveCompare(starter.category) == .orderedSame }) {
+                    tabs[t].modIDs.append(fresh.id)
+                }
             }
         }
     }
 
-    func search(_ query: String) -> [QuickMod] {
+    func search(_ query: String, in tabID: ModTab.ID? = nil) -> [QuickMod] {
+        let base = mods(in: tabID)
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return mods }
-        return mods.filter {
-            $0.name.lowercased().contains(q) || $0.summary.lowercased().contains(q)
-                || $0.category.lowercased().contains(q) || $0.rules.lowercased().contains(q)
+        guard !q.isEmpty else { return base }
+        return base.filter {
+            $0.name.lowercased().contains(q) || $0.summary.lowercased().contains(q) || $0.rules.lowercased().contains(q)
         }
     }
 
@@ -73,5 +154,78 @@ final class ModStore {
         var n = 2
         while mods.contains(where: { $0.name == name }) { name = "\(base) \(n)"; n += 1 }
         return name
+    }
+
+    // MARK: Tabs
+
+    @discardableResult
+    func addTab() -> ModTab {
+        var name = "New Tab"
+        var n = 2
+        while tabs.contains(where: { $0.name == name }) { name = "New Tab \(n)"; n += 1 }
+        let tab = ModTab(name: name)
+        tabs.append(tab)
+        return tab
+    }
+
+    func renameTab(_ id: ModTab.ID, to name: String) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        tabs[i].name = trimmed.isEmpty ? "Untitled" : trimmed
+    }
+
+    /// Deletes the tab only; its mods stay in the library.
+    func deleteTab(_ id: ModTab.ID) {
+        tabs.removeAll { $0.id == id }
+        if selectedTabID == id { selectedTabID = nil }
+    }
+
+    /// Moves a tab so it sits where `target` is now.
+    func moveTab(_ id: ModTab.ID, before target: ModTab.ID) {
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let tab = tabs.remove(at: from)
+        let to = tabs.firstIndex(where: { $0.id == target }) ?? tabs.count
+        tabs.insert(tab, at: to)
+    }
+
+    func moveTabToEnd(_ id: ModTab.ID) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs.append(tabs.remove(at: from))
+    }
+
+    func contains(_ modID: QuickMod.ID, in tabID: ModTab.ID) -> Bool {
+        tabs.first { $0.id == tabID }?.modIDs.contains(modID) ?? false
+    }
+
+    func add(_ modID: QuickMod.ID, to tabID: ModTab.ID) {
+        guard let i = tabs.firstIndex(where: { $0.id == tabID }), !tabs[i].modIDs.contains(modID) else { return }
+        tabs[i].modIDs.append(modID)
+    }
+
+    func remove(_ modID: QuickMod.ID, from tabID: ModTab.ID) {
+        guard let i = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        tabs[i].modIDs.removeAll { $0 == modID }
+    }
+
+    func toggle(_ modID: QuickMod.ID, in tabID: ModTab.ID) {
+        if contains(modID, in: tabID) { remove(modID, from: tabID) } else { add(modID, to: tabID) }
+    }
+
+    func tabNames(for modID: QuickMod.ID) -> [String] {
+        tabs.filter { $0.modIDs.contains(modID) }.map(\.name)
+    }
+
+    /// Handles a drop onto a tab: a mod ("mod:<id>") joins it, a tab ("tab:<id>") moves before it.
+    @discardableResult
+    func handleDrop(_ payload: String, onto tabID: ModTab.ID?) -> Bool {
+        if payload.hasPrefix("tab:"), let id = UUID(uuidString: String(payload.dropFirst(4))) {
+            if let tabID { moveTab(id, before: tabID) } else { return false }
+            return true
+        }
+        if payload.hasPrefix("mod:"), let id = UUID(uuidString: String(payload.dropFirst(4))), let tabID {
+            add(id, to: tabID)
+            return true
+        }
+        return false
     }
 }

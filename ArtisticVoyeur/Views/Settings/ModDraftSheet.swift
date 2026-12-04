@@ -52,7 +52,7 @@ struct ModDraftSheet: View {
 
             if draft != nil {
                 ScrollView {
-                    ModEditorForm(mod: Binding(get: { draft! }, set: { draft = $0 }))
+                    ModEditorForm(mod: Binding(get: { draft! }, set: { draft = $0 }), showsTabs: false)
                         .padding(.vertical, 4)
                 }
             } else {

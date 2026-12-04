@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Glass chips for every mod. One click rewrites all prompts with that mod.
+/// Mod tabs and glass chips. One click on a chip rewrites all prompts with that mod.
 struct QuickModsBar: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(ModStore.self) private var mods
@@ -27,15 +27,21 @@ struct QuickModsBar: View {
                 }
             }
 
+            ModTabBar()
+
             GlassEffectContainer(spacing: 8) {
                 FlowLayout(spacing: 8) {
-                    ForEach(mods.mods) { mod in
+                    ForEach(mods.visibleMods) { mod in
                         ModChip(mod: mod) {
                             controller.apply(mod, targets: targets.targets, settings: settings)
                         } onEdit: {
                             edit(mod.id)
                         }
                         .disabled(controller.isBusy)
+                    }
+
+                    if let tab = mods.selectedTab, mods.visibleMods.isEmpty {
+                        EmptyTabHint(tabName: tab.name)
                     }
 
                     Button {
@@ -66,7 +72,9 @@ struct QuickModsBar: View {
         .padding(16)
         .background(.regularMaterial.opacity(0.6), in: .rect(cornerRadius: 22))
         .sheet(isPresented: $showingDraft) {
-            ModDraftSheet()
+            ModDraftSheet { added in
+                if let tab = mods.selectedTabID { mods.add(added.id, to: tab) }
+            }
         }
     }
 
@@ -75,7 +83,7 @@ struct QuickModsBar: View {
             let who = controller.workingWith.map { " with \($0.displayName)" } ?? ""
             return "Applying \(applying.name)\(who)…"
         }
-        return "Click a mod to rewrite every prompt. Use the wand on a card for just that one."
+        return "Click a mod to rewrite every prompt. Drag mods onto a tab to sort them."
     }
 
     private func edit(_ id: QuickMod.ID?) {
@@ -85,11 +93,191 @@ struct QuickModsBar: View {
     }
 }
 
-/// One mod as a glass chip tinted with its color.
+/// "All", the user's tabs and "+". Tabs accept dropped mods and can be dragged to reorder.
+struct ModTabBar: View {
+    @Environment(ModStore.self) private var mods
+    @State private var renamingID: ModTab.ID?
+    @State private var draftName = ""
+    @State private var confirmingDelete: ModTab?
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        @Bindable var mods = mods
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    TabPill(title: "All", count: mods.mods.count, isSelected: mods.selectedTabID == nil) {
+                        mods.selectedTabID = nil
+                    }
+                    .help("Every mod")
+
+                    ForEach(mods.tabs) { tab in
+                        if renamingID == tab.id {
+                            TextField("Tab name", text: $draftName)
+                                .textFieldStyle(.plain)
+                                .font(.callout.weight(.semibold))
+                                .frame(width: max(80, CGFloat(draftName.count) * 8 + 24))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .glassEffect(.regular.tint(Color.accentColor.opacity(0.25)), in: .capsule)
+                                .focused($nameFocused)
+                                .onSubmit { commitRename() }
+                                .onExitCommand { renamingID = nil }
+                        } else {
+                            DroppableTab(tab: tab) {
+                                mods.selectedTabID = tab.id
+                            }
+                            .contextMenu {
+                                Button("Rename…") { startRename(tab) }
+                                Divider()
+                                Button("Delete Tab…", role: .destructive) { confirmingDelete = tab }
+                            }
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { startRename(tab) })
+                        }
+                    }
+
+                    Button {
+                        let tab = mods.addTab()
+                        mods.selectedTabID = tab.id
+                        startRename(tab)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.callout.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .help("New tab")
+                    // Dropping a tab on "+" moves it to the end.
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let payload = items.first, payload.hasPrefix("tab:"),
+                              let id = UUID(uuidString: String(payload.dropFirst(4))) else { return false }
+                        withAnimation(.snappy) { mods.moveTabToEnd(id) }
+                        return true
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .scrollClipDisabled()
+        .onChange(of: nameFocused) { _, focused in
+            if !focused, renamingID != nil { commitRename() }
+        }
+        .confirmationDialog(
+            "Delete the tab “\(confirmingDelete?.name ?? "")”?",
+            isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } })
+        ) {
+            Button("Delete Tab", role: .destructive) {
+                if let tab = confirmingDelete { withAnimation(.snappy) { mods.deleteTab(tab.id) } }
+                confirmingDelete = nil
+            }
+        } message: {
+            Text("Only the tab is deleted. Its mods stay in All.")
+        }
+    }
+
+    private func startRename(_ tab: ModTab) {
+        draftName = tab.name
+        renamingID = tab.id
+        DispatchQueue.main.async { nameFocused = true }
+    }
+
+    private func commitRename() {
+        guard let id = renamingID else { return }
+        mods.renameTab(id, to: draftName)
+        renamingID = nil
+    }
+}
+
+/// A user tab: selectable, draggable (to reorder) and a drop target for mods.
+private struct DroppableTab: View {
+    let tab: ModTab
+    var select: () -> Void
+    @Environment(ModStore.self) private var mods
+    @State private var isTargeted = false
+
+    var body: some View {
+        TabPill(
+            title: tab.name, count: tab.modIDs.count,
+            isSelected: mods.selectedTabID == tab.id, isDropTarget: isTargeted, action: select
+        )
+        .draggable("tab:\(tab.id.uuidString)") {
+            Text(tab.name)
+                .font(.callout.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: .capsule)
+        }
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first else { return false }
+            return withAnimation(.snappy) { mods.handleDrop(payload, onto: tab.id) }
+        } isTargeted: { isTargeted = $0 }
+        .help("Drag mods here to add them to \(tab.name)")
+    }
+}
+
+/// One tab as a glass capsule.
+private struct TabPill: View {
+    let title: String
+    let count: Int
+    let isSelected: Bool
+    var isDropTarget = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                Text("\(count)")
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            isSelected || isDropTarget ? .regular.tint(Color.accentColor.opacity(isDropTarget ? 0.55 : 1)).interactive() : .regular.interactive(),
+            in: .capsule
+        )
+        .overlay {
+            if isDropTarget {
+                Capsule().strokeBorder(Color.accentColor, lineWidth: 2)
+            }
+        }
+        .scaleEffect(isDropTarget ? 1.08 : 1)
+        .animation(.spring(duration: 0.25), value: isDropTarget)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Shown in an empty tab.
+private struct EmptyTabHint: View {
+    let tabName: String
+
+    var body: some View {
+        Label("Drag mods here from All, or right-click a mod → Add to Tab", systemImage: "arrow.down.to.line")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .overlay {
+                Capsule().strokeBorder(.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            }
+            .accessibilityLabel("\(tabName) is empty. Drag mods here.")
+    }
+}
+
+/// One mod as a glass chip tinted with its color. Drag it onto a tab to sort it.
 struct ModChip: View {
     let mod: QuickMod
     var action: () -> Void
     var onEdit: () -> Void
+    @Environment(ModStore.self) private var mods
 
     var body: some View {
         Button(action: action) {
@@ -105,9 +293,34 @@ struct ModChip: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.tint(mod.color.opacity(0.22)).interactive(), in: .capsule)
+        .draggable("mod:\(mod.id.uuidString)") {
+            Label { Text(mod.name) } icon: { ModIcon(mod: mod) }
+                .font(.body.weight(.medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(mod.color.opacity(0.3), in: .capsule)
+        }
         .help(mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary)
         .contextMenu {
             Button("Apply to All Prompts", action: action)
+            Divider()
+            Menu("Add to Tab") {
+                if mods.tabs.isEmpty {
+                    Text("No tabs yet")
+                }
+                ForEach(mods.tabs) { tab in
+                    Toggle(tab.name, isOn: Binding(
+                        get: { mods.contains(mod.id, in: tab.id) },
+                        set: { _ in mods.toggle(mod.id, in: tab.id) }
+                    ))
+                }
+            }
+            if let tab = mods.selectedTab {
+                Button("Remove from \(tab.name)") {
+                    withAnimation(.snappy) { mods.remove(mod.id, from: tab.id) }
+                }
+            }
+            Divider()
             Button("Edit Mod…", action: onEdit)
         }
     }
