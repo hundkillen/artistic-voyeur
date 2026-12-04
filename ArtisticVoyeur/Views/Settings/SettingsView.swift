@@ -52,6 +52,7 @@ struct GeneralSettingsView: View {
         Form {
             Section {
                 Toggle("Show welcome screen on launch", isOn: $settings.playIntro)
+                Toggle("Show History sidebar", isOn: $settings.showHistory)
             } footer: {
                 Text("Shown when the app opens. Get Started, Skip Intro, Esc or Return close it, and dropping an image starts right away.")
                     .font(.callout)

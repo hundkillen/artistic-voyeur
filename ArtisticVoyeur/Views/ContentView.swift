@@ -8,7 +8,10 @@ struct ContentView: View {
     var body: some View {
         @Bindable var controller = controller
 
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(
+            get: { settings.showHistory ? .all : .detailOnly },
+            set: { settings.showHistory = $0 != .detailOnly }
+        )) {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {

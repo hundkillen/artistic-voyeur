@@ -106,6 +106,11 @@ final class SettingsStore {
         return name.isEmpty ? "Tom" : name
     }
 
+    /// Whether the History sidebar is visible. Hidden by default; remembered.
+    var showHistory: Bool {
+        didSet { defaults.set(showHistory, forKey: "showHistory") }
+    }
+
     /// Show the short animated intro when the app opens.
     var playIntro: Bool {
         didSet { defaults.set(playIntro, forKey: "playIntro") }
@@ -121,6 +126,7 @@ final class SettingsStore {
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
         playIntro = defaults.object(forKey: "playIntro") as? Bool ?? true
+        showHistory = defaults.bool(forKey: "showHistory")
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]

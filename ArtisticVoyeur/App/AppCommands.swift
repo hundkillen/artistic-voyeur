@@ -43,6 +43,8 @@ struct AppCommands: Commands {
             Button("Chat with \(settings.displayAssistantName)") { controller.showChat() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(controller.results.isEmpty)
+            Button(settings.showHistory ? "Hide History" : "Show History") { settings.showHistory.toggle() }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
             Button("Show Timeline") { controller.showTimeline(for: nil) }
                 .keyboardShortcut("t", modifiers: [.command, .option])
                 .disabled(controller.results.isEmpty)
