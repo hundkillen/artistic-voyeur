@@ -14,6 +14,8 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var targetNames: [String] = []
     var tasteful: Bool = false
     var results: [PromptResult] = []
+    /// Chat with the assistant for this entry (optional so older entries still load).
+    var chat: [ChatMessage]?
 
     /// File name, or the first words of the first prompt for pasted images.
     var title: String {

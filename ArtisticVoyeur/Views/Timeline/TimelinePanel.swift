@@ -130,6 +130,9 @@ private struct TimelineRow: View {
         if cause.hasPrefix("Manual") { return "pencil" }
         if cause.hasPrefix("Revert") { return "arrow.uturn.backward.circle" }
         if cause.hasPrefix("Analyze Again") { return "arrow.clockwise" }
+        if cause.hasPrefix("Analysis") { return "sparkles" }
+        // Anything else with "Name: request" came from the chat assistant.
+        if cause.contains(":") { return "bubble.left.and.text.bubble.right" }
         return "sparkles"
     }
 
@@ -138,6 +141,7 @@ private struct TimelineRow: View {
         if cause.hasPrefix("Mod:") { return .purple }
         if cause.hasPrefix("Manual") { return .orange }
         if cause.hasPrefix("Revert") { return .blue }
+        if !cause.hasPrefix("Analy"), cause.contains(":") { return .teal }
         return .accentColor
     }
 }

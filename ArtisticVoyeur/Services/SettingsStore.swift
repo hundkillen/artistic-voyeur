@@ -45,12 +45,35 @@ final class SettingsStore {
 
     func restoreDefaultGuidance() { analysisGuidance = PromptBuilder.defaultGuidance }
 
+    /// The assistant's name in the chat panel.
+    var assistantName: String {
+        didSet { defaults.set(assistantName, forKey: "assistantName") }
+    }
+
+    /// Provider for the chat; nil means "same as analysis".
+    var chatProvider: AIProviderKind? {
+        didSet { defaults.set(chatProvider?.rawValue, forKey: "chatProvider") }
+    }
+
+    /// Send the image along with chat requests so the assistant can look at it.
+    var chatSeesImage: Bool {
+        didSet { defaults.set(chatSeesImage, forKey: "chatSeesImage") }
+    }
+
+    var displayAssistantName: String {
+        let name = assistantName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Tom" : name
+    }
+
     /// Show the short animated intro when the app opens.
     var playIntro: Bool {
         didSet { defaults.set(playIntro, forKey: "playIntro") }
     }
 
     init() {
+        assistantName = defaults.string(forKey: "assistantName") ?? "Tom"
+        chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
+        chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
         playIntro = defaults.object(forKey: "playIntro") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude

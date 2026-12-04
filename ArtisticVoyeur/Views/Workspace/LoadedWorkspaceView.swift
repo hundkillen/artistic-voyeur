@@ -84,7 +84,7 @@ private struct AnalyzePanel: View {
 
             analyzeControl
 
-            if let error = controller.error {
+            if let error = controller.error, !controller.errorIsFromChat {
                 ErrorBanner(error: error) { provider in
                     controller.retry(with: provider, settings: settings)
                 } onDismiss: {

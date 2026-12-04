@@ -29,6 +29,9 @@ struct AppCommands: Commands {
 
             Divider()
 
+            Button("Chat with \(settings.displayAssistantName)") { controller.showChat() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(controller.results.isEmpty)
             Button("Show Timeline") { controller.showTimeline(for: nil) }
                 .keyboardShortcut("t", modifiers: [.command, .option])
                 .disabled(controller.results.isEmpty)

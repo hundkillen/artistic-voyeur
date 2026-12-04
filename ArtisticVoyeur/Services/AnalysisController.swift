@@ -56,12 +56,23 @@ final class AnalysisController {
     enum Job: Equatable {
         case analysis
         case mod(name: String, cardIDs: Set<PromptResult.ID>)
+        case chat
     }
+
+    /// What the right-hand inspector shows.
+    enum InspectorMode: String { case chat, timeline }
 
     private(set) var image: LoadedImage?
     var results: [PromptResult] = [] {
         didSet { scheduleSave() }
     }
+    /// Chat with the assistant for the current entry.
+    private(set) var chat: [ChatMessage] = [] {
+        didSet { scheduleSave() }
+    }
+    /// True when the current error came from the chat (so it shows in the chat panel, not above the cards).
+    private(set) var errorIsFromChat = false
+    var isChatting: Bool { job == .chat }
     var error: PresentedError?
     private(set) var isLoadingImage = false
     private(set) var job: Job?
@@ -91,6 +102,7 @@ final class AnalysisController {
     /// Which card's timeline the inspector shows (nil = all cards).
     var timelineCardID: PromptResult.ID?
     var isTimelineShown = false
+    var inspectorMode: InspectorMode = .timeline
 
     init(history: HistoryStore) {
         self.history = history
@@ -110,6 +122,7 @@ final class AnalysisController {
     private enum LastAction {
         case analyze([GeneratorTarget])
         case applyMod(QuickMod, Set<PromptResult.ID>?, [GeneratorTarget])
+        case chat(String, Set<PromptResult.ID>?, [GeneratorTarget])
     }
     private var lastAction: LastAction?
 
@@ -176,6 +189,7 @@ final class AnalysisController {
     }
 
     private func resetResults() {
+        chat = []
         results = []
         resultProvider = nil
         resultDeclined = []
@@ -306,6 +320,8 @@ final class AnalysisController {
             analyze(targets: targets, settings: settings, provider: provider)
         case .applyMod(let mod, let ids, let targets):
             apply(mod, to: ids, targets: targets, settings: settings, provider: provider)
+        case .chat(let text, let scope, let targets):
+            sendChat(text, scope: scope, targets: targets, settings: settings, provider: provider, isRetry: true)
         case nil:
             break
         }
@@ -324,6 +340,7 @@ final class AnalysisController {
         }
 
         error = nil
+        errorIsFromChat = job == .chat
         declinedDuringRun = []
         self.job = job
         workingWith = providers.first?.kind
@@ -427,6 +444,7 @@ final class AnalysisController {
         if !entryTargetNames.isEmpty { entry.targetNames = entryTargetNames }
         entry.tasteful = entryTasteful
         entry.results = results
+        entry.chat = chat.isEmpty ? nil : chat
         history.save(entry, image: image)
         UserDefaults.standard.set(id.uuidString, forKey: Self.lastEntryKey)
     }
@@ -448,6 +466,7 @@ final class AnalysisController {
             entryTargetNames = entry.targetNames
             entryTasteful = entry.tasteful
             results = entry.results
+            chat = entry.chat ?? []
             resultProvider = entry.provider
             resultDeclined = entry.declined
             error = nil
@@ -509,7 +528,94 @@ final class AnalysisController {
 
     func showTimeline(for cardID: PromptResult.ID?) {
         timelineCardID = cardID
+        inspectorMode = .timeline
         isTimelineShown = true
+    }
+
+    func showChat() {
+        inspectorMode = .chat
+        isTimelineShown = true
+    }
+
+    // MARK: Assistant chat
+
+    /// Sends a chat request. `scope` nil means every card; `provider` overrides the chat provider for this message.
+    func sendChat(
+        _ text: String, scope: Set<PromptResult.ID>?, targets: [GeneratorTarget], settings: SettingsStore,
+        provider override: AIProviderKind? = nil, isRetry: Bool = false
+    ) {
+        let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty, !isBusy, !results.isEmpty else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { scope?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let history = isRetry ? Array(chat.dropLast()) : chat
+        if !isRetry { chat.append(ChatMessage(role: .user, text: request)) }
+        lastAction = .chat(request, scope, targets)
+
+        let name = settings.displayAssistantName
+        let seesImage = settings.chatSeesImage && image != nil
+        let instructions = PromptBuilder.chatInstructions(
+            assistantName: name, prompts: pairs, history: history, request: request,
+            seesImage: seesImage, tasteful: settings.tasteful
+        )
+        let encoded = image?.encoded
+        let ids = Set(cards.map(\.id))
+        let cause = "\(name): " + Self.shortened(request, to: 40)
+
+        perform(.chat, override: override ?? settings.chatProvider, settings: settings) { [weak self] provider, _ in
+            let reply: String
+            if seesImage, let encoded {
+                reply = try await provider.analyze(image: encoded, instructions: instructions)
+            } else {
+                reply = try await provider.complete(instructions: instructions)
+            }
+            try Task.checkCancellation()
+            guard let self else { return }
+            let parsed = PromptResponseParser.parseChat(reply, targets: pairs.map(\.target))
+
+            var message = ChatMessage(role: .assistant, text: parsed.reply, provider: provider.kind)
+            for change in parsed.changes {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == change.targetName })
+                else { continue }
+                let old = self.results[i]
+                guard old.prompt != change.prompt || (old.negativePrompt ?? "") != (change.negativePrompt ?? old.negativePrompt ?? "")
+                else { continue }
+                self.results[i].update(
+                    prompt: change.prompt,
+                    negativePrompt: change.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods,
+                    cause: cause,
+                    provider: provider.kind
+                )
+                if let version = self.results[i].versions.last { message.changedVersionIDs.append(version.id) }
+                message.changedCardIDs.append(old.id)
+            }
+            if !message.changedCardIDs.isEmpty { message.request = request }
+            self.chat.append(message)
+        }
+    }
+
+    /// Reverts the prompts a chat reply changed (as new "Revert" versions, so nothing is lost).
+    func undoChat(_ messageID: ChatMessage.ID) {
+        guard let m = chat.firstIndex(where: { $0.id == messageID }), !chat[m].undone else { return }
+        for versionID in chat[m].changedVersionIDs {
+            guard let c = results.firstIndex(where: { $0.versions.contains { $0.id == versionID } }),
+                  let v = results[c].versions.firstIndex(where: { $0.id == versionID }), v > 0
+            else { continue }
+            results[c].restore(versionAt: v - 1)
+        }
+        chat[m].undone = true
+    }
+
+    func clearChat() {
+        chat = []
+    }
+
+    static func shortened(_ text: String, to length: Int) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        return flat.count <= length ? flat : String(flat.prefix(length - 1)) + "…"
     }
 
     /// Reverts a card to an earlier version, as a new step in its timeline.

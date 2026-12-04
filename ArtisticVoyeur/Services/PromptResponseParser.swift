@@ -29,6 +29,33 @@ enum PromptResponseParser {
         return results.sorted { (order[$0.targetName] ?? .max) < (order[$1.targetName] ?? .max) }
     }
 
+    /// Reads an assistant chat reply: {"reply", "changes": [...]}. Plain text counts as a reply with no changes.
+    static func parseChat(_ text: String, targets: [GeneratorTarget]) -> (reply: String, changes: [PromptResult]) {
+        let cleaned = stripFences(text)
+        var candidates = [cleaned]
+        if let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}"), start < end {
+            candidates.append(String(cleaned[start...end]))
+        }
+        for candidate in candidates {
+            guard let data = candidate.data(using: .utf8),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            else { continue }
+            let reply = string(object, ["reply", "message", "answer"]) ?? ""
+            var changes: [PromptResult] = []
+            for item in object["changes"] as? [[String: Any]] ?? [] {
+                guard let prompt = string(item, ["prompt"]), !prompt.isEmpty,
+                      let name = canonicalName(string(item, ["target", "name"]), targets: targets)
+                else { continue }
+                let negative = string(item, ["negative_prompt", "negativePrompt", "negative"])
+                changes.append(PromptResult(targetName: name, prompt: prompt, negativePrompt: negative?.isEmpty == false ? negative : nil))
+            }
+            if !reply.isEmpty || !changes.isEmpty {
+                return (reply.isEmpty ? "Done." : reply, changes)
+            }
+        }
+        return (cleaned.isEmpty ? "Sorry, I didn't get an answer. Try again?" : cleaned, [])
+    }
+
     /// Reads a drafted mod: {"name", "icon", "color", "summary", "category", "rules"}.
     static func parseModDraft(_ text: String) throws -> QuickMod {
         let cleaned = stripFences(text)

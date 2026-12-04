@@ -3,6 +3,7 @@ import SwiftUI
 /// The main area: a drop zone when empty, the image and its prompts once loaded.
 struct WorkspaceView: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(SettingsStore.self) private var settings
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -53,8 +54,8 @@ struct WorkspaceView: View {
         }
         .toolbar { toolbarContent }
         .inspector(isPresented: $controller.isTimelineShown) {
-            TimelinePanel()
-                .inspectorColumnWidth(min: 280, ideal: 320, max: 440)
+            InspectorContainer()
+                .inspectorColumnWidth(min: 300, ideal: 360, max: 480)
         }
     }
 
@@ -85,7 +86,25 @@ struct WorkspaceView: View {
 
         ToolbarItem(placement: .primaryAction) {
             Button {
-                if controller.isTimelineShown { controller.isTimelineShown = false } else { controller.showTimeline(for: nil) }
+                if controller.isTimelineShown && controller.inspectorMode == .chat {
+                    controller.isTimelineShown = false
+                } else {
+                    controller.showChat()
+                }
+            } label: {
+                Label("Chat with \(settings.displayAssistantName)", systemImage: "bubble.left.and.text.bubble.right")
+            }
+            .disabled(controller.results.isEmpty)
+            .help("Chat with \(settings.displayAssistantName) to change the prompts (⇧⌘A)")
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                if controller.isTimelineShown && controller.inspectorMode == .timeline {
+                    controller.isTimelineShown = false
+                } else {
+                    controller.showTimeline(for: nil)
+                }
             } label: {
                 Label("History Timeline", systemImage: "clock.arrow.circlepath")
             }

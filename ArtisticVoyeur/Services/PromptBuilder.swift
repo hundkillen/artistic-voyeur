@@ -155,4 +155,53 @@ enum PromptBuilder {
         {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
         """
     }
+
+    // MARK: Assistant chat
+
+    static func chatInstructions(
+        assistantName: String,
+        prompts: [(result: PromptResult, target: GeneratorTarget)],
+        history: [ChatMessage],
+        request: String,
+        seesImage: Bool,
+        tasteful: Bool
+    ) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            if let negative = item.result.negativePrompt, !negative.isEmpty {
+                block += "\n   Current negative prompt: \(negative)"
+            }
+            return block
+        }.joined(separator: "\n\n")
+
+        let recent = history.suffix(8).map { message in
+            "\(message.role == .user ? "User" : assistantName): \(message.text)"
+        }.joined(separator: "\n")
+
+        return """
+        You are \(assistantName), a friendly, concise assistant inside an app that writes prompts for AI image \
+        generators. The user is refining prompts that recreate an image\(seesImage ? " (the image is attached)" : "").
+
+        Prompts you may change:
+
+        \(list)
+        \(recent.isEmpty ? "" : "\nConversation so far:\n" + recent + "\n")
+        The user's new message: \(request.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        If the message asks for a change to the picture or the prompts, rewrite the affected prompts:
+        - Apply the change naturally and completely, and remove or replace anything that conflicts with it.
+        - Keep everything else as it is, including the level of detail.
+        - Keep each prompt in its target's format and style rules (parameters such as --ar, weights, negative prompts).
+        If the message is a question or small talk, answer it and change nothing.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"reply": "<one or two short, friendly sentences saying what you changed, or your answer>", \
+        "changes": [{"target": "<target name>", "prompt": "<full new prompt>", "negative_prompt": "<full negative prompt or null>"}]}
+        Include only prompts you actually changed, with "target" copied exactly. Use an empty array when nothing changes.
+        """
+    }
 }

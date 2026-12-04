@@ -50,6 +50,17 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                TextField("Assistant name", text: $settings.assistantName, prompt: Text("Tom"))
+                Toggle("Let \(settings.displayAssistantName) see the image when chatting", isOn: $settings.chatSeesImage)
+            } header: {
+                Text("Chat assistant")
+            } footer: {
+                Text("Chat replies use the provider picked in the chat panel (or the same one as analysis).")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 LabeledContent("Saved analyses", value: "\(history.entries.count)")
                 LabeledContent("Storage used", value: ByteCountFormatter.string(fromByteCount: storage, countStyle: .file))
                 HStack {
