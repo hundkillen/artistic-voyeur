@@ -135,15 +135,8 @@ struct WorkspaceView: View {
             .help("History Timeline: every change to the prompts (⌥⌘T)")
         }
 
-        if controller.image != nil {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    controller.clear()
-                } label: {
-                    Label("Close Image", systemImage: "xmark")
-                }
-                .help("Close this image and start over")
-            }
+        ToolbarItem(placement: .navigation) {
+            NewSessionMenu()
         }
     }
 }
@@ -331,5 +324,23 @@ private struct ReferenceStartView: View {
         .onDrop(of: ImageImporter.dropTypes, isTargeted: $isTargeted) { providers in
             controller.addReferencesFromDrop(providers)
         }
+    }
+}
+
+/// "New" with a menu: image analysis, text prompt or references.
+struct NewSessionMenu: View {
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        Menu {
+            Button("New Image Analysis") { controller.newSession(.image) }
+            Button("New Text Prompt") { controller.newSession(.text) }
+            Button("New from References") { controller.newSession(.references) }
+        } label: {
+            Label("New", systemImage: "square.and.pencil")
+        } primaryAction: {
+            controller.newSession(controller.startMode)
+        }
+        .help("New (⌘N). Your current work is already saved in History.")
     }
 }

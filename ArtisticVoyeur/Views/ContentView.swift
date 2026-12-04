@@ -33,6 +33,28 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottom) {
+            if let toast = controller.toast {
+                HStack(spacing: 12) {
+                    Label(toast.message, systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.primary)
+                    if let id = toast.entryID {
+                        Button("Open") {
+                            controller.toast = nil
+                            Task { await controller.open(id) }
+                        }
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.35), value: controller.toast)
         .onAppear { IntroState.hasPlayed = true }
         .task { await controller.restoreLastEntry() }
         .onAppear {

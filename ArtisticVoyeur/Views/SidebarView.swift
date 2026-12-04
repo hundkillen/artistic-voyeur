@@ -56,6 +56,19 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            Button {
+                controller.newSession(controller.startMode)
+            } label: {
+                Label("New", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .help("Start over (⌘N). Your current work is already saved in History.")
+        }
         .searchable(text: $query, placement: .sidebar, prompt: "Search prompts")
         .overlay {
             if history.entries.isEmpty {

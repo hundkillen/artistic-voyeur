@@ -253,10 +253,32 @@ final class AnalysisController {
         error = nil
     }
 
-    /// ⌘N / ⌥⌘N: back to the start screen in image or text mode.
+    /// A short message at the bottom of the window ("Saved to History · Open").
+    struct Toast: Identifiable, Equatable {
+        let id = UUID()
+        var message: String
+        var entryID: UUID?
+    }
+    var toast: Toast?
+
+    /// "New": saves the current session (it's autosaved to History), clears everything and
+    /// returns to the start screen in the given mode. No confirmation needed: nothing is lost.
     func newSession(_ mode: StartMode) {
-        clear()
+        let previous = currentEntryID
+        clear()   // flushes any pending save (cards, references, edits) first
         startMode = mode
+        if let previous, history.entry(previous) != nil {
+            showToast(Toast(message: "Saved to History", entryID: previous))
+        }
+    }
+
+    func showToast(_ toast: Toast) {
+        self.toast = toast
+        let id = toast.id
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if self.toast?.id == id { self.toast = nil }
+        }
     }
 
     private func resetResults() {

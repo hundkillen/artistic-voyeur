@@ -13,6 +13,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n")
             Button("New Text Prompt") { controller.newSession(.text) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+            Button("New from References") { controller.newSession(.references) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
