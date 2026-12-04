@@ -32,6 +32,9 @@ struct ResponsesAPIProvider: VisionProvider {
         let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
 
         if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
+            if ProviderError.isContentPolicy(body: (try? HTTP.json(json)) ?? Data(), message: message) {
+                throw ProviderError.refusal(kind)
+            }
             throw ProviderError.server(kind, 200, message)
         }
 

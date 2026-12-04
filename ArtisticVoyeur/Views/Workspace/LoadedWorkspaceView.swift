@@ -84,9 +84,22 @@ private struct AnalyzePanel: View {
             analyzeControl
 
             if let error = controller.error {
-                ErrorBanner(error: error) { controller.error = nil }
+                ErrorBanner(error: error) { provider in
+                    controller.retry(with: provider, settings: settings)
+                } onDismiss: {
+                    controller.error = nil
+                }
             }
         }
+    }
+
+    private var progressDetail: String {
+        let declined = controller.declinedDuringRun
+        if !declined.isEmpty, let current = controller.analyzingWith {
+            let names = ListFormatter.localizedString(byJoining: declined.map(\.displayName))
+            return "\(names) declined, so trying \(current.displayName) instead."
+        }
+        return "Writing \(controller.pendingTargetNames.count) prompts. This can take up to a minute."
     }
 
     @ViewBuilder
@@ -101,7 +114,7 @@ private struct AnalyzePanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Studying the image with \(provider.displayName)…")
                             .font(.headline)
-                        Text("Writing \(controller.pendingTargetNames.count) prompts. This can take up to a minute.")
+                        Text(progressDetail)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }

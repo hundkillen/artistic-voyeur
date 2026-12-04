@@ -42,14 +42,28 @@ struct ResultsSection: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("Prompts")
                 .font(.title2.weight(.semibold))
+            if let via = viaText, !controller.isAnalyzing {
+                Text(via)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             if !controller.results.isEmpty {
                 CopyButton(label: "Copy All", text: allPromptsText)
             }
         }
+    }
+
+    /// e.g. "via Grok (Claude declined)".
+    private var viaText: String? {
+        guard let provider = controller.resultProvider else { return nil }
+        let declined = controller.resultDeclined
+        guard !declined.isEmpty else { return "via \(provider.displayName)" }
+        let names = ListFormatter.localizedString(byJoining: declined.map(\.displayName))
+        return "via \(provider.displayName) (\(names) declined)"
     }
 
     private var allPromptsText: String {

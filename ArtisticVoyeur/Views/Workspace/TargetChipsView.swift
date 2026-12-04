@@ -3,9 +3,11 @@ import SwiftUI
 /// Target generators as toggleable glass chips.
 struct TargetChipsView: View {
     @Environment(TargetStore.self) private var store
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         @Bindable var store = store
+        @Bindable var settings = settings
 
         VStack(alignment: .leading, spacing: 10) {
             GlassEffectContainer(spacing: 8) {
@@ -20,6 +22,15 @@ struct TargetChipsView: View {
                 Button("Select All") { store.setAll(enabled: true) }
                 Button("Select None") { store.setAll(enabled: false) }
                 SettingsLink { Text("Edit Targets…") }
+
+                Spacer(minLength: 12)
+
+                Toggle(isOn: $settings.tasteful) {
+                    Label("Tasteful", systemImage: "theatermask.and.paintbrush")
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .help("Describe everything in full detail, but word any nudity as implied, covered or tastefully obscured.")
             }
             .buttonStyle(.link)
             .font(.callout)

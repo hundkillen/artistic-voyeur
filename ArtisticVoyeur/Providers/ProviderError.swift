@@ -23,7 +23,7 @@ enum ProviderError: LocalizedError, Equatable {
         case .badRequest(let p, _): "\(p.displayName) couldn't handle the request"
         case .server(let p, let code, _): "\(p.displayName) had a problem (error \(code))"
         case .network: "Couldn't reach the server"
-        case .refusal(let p): "\(p.displayName) declined to describe this image"
+        case .refusal(let p): "\(p.displayName) declined this image"
         case .truncated(let p): "\(p.displayName)'s answer was cut off"
         case .emptyResponse(let p): "\(p.displayName) returned an empty answer"
         case .unreadableResponse: "Couldn't read the prompts from the answer"
@@ -65,6 +65,7 @@ enum ProviderError: LocalizedError, Equatable {
     /// Maps an HTTP error response to a friendly error.
     static func from(status: Int, body: Data, provider: AIProviderKind) -> ProviderError {
         let message = extractMessage(from: body)
+        if isContentPolicy(body: body, message: message) { return .refusal(provider) }
         switch status {
         case 401, 403: return .invalidKey(provider, message)
         case 429: return .rateLimited(provider, message)
@@ -72,6 +73,19 @@ enum ProviderError: LocalizedError, Equatable {
         case 400, 404, 413, 422: return .badRequest(provider, message)
         default: return .server(provider, status, message)
         }
+    }
+
+    /// OpenAI/xAI report blocked content as an error rather than a refusal.
+    static func isContentPolicy(body: Data, message: String?) -> Bool {
+        var haystack = (message ?? "").lowercased()
+        if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            let error = json["error"] as? [String: Any]
+            for value in [error?["code"], error?["type"], json["code"]] {
+                if let text = value as? String { haystack += " " + text.lowercased() }
+            }
+        }
+        return ["content_policy", "content policy", "content_filter", "safety system", "moderation", "usage policies"]
+            .contains { haystack.contains($0) }
     }
 
     /// Pulls a human-readable message out of the usual error shapes:

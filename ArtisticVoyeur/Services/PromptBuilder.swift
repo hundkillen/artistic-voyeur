@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds the instructions sent alongside the image.
 enum PromptBuilder {
-    static func analysisInstructions(targets: [GeneratorTarget], image: LoadedImage) -> String {
+    static func analysisInstructions(targets: [GeneratorTarget], image: LoadedImage, tasteful: Bool = false) -> String {
         let ratio = image.aspectRatio
         let targetList = targets.enumerated().map { index, target in
             """
@@ -11,6 +11,15 @@ enum PromptBuilder {
                Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
             """
         }.joined(separator: "\n\n")
+
+        let tastefulRule = tasteful ? """
+
+        Tasteful wording: describe everything in full detail (pose, body language, lighting, composition, style, \
+        setting, wardrobe, props). If the image contains nudity, never describe it explicitly: word it as implied, \
+        covered or tastefully obscured (for example by fabric, shadow, hair, framing or a strategically placed object), \
+        in the manner of a fine-art or editorial photograph. Keep every other detail as precise as usual.
+
+        """ : ""
 
         return """
         You are an expert prompt engineer for AI image generators. Study the attached image closely and write \
@@ -28,7 +37,7 @@ enum PromptBuilder {
         - Background and environment.
         - Notable small details, and any visible text (transcribe it exactly).
 
-        The image is \(image.pixelWidth)×\(image.pixelHeight) pixels, aspect ratio \(ratio) (\(ratio.orientation)).
+        \(tastefulRule)The image is \(image.pixelWidth)×\(image.pixelHeight) pixels, aspect ratio \(ratio) (\(ratio.orientation)).
 
         Then write one prompt for each target below, following that target's style rules exactly. Each prompt must \
         stand on its own and carry all the important visual information.

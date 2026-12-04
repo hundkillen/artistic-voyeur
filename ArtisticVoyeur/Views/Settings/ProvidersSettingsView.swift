@@ -21,11 +21,70 @@ struct ProvidersSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            FallbackSection()
+
             ForEach(AIProviderKind.allCases) { kind in
                 ProviderSection(kind: kind)
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Optional automatic retry with other providers when one declines an image.
+private struct FallbackSection: View {
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        let _ = settings.keyRevision // refresh "No key" labels when keys change
+
+        Section {
+            Toggle("If a provider declines, automatically try the next one", isOn: $settings.autoFallback.animation())
+
+            if settings.autoFallback {
+                ForEach(Array(settings.fallbackOrder.enumerated()), id: \.element) { index, kind in
+                    let hasKey = KeychainService.hasKey(for: kind)
+                    HStack(spacing: 10) {
+                        Text("\(index + 1)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                        Label(kind.displayName, systemImage: kind.symbol)
+                            .foregroundStyle(hasKey ? .primary : .secondary)
+                        if !hasKey {
+                            Text("No key, skipped")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                        Button {
+                            withAnimation { settings.moveFallback(kind, by: -1) }
+                        } label: {
+                            Image(systemName: "chevron.up")
+                        }
+                        .disabled(index == 0)
+                        .help("Try \(kind.displayName) earlier")
+                        Button {
+                            withAnimation { settings.moveFallback(kind, by: 1) }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .disabled(index == settings.fallbackOrder.count - 1)
+                        .help("Try \(kind.displayName) later")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        } header: {
+            Text("Fallback")
+        } footer: {
+            Text(settings.autoFallback
+                 ? "Your chosen provider goes first, then the others in this order. Only providers with a saved key are used."
+                 : "When off, you can still retry with another provider in one click if one declines.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -48,6 +107,7 @@ private struct ProviderSection: View {
                 .onChange(of: key) { _, newValue in
                     guard loaded else { return }
                     KeychainService.setAPIKey(newValue, for: kind)
+                    settings.keysChanged()
                     test = .idle
                 }
 

@@ -15,9 +15,45 @@ final class SettingsStore {
         didSet { defaults.set(modelOverrides, forKey: "modelOverrides") }
     }
 
+    /// When a provider declines an image, automatically try the others in `fallbackOrder`.
+    var autoFallback: Bool {
+        didSet { defaults.set(autoFallback, forKey: "autoFallback") }
+    }
+
+    /// The order providers are tried in when falling back. Always contains every provider.
+    var fallbackOrder: [AIProviderKind] {
+        didSet { defaults.set(fallbackOrder.map(\.rawValue), forKey: "fallbackOrder") }
+    }
+
+    /// Ask for full detail, but with any nudity worded as implied or covered.
+    var tasteful: Bool {
+        didSet { defaults.set(tasteful, forKey: "tasteful") }
+    }
+
     init() {
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
+        autoFallback = defaults.bool(forKey: "autoFallback")
+        tasteful = defaults.bool(forKey: "tasteful")
+        let saved = (defaults.stringArray(forKey: "fallbackOrder") ?? []).compactMap(AIProviderKind.init(rawValue:))
+        fallbackOrder = saved + AIProviderKind.allCases.filter { !saved.contains($0) }
+    }
+
+    /// Bumped whenever an API key is saved, so views that show "has a key" refresh.
+    private(set) var keyRevision = 0
+    func keysChanged() { keyRevision += 1 }
+
+    func moveFallback(_ kind: AIProviderKind, by offset: Int) {
+        guard let index = fallbackOrder.firstIndex(of: kind) else { return }
+        let target = index + offset
+        guard fallbackOrder.indices.contains(target) else { return }
+        fallbackOrder.swapAt(index, target)
+    }
+
+    /// Providers to try, in order: the chosen one first, then (if enabled) the fallbacks that have keys.
+    func providerChain(startingWith primary: AIProviderKind) -> [AIProviderKind] {
+        guard autoFallback else { return [primary] }
+        return [primary] + fallbackOrder.filter { $0 != primary && KeychainService.hasKey(for: $0) }
     }
 
     /// The model ID to use, falling back to the provider's default.
