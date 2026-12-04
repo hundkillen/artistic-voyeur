@@ -34,6 +34,7 @@ struct ContentView: View {
             }
         }
         .onAppear { IntroState.hasPlayed = true }
+        .task { await controller.restoreLastEntry() }
         .onAppear {
             // Debug aid for screenshots: launch with `-AVForceAppearance dark` (or light).
             switch UserDefaults.standard.string(forKey: "AVForceAppearance") {

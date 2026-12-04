@@ -26,6 +26,8 @@ enum ImageProcessor {
     /// Longest side, in pixels, of the image sent to the model.
     static let maxLongSide = 2000
     static let jpegQuality = 0.85
+    /// Longest side of the copy kept in History.
+    static let archiveLongSide = 4096
 
     static func load(url: URL) throws -> LoadedImage {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -34,7 +36,8 @@ enum ImageProcessor {
         return try load(data: data, name: url.lastPathComponent)
     }
 
-    static func load(data: Data, name: String?) throws -> LoadedImage {
+    /// `originalSize` overrides the reported pixel size (used when reopening a History copy).
+    static func load(data: Data, name: String?, originalSize: (Int, Int)? = nil) throws -> LoadedImage {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0
         else { throw ImageLoadError.unreadable }
@@ -63,9 +66,26 @@ enum ImageProcessor {
         let flattened = flattenOnWhite(scaled) ?? scaled
         guard let jpeg = encodeJPEG(flattened) else { throw ImageLoadError.unreadable }
 
+        // History copy: the original when it's already a small enough JPEG, otherwise up to 4096px.
+        let archive: Data
+        let isJPEG = (CGImageSourceGetType(source) as String?) == UTType.jpeg.identifier
+        if isJPEG && longSide > 0 && longSide <= archiveLongSide {
+            archive = data
+        } else if longSide <= maxLongSide {
+            archive = encodeJPEG(flattened, quality: 0.92) ?? jpeg
+        } else {
+            var big = options
+            big[kCGImageSourceThumbnailMaxPixelSize] = min(archiveLongSide, longSide)
+            let large = CGImageSourceCreateThumbnailAtIndex(source, 0, big as CFDictionary).flatMap { flattenOnWhite($0) ?? $0 }
+            archive = large.flatMap { encodeJPEG($0, quality: 0.92) } ?? jpeg
+        }
+
+        if let originalSize { (width, height) = originalSize }
+
         return LoadedImage(
             preview: NSImage(cgImage: scaled, size: NSSize(width: scaled.width, height: scaled.height)),
             encoded: EncodedImage(data: jpeg, mediaType: "image/jpeg"),
+            archive: archive,
             pixelWidth: width,
             pixelHeight: height,
             sourceName: name
@@ -88,12 +108,24 @@ enum ImageProcessor {
         return ctx.makeImage()
     }
 
-    private static func encodeJPEG(_ image: CGImage) -> Data? {
+    /// A small JPEG for the History sidebar.
+    static func thumbnailJPEG(from data: Data, maxSide: Int = 256) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return encodeJPEG(thumb, quality: 0.8)
+    }
+
+    private static func encodeJPEG(_ image: CGImage, quality: Double = jpegQuality) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
             return nil
         }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: jpegQuality] as CFDictionary)
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return data as Data
     }

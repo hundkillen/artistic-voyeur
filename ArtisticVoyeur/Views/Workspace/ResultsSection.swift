@@ -95,6 +95,14 @@ struct ResultCardView: View {
                     .font(.headline)
                 Spacer(minLength: 8)
                 historyButtons
+                Button {
+                    controller.showTimeline(for: result.id)
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Timeline: every version of this prompt")
                 modsMenu
                 CopyButton(label: "Copy", text: result.prompt)
             }

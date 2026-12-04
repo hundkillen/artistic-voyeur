@@ -15,6 +15,8 @@ struct LoadedImage: Identifiable, @unchecked Sendable {
     /// Display copy (at most the encoded size).
     let preview: NSImage
     let encoded: EncodedImage
+    /// Good-quality copy kept in History (JPEG, at most 4096px).
+    let archive: Data
     /// Size of the original image, in pixels, upright.
     let pixelWidth: Int
     let pixelHeight: Int

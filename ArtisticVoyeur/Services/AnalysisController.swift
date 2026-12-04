@@ -59,7 +59,9 @@ final class AnalysisController {
     }
 
     private(set) var image: LoadedImage?
-    var results: [PromptResult] = []
+    var results: [PromptResult] = [] {
+        didSet { scheduleSave() }
+    }
     var error: PresentedError?
     private(set) var isLoadingImage = false
     private(set) var job: Job?
@@ -73,6 +75,26 @@ final class AnalysisController {
     private(set) var resultProvider: AIProviderKind?
     private(set) var resultDeclined: [AIProviderKind] = []
     var isImporterPresented = false
+
+    // MARK: History state
+
+    let history: HistoryStore
+    /// The History entry being shown; nil until the first analysis of a new image finishes.
+    private(set) var currentEntryID: UUID?
+    private var entryCreatedAt = Date()
+    private var entryTargetNames: [String] = []
+    private var entryTasteful = false
+    private var isRestoring = false
+    private var saveTask: Task<Void, Never>?
+    private static let lastEntryKey = "lastOpenEntry"
+
+    /// Which card's timeline the inspector shows (nil = all cards).
+    var timelineCardID: PromptResult.ID?
+    var isTimelineShown = false
+
+    init(history: HistoryStore) {
+        self.history = history
+    }
 
     var isBusy: Bool { job != nil }
     var isAnalyzing: Bool { job == .analysis }
@@ -109,6 +131,8 @@ final class AnalysisController {
                     }
                 }.value
                 cancelAnalysis()
+                flushSave()
+                currentEntryID = nil
                 image = loaded
                 resetResults()
             } catch {
@@ -143,6 +167,9 @@ final class AnalysisController {
 
     func clear() {
         cancelAnalysis()
+        flushSave()
+        currentEntryID = nil
+        UserDefaults.standard.removeObject(forKey: Self.lastEntryKey)
         image = nil
         resetResults()
         error = nil
@@ -168,6 +195,8 @@ final class AnalysisController {
             targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance
         )
         lastAction = .analyze(targets)
+        entryTargetNames = enabled.map(\.name)
+        entryTasteful = settings.tasteful
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
@@ -181,7 +210,12 @@ final class AnalysisController {
 
     /// Keeps each card's identity and history when the same target is analyzed again.
     private func mergeAnalysis(_ parsed: [PromptResult], provider: AIProviderKind, declined: [AIProviderKind]) {
-        let cause = declined.isEmpty ? "Analysis" : "Analysis (\(names(declined)) declined)"
+        let base = results.isEmpty ? "Analysis" : "Analyze Again"
+        let cause = declined.isEmpty ? base : "\(base) (\(names(declined)) declined)"
+        if currentEntryID == nil {
+            currentEntryID = UUID()
+            entryCreatedAt = Date()
+        }
         results = parsed.map { new in
             if var card = results.first(where: { $0.targetName == new.targetName }) {
                 card.update(prompt: new.prompt, negativePrompt: new.negativePrompt, mods: [], cause: cause, provider: provider)
@@ -357,5 +391,129 @@ final class AnalysisController {
         workingWith = nil
         pendingTargetNames = []
         declinedDuringRun = []
+    }
+
+    // MARK: History
+
+    private func scheduleSave() {
+        guard !isRestoring, currentEntryID != nil else { return }
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveNow()
+        }
+    }
+
+    /// Writes any pending change right away (before switching images).
+    private func flushSave() {
+        guard saveTask != nil else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        saveNow()
+    }
+
+    private func saveNow() {
+        saveTask = nil
+        guard let id = currentEntryID, let image, !results.isEmpty else { return }
+        var entry = history.entry(id) ?? HistoryEntry(
+            id: id, createdAt: entryCreatedAt, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight
+        )
+        entry.updatedAt = Date()
+        entry.sourceName = image.sourceName
+        entry.provider = resultProvider
+        entry.declined = resultDeclined
+        if !entryTargetNames.isEmpty { entry.targetNames = entryTargetNames }
+        entry.tasteful = entryTasteful
+        entry.results = results
+        history.save(entry, image: image)
+        UserDefaults.standard.set(id.uuidString, forKey: Self.lastEntryKey)
+    }
+
+    /// Reopens a saved analysis: image, cards, mod tags and timelines.
+    func open(_ id: UUID) async {
+        guard id != currentEntryID, let entry = history.entry(id) else { return }
+        cancelAnalysis()
+        flushSave()
+        isLoadingImage = true
+        defer { isLoadingImage = false }
+        do {
+            let loaded = try await history.loadImage(for: entry)
+            isRestoring = true
+            defer { isRestoring = false }
+            image = loaded
+            currentEntryID = entry.id
+            entryCreatedAt = entry.createdAt
+            entryTargetNames = entry.targetNames
+            entryTasteful = entry.tasteful
+            results = entry.results
+            resultProvider = entry.provider
+            resultDeclined = entry.declined
+            error = nil
+            timelineCardID = nil
+            UserDefaults.standard.set(id.uuidString, forKey: Self.lastEntryKey)
+        } catch {
+            self.error = PresentedError(
+                title: "Couldn't open this analysis",
+                suggestion: "Its saved image may have been removed. You can delete the entry from History."
+            )
+        }
+    }
+
+    /// Restores the entry that was open when the app last quit.
+    func restoreLastEntry() async {
+        guard image == nil,
+              let raw = UserDefaults.standard.string(forKey: Self.lastEntryKey),
+              let id = UUID(uuidString: raw), history.entry(id) != nil
+        else { return }
+        await open(id)
+    }
+
+    /// Opens an entry's image as a fresh, unsaved analysis.
+    func startNew(from id: UUID) async {
+        guard let entry = history.entry(id) else { return }
+        cancelAnalysis()
+        flushSave()
+        do {
+            let loaded = try await history.loadImage(for: entry)
+            isRestoring = true
+            defer { isRestoring = false }
+            currentEntryID = nil
+            image = loaded
+            resetResults()
+            error = nil
+        } catch {
+            self.error = PresentedError(ImageLoadError.unreadable)
+        }
+    }
+
+    func deleteEntries(_ ids: Set<UUID>) {
+        if let current = currentEntryID, ids.contains(current) {
+            cancelAnalysis()
+            saveTask?.cancel()
+            saveTask = nil
+            currentEntryID = nil
+            UserDefaults.standard.removeObject(forKey: Self.lastEntryKey)
+            image = nil
+            resetResults()
+        }
+        history.delete(ids)
+    }
+
+    func deleteAllHistory() {
+        deleteEntries(Set(history.entries.map(\.id)))
+    }
+
+    // MARK: Timeline
+
+    func showTimeline(for cardID: PromptResult.ID?) {
+        timelineCardID = cardID
+        isTimelineShown = true
+    }
+
+    /// Reverts a card to an earlier version, as a new step in its timeline.
+    func revert(cardID: PromptResult.ID, toVersion index: Int) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[i].restore(versionAt: index)
     }
 }

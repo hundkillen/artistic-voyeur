@@ -4,8 +4,15 @@ import SwiftUI
 struct ArtisticVoyeurApp: App {
     @State private var targets = TargetStore()
     @State private var settings = SettingsStore()
-    @State private var controller = AnalysisController()
+    @State private var history: HistoryStore
+    @State private var controller: AnalysisController
     @State private var mods = ModStore()
+
+    init() {
+        let history = HistoryStore()
+        _history = State(initialValue: history)
+        _controller = State(initialValue: AnalysisController(history: history))
+    }
 
     var body: some Scene {
         Window("Artistic Voyeur", id: "main") {
@@ -14,6 +21,7 @@ struct ArtisticVoyeurApp: App {
                 .environment(settings)
                 .environment(controller)
                 .environment(mods)
+                .environment(history)
                 .frame(minWidth: 860, minHeight: 580)
         }
         .defaultSize(width: 1240, height: 820)
@@ -27,6 +35,7 @@ struct ArtisticVoyeurApp: App {
                 .environment(settings)
                 .environment(controller)
                 .environment(mods)
+                .environment(history)
         }
     }
 }

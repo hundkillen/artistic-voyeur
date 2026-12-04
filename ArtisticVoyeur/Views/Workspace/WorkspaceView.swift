@@ -6,6 +6,8 @@ struct WorkspaceView: View {
     @State private var isDropTargeted = false
 
     var body: some View {
+        @Bindable var controller = controller
+
         ZStack {
             if let image = controller.image {
                 LoadedWorkspaceView(image: image)
@@ -50,6 +52,10 @@ struct WorkspaceView: View {
             }
         }
         .toolbar { toolbarContent }
+        .inspector(isPresented: $controller.isTimelineShown) {
+            TimelinePanel()
+                .inspectorColumnWidth(min: 280, ideal: 320, max: 440)
+        }
     }
 
     @ToolbarContentBuilder
@@ -68,6 +74,16 @@ struct WorkspaceView: View {
                 Label("Paste Image", systemImage: "doc.on.clipboard")
             }
             .help("Paste an image from the clipboard (⌘V)")
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                if controller.isTimelineShown { controller.isTimelineShown = false } else { controller.showTimeline(for: nil) }
+            } label: {
+                Label("Timeline", systemImage: "clock.arrow.circlepath")
+            }
+            .disabled(controller.results.isEmpty)
+            .help("Show every change to the prompts (⌥⌘T)")
         }
 
         if controller.image != nil {

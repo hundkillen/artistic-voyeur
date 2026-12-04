@@ -39,9 +39,9 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
         return current.prompt != prompt || (current.negativePrompt ?? "") != (negativePrompt ?? "")
     }
 
-    /// Records the current text as a new version (dropping any redo steps).
+    /// Records the current text as a new version at the end of the timeline.
+    /// Nothing is ever dropped: changing a prompt after undoing keeps the undone versions in the timeline.
     mutating func record(cause: String, provider: AIProviderKind? = nil) {
-        if versions.indices.contains(versionIndex + 1) { versions.removeSubrange((versionIndex + 1)...) }
         versions.append(PromptVersion(
             prompt: prompt, negativePrompt: negativePrompt, appliedMods: appliedMods, cause: cause, provider: provider
         ))
@@ -79,6 +79,18 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
         prompt = version.prompt
         negativePrompt = version.negativePrompt
         appliedMods = version.appliedMods
+    }
+
+    /// Brings back an earlier version as a new step in the timeline.
+    mutating func restore(versionAt index: Int) {
+        guard versions.indices.contains(index) else { return }
+        commitManualEdit()
+        guard index != versionIndex || hasUncommittedEdit else { return }
+        let old = versions[index]
+        prompt = old.prompt
+        negativePrompt = old.negativePrompt
+        appliedMods = old.appliedMods
+        record(cause: "Revert to v\(index + 1)", provider: old.provider)
     }
 
     var currentCause: String? {

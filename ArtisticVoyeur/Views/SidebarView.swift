@@ -1,44 +1,184 @@
+import AppKit
 import SwiftUI
 
-/// The sidebar. History arrives in a later step; for now it shows the current image.
+/// History of saved analyses, grouped by day, searchable by prompt text.
 struct SidebarView: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(HistoryStore.self) private var history
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+
+    @State private var selection: Set<UUID> = []
+    @State private var query = ""
+    @State private var pendingDelete: Set<UUID> = []
 
     var body: some View {
-        List {
-            if let image = controller.image {
+        List(selection: $selection) {
+            if let image = controller.image, controller.currentEntryID == nil {
                 Section("Current") {
                     HStack(spacing: 10) {
                         Image(nsImage: image.preview)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 36, height: 36)
-                            .clipShape(.rect(cornerRadius: 7))
+                            .frame(width: 38, height: 38)
+                            .clipShape(.rect(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(image.sourceName ?? "Pasted image")
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(controller.results.isEmpty ? "Not analyzed yet" : "\(controller.results.count) prompts")
+                            Text("Saved to History after you analyze")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 2)
+                    .selectionDisabled()
                 }
             }
 
-            Section("History") {
-                Label {
-                    Text("No analyses yet")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(.tertiary)
+            ForEach(groups, id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.entries) { entry in
+                        HistoryRow(entry: entry)
+                            .tag(entry.id)
+                    }
                 }
-                .font(.callout)
             }
         }
         .listStyle(.sidebar)
+        .searchable(text: $query, placement: .sidebar, prompt: "Search prompts")
+        .overlay {
+            if history.entries.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.title)
+                        .foregroundStyle(.tertiary)
+                    Text("No analyses yet")
+                        .font(.headline)
+                    Text("Every analysis is saved here automatically.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding()
+            } else if groups.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+        .contextMenu(forSelectionType: UUID.self) { ids in
+            contextMenu(for: ids)
+        } primaryAction: { ids in
+            if ids.count == 1, let id = ids.first { Task { await controller.open(id) } }
+        }
+        .onDeleteCommand { if !selection.isEmpty { pendingDelete = selection } }
+        .onChange(of: selection) { _, new in
+            if new.count == 1, let id = new.first, id != controller.currentEntryID {
+                Task { await controller.open(id) }
+            }
+        }
+        .onChange(of: controller.currentEntryID, initial: true) { _, id in
+            if let id { if selection != [id] { selection = [id] } } else if !selection.isEmpty { selection = [] }
+        }
+        .confirmationDialog(
+            pendingDelete.count == 1 ? "Delete this analysis?" : "Delete \(pendingDelete.count) analyses?",
+            isPresented: Binding(get: { !pendingDelete.isEmpty }, set: { if !$0 { pendingDelete = [] } })
+        ) {
+            Button("Delete", role: .destructive) {
+                withAnimation { controller.deleteEntries(pendingDelete) }
+                selection.subtract(pendingDelete)
+                pendingDelete = []
+            }
+        } message: {
+            Text("The saved image, prompts and their timelines are permanently deleted.")
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(for ids: Set<UUID>) -> some View {
+        if ids.count == 1, let id = ids.first, let entry = history.entry(id) {
+            Button("Open") { Task { await controller.open(id) } }
+            Button("Analyze Again") {
+                Task {
+                    await controller.open(id)
+                    controller.analyze(targets: targets.targets, settings: settings)
+                }
+            }
+            Button("Start New from This Image") { Task { await controller.startNew(from: id) } }
+            Divider()
+            Button("Copy All Prompts") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.allPromptsText, forType: .string)
+            }
+            Button("Show Image in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([history.imageURL(for: id)])
+            }
+            Divider()
+        }
+        if !ids.isEmpty {
+            Button(ids.count == 1 ? "Delete…" : "Delete \(ids.count) Analyses…", role: .destructive) {
+                pendingDelete = ids
+            }
+        }
+    }
+
+    // MARK: Grouping
+
+    private struct Group { let title: String; let entries: [HistoryEntry] }
+
+    private var groups: [Group] {
+        let calendar = Calendar.current
+        let now = Date()
+        let filtered = history.entries.filter { $0.matches(query) }
+        var buckets: [(String, [HistoryEntry])] = [("Today", []), ("Yesterday", []), ("This Week", []), ("Earlier", [])]
+        for entry in filtered {
+            let date = entry.updatedAt
+            let index: Int
+            if calendar.isDateInToday(date) { index = 0 }
+            else if calendar.isDateInYesterday(date) { index = 1 }
+            else if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 { index = 2 }
+            else { index = 3 }
+            buckets[index].1.append(entry)
+        }
+        return buckets.filter { !$0.1.isEmpty }.map { Group(title: $0.0, entries: $0.1) }
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: HistoryEntry
+    @Environment(HistoryStore.self) private var history
+
+    var body: some View {
+        HStack(spacing: 10) {
+            thumbnail
+                .frame(width: 38, height: 38)
+                .clipShape(.rect(cornerRadius: 8))
+                // Drag the image out to Finder or another app.
+                .draggable(history.imageURL(for: entry.id)) {
+                    thumbnail.frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(entry.updatedAt, format: .dateTime.hour().minute())
+                    Text("·")
+                    Text("\(entry.results.count) prompts")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+        .help(entry.title)
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let image = history.thumbnail(for: entry.id) {
+            Image(nsImage: image).resizable().scaledToFill()
+        } else {
+            Rectangle().fill(.quaternary).overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
     }
 }

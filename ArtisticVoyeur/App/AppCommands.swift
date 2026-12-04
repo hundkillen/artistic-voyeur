@@ -8,6 +8,10 @@ struct AppCommands: Commands {
     let settings: SettingsStore
 
     var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Analysis") { controller.clear() }
+                .keyboardShortcut("n")
+        }
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
                 .keyboardShortcut("o")
@@ -22,6 +26,12 @@ struct AppCommands: Commands {
             Button("Stop") { controller.cancelAnalysis() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(!controller.isBusy)
+
+            Divider()
+
+            Button("Show Timeline") { controller.showTimeline(for: nil) }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(controller.results.isEmpty)
 
             Divider()
 

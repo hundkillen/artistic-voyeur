@@ -33,6 +33,10 @@ struct SettingsView: View {
 
 struct GeneralSettingsView: View {
     @Environment(SettingsStore.self) private var settings
+    @Environment(HistoryStore.self) private var history
+    @Environment(AnalysisController.self) private var controller
+    @State private var storage: Int64 = 0
+    @State private var confirmingDeleteAll = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -44,7 +48,35 @@ struct GeneralSettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                LabeledContent("Saved analyses", value: "\(history.entries.count)")
+                LabeledContent("Storage used", value: ByteCountFormatter.string(fromByteCount: storage, countStyle: .file))
+                HStack {
+                    Spacer()
+                    Button("Delete All History…", role: .destructive) { confirmingDeleteAll = true }
+                        .disabled(history.entries.isEmpty)
+                }
+            } header: {
+                Text("History")
+            } footer: {
+                Text("Analyses, their images and prompt timelines are stored only on this Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .onAppear { storage = history.storageUsed() }
+        .onChange(of: history.entries.count) { storage = history.storageUsed() }
+        .confirmationDialog(
+            "Delete all history?",
+            isPresented: $confirmingDeleteAll
+        ) {
+            Button("Delete \(history.entries.count) Analyses", role: .destructive) {
+                controller.deleteAllHistory()
+            }
+        } message: {
+            Text("This permanently deletes \(history.entries.count) analyses and their images. It can't be undone.")
+        }
     }
 }
