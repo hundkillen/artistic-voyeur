@@ -15,3 +15,10 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Secrets (API keys live only in the Keychain; never commit these)
+.env
+.env.*
+*.pem
+*.p12
+Secrets.xcconfig
