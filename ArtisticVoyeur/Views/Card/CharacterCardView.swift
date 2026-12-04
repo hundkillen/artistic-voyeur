@@ -234,6 +234,26 @@ struct CharacterCardView: View {
                 }
             }
 
+            HStack(spacing: 14) {
+                LanguagePickerMenu(selection: Binding(get: { settings.cardLanguage }, set: { settings.cardLanguage = $0 }))
+                    .help("The card is written directly in this language, in the same request")
+                Toggle("Translate tags too", isOn: Binding(get: { settings.translateTags }, set: { settings.translateTags = $0 }))
+                    .toggleStyle(.checkbox)
+                    .help("Off: tags stay in English, which helps search on Chub and SillyTavern")
+                Spacer()
+                if controller.cardBeforeTranslation != nil {
+                    Button("Undo Translation") { withAnimation(.snappy) { controller.undoCardTranslation() } }
+                        .buttonStyle(.link)
+                }
+                if controller.card.hasGenerated {
+                    TranslateMenu(title: "Translate card to…") { language in
+                        controller.translateCard(to: language, settings: settings)
+                    }
+                    .disabled(controller.isBusy)
+                }
+            }
+            .font(.callout)
+
             Button {
                 controller.generateCard(settings: settings)
             } label: {
@@ -380,13 +400,21 @@ private struct CardFieldSection: View {
     var body: some View {
         let state = controller.card[field]
         CardSection(title: field.title, subtitle: field.subtitle) {
-            Button {
-                controller.regenerate(field, settings: settings)
-            } label: {
-                Label("Regenerate", systemImage: "arrow.clockwise")
+            HStack(spacing: 8) {
+                TranslateMenu(title: "Translate \(field.title.lowercased()) to…", iconOnly: true) { language in
+                    controller.translateCard(to: language, field: field, settings: settings)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .disabled(controller.isBusy || controller.card.text(field).isEmpty)
+                Button {
+                    controller.regenerate(field, settings: settings)
+                } label: {
+                    Label("Regenerate", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.glass)
+                .disabled(controller.isBusy)
             }
-            .buttonStyle(.glass)
-            .disabled(controller.isBusy)
         } content: {
             VStack(alignment: .leading, spacing: 12) {
                 if state.options.count > 1 {

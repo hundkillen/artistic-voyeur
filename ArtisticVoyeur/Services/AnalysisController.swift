@@ -101,6 +101,8 @@ final class AnalysisController {
             scheduleSave()
         }
     }
+    /// The card as it was before the last translation, for "Undo Translation".
+    private(set) var cardBeforeTranslation: CharacterCard?
     var cardJobLabel: String? {
         if case .card(let label) = job { return label }
         return nil
@@ -249,6 +251,7 @@ final class AnalysisController {
 
     private func resetResults() {
         chat = []
+        cardBeforeTranslation = nil
         card = CharacterCard()
         workspaceTab = .prompts
         results = []
@@ -268,7 +271,8 @@ final class AnalysisController {
             return
         }
         let instructions = PromptBuilder.analysisInstructions(
-            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance
+            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            language: settings.analysisLanguage
         )
         lastAction = .analyze(targets)
         entryTargetNames = enabled.map(\.name)
@@ -540,7 +544,10 @@ final class AnalysisController {
         lastAction = .custom { [weak self] in self?.generateCard(settings: settings, provider: $0) }
         guard let image else { return }
         if card.creator.isEmpty, !settings.cardCreator.isEmpty { card.creator = settings.cardCreator }
-        let instructions = PromptBuilder.cardGenerateInstructions(card: card, appearance: appearanceText, guidance: settings.cardPrompt(.generate))
+        let instructions = PromptBuilder.cardGenerateInstructions(
+            card: card, appearance: appearanceText, guidance: settings.cardPrompt(.generate),
+            language: settings.cardLanguage, translateTags: settings.translateTags
+        )
         perform(.card("Writing your character…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()
@@ -564,7 +571,10 @@ final class AnalysisController {
     func regenerate(_ field: CardField, settings: SettingsStore, provider override: AIProviderKind? = nil) {
         lastAction = .custom { [weak self] in self?.regenerate(field, settings: settings, provider: $0) }
         guard let image else { return }
-        let instructions = PromptBuilder.cardRegenerateInstructions(field: field, card: card, appearance: appearanceText, guidance: settings.cardPrompt(.regenerate))
+        let instructions = PromptBuilder.cardRegenerateInstructions(
+            field: field, card: card, appearance: appearanceText, guidance: settings.cardPrompt(.regenerate),
+            language: settings.cardLanguage
+        )
         perform(.card("Rewriting \(field.title.lowercased())…"), override: override, settings: settings) { [weak self] provider, _ in
             let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
             try Task.checkCancellation()
@@ -573,6 +583,78 @@ final class AnalysisController {
             let options = Array(PromptResponseParser.stringArray(object["options"] ?? object[field.jsonKey]).prefix(3))
             guard !options.isEmpty else { throw ProviderError.unreadableResponse }
             self.card.setOptions(options, for: field)
+        }
+    }
+
+    /// Translates the whole card (or one field) into `language` in one call. Undo restores the previous text.
+    func translateCard(to language: String, field: CardField? = nil, settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        lastAction = .custom { [weak self] in self?.translateCard(to: language, field: field, settings: settings, provider: $0) }
+        var fields: [String: Any] = [:]
+        let chosen = field.map { [$0] } ?? CardField.allCases
+        for f in chosen where !card.text(f).isEmpty { fields[f.rawValue] = card.text(f) }
+        if field == nil {
+            if !card.exampleDialogue.isEmpty { fields["example_dialogue"] = card.exampleDialogue }
+            if settings.translateTags, !card.tags.isEmpty { fields["tags"] = card.tags }
+        }
+        guard !fields.isEmpty else { return }
+        let instructions = PromptBuilder.translateCardInstructions(fields: fields, language: language)
+        perform(.card("Translating to \(language)…"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            guard let self, let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+            let before = self.card
+            var updated = self.card
+            var changed = false
+            for f in chosen {
+                if let text = (object[f.rawValue] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                    updated[f].text = text
+                    updated[f].selected = nil
+                    changed = true
+                }
+            }
+            if let dialogue = object["example_dialogue"] as? String, !dialogue.isEmpty { updated.exampleDialogue = dialogue; changed = true }
+            let tags = PromptResponseParser.stringArray(object["tags"])
+            if !tags.isEmpty { updated.tags = tags }
+            guard changed else { throw ProviderError.unreadableResponse }
+            self.cardBeforeTranslation = before
+            self.card = updated
+        }
+    }
+
+    func undoCardTranslation() {
+        guard let before = cardBeforeTranslation else { return }
+        card = before
+        cardBeforeTranslation = nil
+    }
+
+    // MARK: Translating prompts
+
+    /// Translates prompts (all, or the given cards) as new timeline versions ("Translated to Svenska").
+    func translatePrompts(
+        _ cardIDs: Set<PromptResult.ID>? = nil, to language: String, targets: [GeneratorTarget], settings: SettingsStore,
+        provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { cardIDs?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        lastAction = .custom { [weak self] in self?.translatePrompts(cardIDs, to: language, targets: targets, settings: settings, provider: $0) }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.translatePromptsInstructions(prompts: pairs, language: language)
+        let ids = Set(cards.map(\.id))
+        perform(.mod(name: "Translation to \(language)", cardIDs: ids), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
+                let old = self.results[i]
+                self.results[i].update(
+                    prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods, cause: "Translated to \(language)", provider: provider.kind
+                )
+            }
         }
     }
 
@@ -705,6 +787,7 @@ final class AnalysisController {
             results = entry.results
             chat = entry.chat ?? []
             card = entry.card ?? CharacterCard()
+            cardBeforeTranslation = nil
             workspaceTab = .prompts
             resultProvider = entry.provider
             resultDeclined = entry.declined

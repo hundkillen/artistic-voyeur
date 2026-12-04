@@ -3,10 +3,12 @@ import SwiftUI
 /// Builds the exact card instructions for the current card, for previews.
 @MainActor
 enum CardPromptPreview {
-    static func locked(_ kind: PromptBuilder.CardPromptKind, controller: AnalysisController, traits: TraitStore) -> String {
+    static func locked(_ kind: PromptBuilder.CardPromptKind, controller: AnalysisController, traits: TraitStore, settings: SettingsStore) -> String {
         switch kind {
-        case .generate: PromptBuilder.cardGenerateLocked(card: controller.card, appearance: controller.appearanceText)
-        case .regenerate: PromptBuilder.cardRegenerateLocked(field: .bio, card: controller.card, appearance: controller.appearanceText)
+        case .generate: PromptBuilder.cardGenerateLocked(card: controller.card, appearance: controller.appearanceText,
+                                                         language: settings.cardLanguage, translateTags: settings.translateTags)
+        case .regenerate: PromptBuilder.cardRegenerateLocked(field: .bio, card: controller.card, appearance: controller.appearanceText,
+                                                             language: settings.cardLanguage)
         case .scan: PromptBuilder.cardScanLocked(traits: traits.traits)
         case .extract: PromptBuilder.cardExtractLocked(existing: controller.card.customTraits)
         }
@@ -16,9 +18,11 @@ enum CardPromptPreview {
         let guidance = settings.cardPrompt(kind)
         switch kind {
         case .generate:
-            return PromptBuilder.cardGenerateInstructions(card: controller.card, appearance: controller.appearanceText, guidance: guidance)
+            return PromptBuilder.cardGenerateInstructions(card: controller.card, appearance: controller.appearanceText, guidance: guidance,
+                                                          language: settings.cardLanguage, translateTags: settings.translateTags)
         case .regenerate:
-            return PromptBuilder.cardRegenerateInstructions(field: .bio, card: controller.card, appearance: controller.appearanceText, guidance: guidance)
+            return PromptBuilder.cardRegenerateInstructions(field: .bio, card: controller.card, appearance: controller.appearanceText, guidance: guidance,
+                                                            language: settings.cardLanguage)
         case .scan:
             return PromptBuilder.cardTraitScanInstructions(traits: traits.traits, guidance: guidance)
         case .extract:
@@ -82,7 +86,7 @@ struct CardPromptsSettingsView: View {
                     Text("Always appended: your traits, hints and the image description, the JSON reply format the app needs, and two fixed rules: characters must be adults, and real people are never identified from a photo.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    PromptText(text: CardPromptPreview.locked(kind, controller: controller, traits: traits))
+                    PromptText(text: CardPromptPreview.locked(kind, controller: controller, traits: traits, settings: settings))
                         .foregroundStyle(.secondary)
                         .frame(maxHeight: 220)
                 }

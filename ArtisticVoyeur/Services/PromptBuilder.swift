@@ -36,15 +36,16 @@ enum PromptBuilder {
         targets: [GeneratorTarget],
         image: LoadedImage?,
         tasteful: Bool = false,
-        guidance: String = defaultGuidance
+        guidance: String = defaultGuidance,
+        language: String = "English"
     ) -> String {
         let trimmed = guidance.trimmingCharacters(in: .whitespacesAndNewlines)
         let intro = trimmed.isEmpty ? defaultGuidance : trimmed
-        return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful)
+        return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language)
     }
 
     /// The part the app always adds after the guidance.
-    static func lockedSection(targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool) -> String {
+    static func lockedSection(targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool, language: String = "English") -> String {
         let sizeLine: String
         if let image {
             let ratio = image.aspectRatio
@@ -74,6 +75,9 @@ enum PromptBuilder {
 
         \(targetList)
         """)
+        if !Languages.isEnglish(language) {
+            parts.append("Write every prompt and negative prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")
+        }
         parts.append(jsonFormat)
         return parts.joined(separator: "\n\n")
     }
@@ -356,9 +360,19 @@ enum PromptBuilder {
 
     // Locked sections (shown read-only in Settings).
 
-    static func cardGenerateLocked(card: CharacterCard, appearance: String?) -> String {
+    /// "Write in <language>" for card text; tags stay English unless asked.
+    static func cardLanguageLine(_ language: String, translateTags: Bool, includesTags: Bool) -> String {
+        guard !Languages.isEnglish(language) else { return "" }
+        var line = "Write all text in \(Languages.promptName(language)). Keep {{char}} and {{user}} exactly as written, and keep the JSON keys in English."
+        if includesTags { line += translateTags ? " Write the tags in \(Languages.promptName(language)) too." : " Write the tags in English." }
+        return line + "\n\n"
+    }
+
+    static func cardGenerateLocked(card: CharacterCard, appearance: String?, language: String = "English", translateTags: Bool = false) -> String {
         """
         \(cardContext(card: card, appearance: appearance))
+
+        \(cardLanguageLine(language, translateTags: translateTags, includesTags: true))\
 
         \(cardGuardrails)
         Reply with ONLY a JSON object, no markdown:
@@ -367,7 +381,7 @@ enum PromptBuilder {
         """
     }
 
-    static func cardRegenerateLocked(field: CardField, card: CharacterCard, appearance: String?) -> String {
+    static func cardRegenerateLocked(field: CardField, card: CharacterCard, appearance: String?, language: String = "English") -> String {
         let current = CardField.allCases.filter { $0 != field && !card.text($0).isEmpty }
             .map { "\($0.title): \(card.text($0))" }.joined(separator: "\n\n")
         return """
@@ -377,6 +391,8 @@ enum PromptBuilder {
         \(current.isEmpty ? "(nothing yet)" : current)
 
         Field to write: "\(field.jsonKey)" (3 options).
+
+        \(cardLanguageLine(language, translateTags: false, includesTags: false))\
 
         \(cardGuardrails)
         Reply with ONLY a JSON object, no markdown: {"options": ["", "", ""]}
@@ -403,12 +419,58 @@ enum PromptBuilder {
 
     // Full instructions = editable guidance + locked part.
 
-    static func cardGenerateInstructions(card: CharacterCard, appearance: String?, guidance text: String = defaultCardGenerate) -> String {
-        guidance(text, default: defaultCardGenerate) + "\n\n" + cardGenerateLocked(card: card, appearance: appearance)
+    static func cardGenerateInstructions(
+        card: CharacterCard, appearance: String?, guidance text: String = defaultCardGenerate,
+        language: String = "English", translateTags: Bool = false
+    ) -> String {
+        guidance(text, default: defaultCardGenerate) + "\n\n"
+            + cardGenerateLocked(card: card, appearance: appearance, language: language, translateTags: translateTags)
     }
 
-    static func cardRegenerateInstructions(field: CardField, card: CharacterCard, appearance: String?, guidance text: String = defaultCardRegenerate) -> String {
-        guidance(text, default: defaultCardRegenerate) + "\n\n" + cardRegenerateLocked(field: field, card: card, appearance: appearance)
+    static func cardRegenerateInstructions(
+        field: CardField, card: CharacterCard, appearance: String?, guidance text: String = defaultCardRegenerate,
+        language: String = "English"
+    ) -> String {
+        guidance(text, default: defaultCardRegenerate) + "\n\n"
+            + cardRegenerateLocked(field: field, card: card, appearance: appearance, language: language)
+    }
+
+    // MARK: Translation
+
+    /// Translates card fields (as a JSON object) in one call.
+    static func translateCardInstructions(fields: [String: Any], language: String) -> String {
+        let json = (try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return """
+        Translate the values of this character card JSON into \(Languages.promptName(language)).
+        - Keep the JSON keys exactly as they are.
+        - Keep {{char}}, {{user}} and <START> exactly as written.
+        - Keep the meaning, tone, formatting and line breaks. Keep character and place names unless they have a \
+        common translation.
+        - Translate naturally, the way a native writer would put it, not word for word.
+
+        \(json)
+
+        Reply with ONLY the translated JSON object, same keys, no markdown, no commentary.
+        """
+    }
+
+    /// Translates image prompts while keeping each generator's format.
+    static func translatePromptsInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], language: String) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = "\(index + 1). Target name: \"\(item.target.name)\"\n   Prompt: \(item.result.prompt)"
+            if let negative = item.result.negativePrompt, !negative.isEmpty { block += "\n   Negative prompt: \(negative)" }
+            return block
+        }.joined(separator: "\n\n")
+        return """
+        Translate these image-generator prompts into \(Languages.promptName(language)).
+        Keep every detail, the structure and punctuation style, weights such as (tag:1.2), and parameters such as \
+        --ar or --style unchanged. Translate naturally.
+
+        \(list)
+
+        \(jsonFormat)
+        """
     }
 
     static func cardTraitScanInstructions(traits: [String], guidance text: String = defaultCardScan) -> String {

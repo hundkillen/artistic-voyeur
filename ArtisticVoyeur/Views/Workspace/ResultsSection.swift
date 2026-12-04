@@ -4,6 +4,8 @@ import SwiftUI
 /// The generated prompts, one card per target, with the Quick Mods bar.
 struct ResultsSection: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
 
     private let columns = [GridItem(.adaptive(minimum: 380), spacing: 20, alignment: .top)]
 
@@ -53,6 +55,10 @@ struct ResultsSection: View {
             }
             Spacer()
             if !controller.results.isEmpty {
+                TranslateMenu(title: "Translate all to…", note: "Most image generators work best with English prompts.") { language in
+                    controller.translatePrompts(to: language, targets: targets.targets, settings: settings)
+                }
+                .disabled(controller.isBusy)
                 CopyButton(label: "Copy All", text: allPromptsText)
             }
         }
@@ -94,6 +100,13 @@ struct ResultCardView: View {
                 Text(result.targetName)
                     .font(.headline)
                 Spacer(minLength: 8)
+                TranslateMenu(title: "Translate this prompt to…", iconOnly: true,
+                              note: "Most image generators work best with English prompts.") { language in
+                    controller.translatePrompts([result.id], to: language, targets: targets.targets, settings: settings)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .disabled(controller.isBusy)
                 modsMenu
                 CopyButton(label: "Copy", text: result.prompt)
             }

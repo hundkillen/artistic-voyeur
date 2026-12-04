@@ -28,6 +28,8 @@ struct AnalysisPromptSettingsView: View {
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5) }
 
                 HStack {
+                    LanguagePickerMenu(selection: $settings.analysisLanguage, label: "Output language")
+                        .help("Language the prompts are written in. Most image generators work best with English.")
                     if settings.isGuidanceCustomized {
                         Label("Edited", systemImage: "pencil")
                             .font(.callout)
@@ -65,13 +67,14 @@ struct AnalysisPromptSettingsView: View {
     }
 
     private var lockedText: String {
-        PromptBuilder.lockedSection(targets: targets.enabledTargets, image: controller.image, tasteful: settings.tasteful)
+        PromptBuilder.lockedSection(targets: targets.enabledTargets, image: controller.image, tasteful: settings.tasteful, language: settings.analysisLanguage)
     }
 
     private var fullText: String {
         PromptBuilder.analysisInstructions(
             targets: targets.enabledTargets, image: controller.image,
-            tasteful: settings.tasteful, guidance: settings.analysisGuidance
+            tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            language: settings.analysisLanguage
         )
     }
 }
@@ -104,7 +107,8 @@ struct PromptPreviewSheet: View {
     var body: some View {
         let text = PromptBuilder.analysisInstructions(
             targets: targets.enabledTargets, image: controller.image,
-            tasteful: settings.tasteful, guidance: settings.analysisGuidance
+            tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            language: settings.analysisLanguage
         )
 
         VStack(alignment: .leading, spacing: 14) {

@@ -81,6 +81,21 @@ final class SettingsStore {
         cardPrompts[kind.rawValue] = nil
     }
 
+    /// Language character cards are written in (one call, no separate translation).
+    var cardLanguage: String {
+        didSet { defaults.set(cardLanguage, forKey: "cardLanguage") }
+    }
+
+    /// Translate card tags too (off: tags stay English, which helps search on Chub / SillyTavern).
+    var translateTags: Bool {
+        didSet { defaults.set(translateTags, forKey: "translateTags") }
+    }
+
+    /// Language the image analysis writes prompts in. English by default.
+    var analysisLanguage: String {
+        didSet { defaults.set(analysisLanguage, forKey: "analysisLanguage") }
+    }
+
     /// Creator name written into exported character cards.
     var cardCreator: String {
         didSet { defaults.set(cardCreator, forKey: "cardCreator") }
@@ -98,6 +113,9 @@ final class SettingsStore {
 
     init() {
         cardPrompts = defaults.dictionary(forKey: "cardPrompts") as? [String: String] ?? [:]
+        cardLanguage = defaults.string(forKey: "cardLanguage") ?? "Svenska"
+        translateTags = defaults.bool(forKey: "translateTags")
+        analysisLanguage = defaults.string(forKey: "analysisLanguage") ?? "English"
         cardCreator = defaults.string(forKey: "cardCreator") ?? ""
         assistantName = defaults.string(forKey: "assistantName") ?? "Tom"
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
