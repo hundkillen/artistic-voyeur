@@ -17,6 +17,7 @@ struct AppCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
                 .keyboardShortcut("o")
+            Button("Import Character Card…") { controller.isImporterPresented = true }
             Button("Paste Image") { controller.pasteFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
 

@@ -60,6 +60,11 @@ final class SettingsStore {
         didSet { defaults.set(chatSeesImage, forKey: "chatSeesImage") }
     }
 
+    /// Creator name written into exported character cards.
+    var cardCreator: String {
+        didSet { defaults.set(cardCreator, forKey: "cardCreator") }
+    }
+
     var displayAssistantName: String {
         let name = assistantName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "Tom" : name
@@ -71,6 +76,7 @@ final class SettingsStore {
     }
 
     init() {
+        cardCreator = defaults.string(forKey: "cardCreator") ?? ""
         assistantName = defaults.string(forKey: "assistantName") ?? "Tom"
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true

@@ -56,6 +56,31 @@ enum PromptResponseParser {
         return (cleaned.isEmpty ? "Sorry, I didn't get an answer. Try again?" : cleaned, [])
     }
 
+    /// A JSON object from a reply (tolerating fences and surrounding text).
+    static func jsonObject(in text: String) -> [String: Any]? {
+        let cleaned = stripFences(text)
+        var candidates = [cleaned]
+        if let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}"), start < end {
+            candidates.append(String(cleaned[start...end]))
+        }
+        for candidate in candidates {
+            if let data = candidate.data(using: .utf8),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                return object
+            }
+        }
+        return nil
+    }
+
+    /// Throws `CardRefusal` when the model declined because the subject may be a minor.
+    static func checkCardRefusal(_ object: [String: Any]) throws {
+        if let refusal = object["refusal"] as? String, !refusal.isEmpty { throw CardRefusal() }
+    }
+
+    static func stringArray(_ value: Any?) -> [String] {
+        (value as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
     /// Reads a drafted mod: {"name", "icon", "color", "summary", "category", "rules"}.
     static func parseModDraft(_ text: String) throws -> QuickMod {
         let cleaned = stripFences(text)
@@ -137,4 +162,10 @@ enum PromptResponseParser {
         if let exact = targets.first(where: { $0.name.lowercased() == name }) { return exact.name }
         return targets.first { $0.name.lowercased().contains(name) || name.contains($0.name.lowercased()) }?.name
     }
+}
+
+/// The model won't make this character (the subject may be under 18).
+struct CardRefusal: LocalizedError {
+    var errorDescription: String? { "This character can't be made" }
+    var recoverySuggestion: String? { "Character cards are only for adult characters. Try a different image." }
 }

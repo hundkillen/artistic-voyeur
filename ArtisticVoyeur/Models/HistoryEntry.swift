@@ -18,6 +18,8 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var results: [PromptResult] = []
     /// Chat with the assistant for this entry (optional so older entries still load).
     var chat: [ChatMessage]?
+    /// Character card built from this entry, if any.
+    var card: CharacterCard?
 
     /// File name, or the first words of the first prompt for pasted images.
     var title: String {

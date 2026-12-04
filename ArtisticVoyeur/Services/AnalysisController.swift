@@ -57,7 +57,15 @@ final class AnalysisController {
         case analysis
         case mod(name: String, cardIDs: Set<PromptResult.ID>)
         case chat
+        /// Character card work, with a short label ("Scanning traits…").
+        case card(String)
     }
+
+    /// Which part of the workspace an error belongs to.
+    enum ErrorSource { case main, chat, card }
+
+    /// The workspace tab for image sessions.
+    enum WorkspaceTab: String { case prompts, card }
 
     /// How a new session starts on the empty screen.
     enum StartMode: String { case image, text }
@@ -78,8 +86,25 @@ final class AnalysisController {
     private(set) var chat: [ChatMessage] = [] {
         didSet { scheduleSave() }
     }
-    /// True when the current error came from the chat (so it shows in the chat panel, not above the cards).
-    private(set) var errorIsFromChat = false
+    /// Where the current error should be shown.
+    private(set) var errorSource: ErrorSource = .main
+    var errorIsFromChat: Bool { errorSource == .chat }
+    var workspaceTab: WorkspaceTab = .prompts
+    /// The character card for the current session.
+    var card = CharacterCard() {
+        didSet {
+            // A card alone is worth saving: start a History entry for it.
+            if currentEntryID == nil, !isRestoring, image != nil, !card.isEmpty {
+                currentEntryID = UUID()
+                entryCreatedAt = Date()
+            }
+            scheduleSave()
+        }
+    }
+    var cardJobLabel: String? {
+        if case .card(let label) = job { return label }
+        return nil
+    }
     var isChatting: Bool { job == .chat }
     var error: PresentedError?
     private(set) var isLoadingImage = false
@@ -132,6 +157,8 @@ final class AnalysisController {
         case applyMod(QuickMod, Set<PromptResult.ID>?, [GeneratorTarget])
         case chat(String, Set<PromptResult.ID>?, [GeneratorTarget])
         case adapt(String, Bool, [GeneratorTarget])
+        /// Any other job: re-run it with the given provider.
+        case custom((AIProviderKind) -> Void)
     }
     private var lastAction: LastAction?
 
@@ -146,11 +173,22 @@ final class AnalysisController {
         Task {
             defer { isLoadingImage = false }
             do {
-                let loaded = try await Task.detached(priority: .userInitiated) {
+                let (loaded, cardJSON) = try await Task.detached(priority: .userInitiated) {
+                    let data: Data
+                    let name: String?
                     switch source {
-                    case .file(let url): try ImageProcessor.load(url: url)
-                    case .data(let data, let name): try ImageProcessor.load(data: data, name: name)
+                    case .file(let url):
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        guard let read = try? Data(contentsOf: url) else { throw ImageLoadError.unreadable }
+                        data = read
+                        name = url.lastPathComponent
+                    case .data(let d, let n):
+                        data = d
+                        name = n
                     }
+                    // A Character Card PNG carries its card; import it for editing.
+                    return (try ImageProcessor.load(data: data, name: name), CharacterCardPNG.readCard(from: data))
                 }.value
                 cancelAnalysis()
                 flushSave()
@@ -158,6 +196,10 @@ final class AnalysisController {
                 sourceText = nil
                 image = loaded
                 resetResults()
+                if let cardJSON {
+                    card = CharacterCard.fromCardJSON(cardJSON)
+                    workspaceTab = .card
+                }
             } catch {
                 self.error = PresentedError(error)
             }
@@ -207,6 +249,8 @@ final class AnalysisController {
 
     private func resetResults() {
         chat = []
+        card = CharacterCard()
+        workspaceTab = .prompts
         results = []
         resultProvider = nil
         resultDeclined = []
@@ -342,6 +386,8 @@ final class AnalysisController {
             apply(mod, to: ids, targets: targets, settings: settings, provider: provider)
         case .adapt(let text, let expand, let targets):
             adaptText(text, expand: expand, targets: targets, settings: settings, provider: provider)
+        case .custom(let rerun):
+            rerun(provider)
         case .chat(let text, let scope, let targets):
             sendChat(text, scope: scope, targets: targets, settings: settings, provider: provider, isRetry: true)
         case nil:
@@ -362,7 +408,11 @@ final class AnalysisController {
         }
 
         error = nil
-        errorIsFromChat = job == .chat
+        switch job {
+        case .chat: errorSource = .chat
+        case .card: errorSource = .card
+        default: errorSource = .main
+        }
         declinedDuringRun = []
         self.job = job
         workingWith = providers.first?.kind
@@ -431,6 +481,105 @@ final class AnalysisController {
         workingWith = nil
         pendingTargetNames = []
         declinedDuringRun = []
+    }
+
+    // MARK: Character card
+
+    /// "Character Card" under the image: analyzes first if needed, then shows the card tab.
+    func openCharacterCard(targets: [GeneratorTarget], settings: SettingsStore) {
+        workspaceTab = .card
+        if card.creator.isEmpty, !settings.cardCreator.isEmpty { card.creator = settings.cardCreator }
+        if results.isEmpty, image != nil, !isBusy { analyze(targets: targets, settings: settings) }
+    }
+
+    /// The richest prompt, used as a detailed description of the image.
+    private var appearanceText: String? {
+        results.max { $0.prompt.count < $1.prompt.count }?.prompt
+    }
+
+    /// Ticks the library traits that clearly apply to the image.
+    func scanTraits(library: [String], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        lastAction = .custom { [weak self] in self?.scanTraits(library: library, settings: settings, provider: $0) }
+        guard let image, !library.isEmpty else { return }
+        let instructions = PromptBuilder.cardTraitScanInstructions(traits: library)
+        perform(.card("Scanning the image for traits…"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            try Task.checkCancellation()
+            guard let self, let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+            try PromptResponseParser.checkCardRefusal(object)
+            let found = PromptResponseParser.stringArray(object["traits"]).compactMap { name in
+                library.first { $0.caseInsensitiveCompare(name) == .orderedSame }
+            }
+            var included = self.card.includedTraits
+            for trait in found where !included.contains(trait) { included.append(trait) }
+            self.card.includedTraits = included
+        }
+    }
+
+    /// Adds specific, consistent visual traits suggested from the image.
+    func extractCustomTraits(settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        lastAction = .custom { [weak self] in self?.extractCustomTraits(settings: settings, provider: $0) }
+        guard let image else { return }
+        let instructions = PromptBuilder.cardTraitExtractInstructions(existing: card.customTraits)
+        perform(.card("Extracting traits from the image…"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            try Task.checkCancellation()
+            guard let self, let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+            try PromptResponseParser.checkCardRefusal(object)
+            var traits = self.card.customTraits
+            for trait in PromptResponseParser.stringArray(object["traits"])
+            where !traits.contains(where: { $0.caseInsensitiveCompare(trait) == .orderedSame }) {
+                traits.append(trait)
+            }
+            self.card.customTraits = traits
+        }
+    }
+
+    /// Generates 3 options for every field, plus tags and example dialogue.
+    func generateCard(settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        lastAction = .custom { [weak self] in self?.generateCard(settings: settings, provider: $0) }
+        guard let image else { return }
+        if card.creator.isEmpty, !settings.cardCreator.isEmpty { card.creator = settings.cardCreator }
+        let instructions = PromptBuilder.cardGenerateInstructions(card: card, appearance: appearanceText)
+        perform(.card("Writing your character…"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            try Task.checkCancellation()
+            guard let self, let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+            try PromptResponseParser.checkCardRefusal(object)
+            var updated = self.card
+            var any = false
+            for field in CardField.allCases {
+                let options = Array(PromptResponseParser.stringArray(object[field.jsonKey]).prefix(3))
+                if !options.isEmpty { updated.setOptions(options, for: field); any = true }
+            }
+            guard any else { throw ProviderError.unreadableResponse }
+            let tags = PromptResponseParser.stringArray(object["tags"])
+            if !tags.isEmpty { updated.tags = tags }
+            if let dialogue = object["example_dialogue"] as? String, !dialogue.isEmpty { updated.exampleDialogue = dialogue }
+            self.card = updated
+        }
+    }
+
+    /// Three fresh options for one field.
+    func regenerate(_ field: CardField, settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        lastAction = .custom { [weak self] in self?.regenerate(field, settings: settings, provider: $0) }
+        guard let image else { return }
+        let instructions = PromptBuilder.cardRegenerateInstructions(field: field, card: card, appearance: appearanceText)
+        perform(.card("Rewriting \(field.title.lowercased())…"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            try Task.checkCancellation()
+            guard let self, let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+            try PromptResponseParser.checkCardRefusal(object)
+            let options = Array(PromptResponseParser.stringArray(object["options"] ?? object[field.jsonKey]).prefix(3))
+            guard !options.isEmpty else { throw ProviderError.unreadableResponse }
+            self.card.setOptions(options, for: field)
+        }
+    }
+
+    /// PNG bytes of the card (image + embedded Character Card V2 JSON).
+    func cardPNG() throws -> Data {
+        guard let image else { throw CharacterCardPNG.CardError.encodeFailed }
+        return try CharacterCardPNG.makePNG(imageData: image.archive, card: card.v2JSON(), cropToPortrait: card.cropToPortrait)
     }
 
     // MARK: Starting from text
@@ -517,7 +666,7 @@ final class AnalysisController {
 
     private func saveNow() {
         saveTask = nil
-        guard let id = currentEntryID, image != nil || sourceText != nil, !results.isEmpty else { return }
+        guard let id = currentEntryID, image != nil || sourceText != nil, !results.isEmpty || !card.isEmpty else { return }
         var entry = history.entry(id) ?? HistoryEntry(
             id: id, createdAt: entryCreatedAt, pixelWidth: image?.pixelWidth ?? 0, pixelHeight: image?.pixelHeight ?? 0
         )
@@ -530,6 +679,7 @@ final class AnalysisController {
         entry.tasteful = entryTasteful
         entry.results = results
         entry.chat = chat.isEmpty ? nil : chat
+        entry.card = card.isEmpty ? nil : card
         history.save(entry, image: image)
         UserDefaults.standard.set(id.uuidString, forKey: Self.lastEntryKey)
     }
@@ -554,6 +704,8 @@ final class AnalysisController {
             entryTasteful = entry.tasteful
             results = entry.results
             chat = entry.chat ?? []
+            card = entry.card ?? CharacterCard()
+            workspaceTab = .prompts
             resultProvider = entry.provider
             resultDeclined = entry.declined
             error = nil

@@ -269,7 +269,7 @@ private struct TextStartView: View {
             .padding(22)
             .glassEffect(.regular, in: .rect(cornerRadius: 28))
 
-            if let error = controller.error, !controller.errorIsFromChat {
+            if let error = controller.error, controller.errorSource == .main {
                 ErrorBanner(error: error) { provider in
                     controller.retry(with: provider, settings: settings)
                 } onDismiss: {

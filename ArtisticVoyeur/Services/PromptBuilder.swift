@@ -247,4 +247,107 @@ enum PromptBuilder {
         \(jsonFormat)
         """
     }
+
+    // MARK: Character cards
+
+    /// Rules for every character card request.
+    static let cardGuardrails = """
+    Rules:
+    - Every character must be an adult (18 or older). If the person in the image appears to be under 18, do not \
+    create the character: reply with {"refusal": "minor"} and nothing else.
+    - Never identify a real person from their appearance or use a real person's name. Treat the subject as an \
+    original character, unless the name hint names a fictional character, in which case write that character.
+    - Keep the writing non-explicit.
+    """
+
+    /// Which library traits clearly apply to the image.
+    static func cardTraitScanInstructions(traits: [String]) -> String {
+        """
+        Look at the attached image. From this list of character traits, pick only the ones that clearly apply to \
+        the main character in the image:
+        \(traits.map { "- \($0)" }.joined(separator: "\n"))
+
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown: {"traits": ["<trait copied exactly from the list>", ...]}
+        """
+    }
+
+    /// Specific, consistent visual traits for the character.
+    static func cardTraitExtractInstructions(existing: [String]) -> String {
+        """
+        Look at the attached image and list 5 to 10 specific, consistent visual traits of the main character that \
+        should stay the same in every depiction: hair (color, length, style), eyes, skin, build, distinctive \
+        clothing, accessories, marks or tattoos. Be concrete, e.g. "slicked-back platinum blond hair", \
+        "gold eagle shoulder pauldrons". Each trait is a short phrase. \
+        \(existing.isEmpty ? "" : "Skip anything already covered by: " + existing.joined(separator: "; ") + ".")
+
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown: {"traits": ["...", "..."]}
+        """
+    }
+
+    /// Context shared by full generation and single-field regeneration.
+    private static func cardContext(card: CharacterCard, appearance: String?) -> String {
+        var lines: [String] = []
+        if let appearance, !appearance.isEmpty { lines.append("Detailed description of the image:\n\(appearance)") }
+        if !card.includedTraits.isEmpty { lines.append("Selected traits to include in the bio: " + card.includedTraits.joined(separator: ", ")) }
+        if !card.customTraits.isEmpty { lines.append("Consistent traits that must appear in the bio's appearance section: " + card.customTraits.joined(separator: "; ")) }
+        let nameHint = card.nameHint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scenarioHint = card.scenarioHint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !nameHint.isEmpty { lines.append("Name hint: \(nameHint)") }
+        if !scenarioHint.isEmpty { lines.append("Scenario hint: \(scenarioHint)") }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private static let cardFieldGuide = """
+    Fields (Character Card V2 for SillyTavern / Chub):
+    - names: the character's name.
+    - bios: the character description, written in third person: an appearance section that weaves in every \
+    selected and consistent trait, then background, likes, dislikes and habits. 150 to 400 words.
+    - scenarios: the situation the roleplay starts in, using {{char}} and {{user}}. 40 to 120 words.
+    - personalities: a concise summary of personality, temperament and how {{char}} speaks. 30 to 100 words.
+    - first_messages: {{char}}'s opening message: a descriptive, second-person scene opener addressed to \
+    {{user}}, such as "You walk into the living room, to find {{char}}...", followed by {{char}}'s first words. \
+    Use {{char}} and {{user}} exactly; never write {{user}}'s actions or words beyond the opening setup. 80 to 200 words.
+    """
+
+    /// Three options for every field, plus tags and example dialogue.
+    static func cardGenerateInstructions(card: CharacterCard, appearance: String?) -> String {
+        """
+        You write character cards for AI roleplay chat. Create a character based on the attached image.
+
+        \(cardContext(card: card, appearance: appearance))
+
+        \(cardFieldGuide)
+
+        Write 3 clearly different options for each field. Also write 4 to 8 short lowercase tags and an example \
+        dialogue in the <START> format (each block starts with <START>, lines begin with {{user}}: or {{char}}:).
+
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown:
+        {"names": ["", "", ""], "bios": ["", "", ""], "scenarios": ["", "", ""], "personalities": ["", "", ""], \
+        "first_messages": ["", "", ""], "tags": ["..."], "example_dialogue": "..."}
+        """
+    }
+
+    /// Three fresh options for one field, consistent with the rest of the card.
+    static func cardRegenerateInstructions(field: CardField, card: CharacterCard, appearance: String?) -> String {
+        let current = CardField.allCases.filter { $0 != field && !card.text($0).isEmpty }
+            .map { "\($0.title): \(card.text($0))" }.joined(separator: "\n\n")
+        return """
+        You write character cards for AI roleplay chat, based on the attached image.
+
+        \(cardContext(card: card, appearance: appearance))
+
+        The card so far:
+        \(current.isEmpty ? "(nothing yet)" : current)
+
+        \(cardFieldGuide)
+
+        Write 3 new, clearly different options for the field "\(field.jsonKey)" only, consistent with the card so far.
+
+        \(cardGuardrails)
+        Reply with ONLY a JSON object, no markdown: {"options": ["", "", ""]}
+        """
+    }
 }

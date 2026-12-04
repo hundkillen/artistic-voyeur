@@ -9,24 +9,42 @@ struct LoadedWorkspaceView: View {
     @State private var isWide = true
 
     var body: some View {
+        @Bindable var controller = controller
+        let showsCard = image != nil && controller.workspaceTab == .card
+
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
+                if image != nil {
+                    Picker("View", selection: $controller.workspaceTab) {
+                        Label("Prompts", systemImage: "text.alignleft").tag(AnalysisController.WorkspaceTab.prompts)
+                        Label("Character Card", systemImage: "person.crop.rectangle").tag(AnalysisController.WorkspaceTab.card)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 320)
+                    .frame(maxWidth: .infinity)
+                }
+
                 if isWide {
                     HStack(alignment: .top, spacing: 36) {
                         source
-                            .frame(width: 400)
-                        AnalyzePanel()
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(width: showsCard ? 340 : 400)
+                        Group {
+                            if showsCard { CharacterCardView() } else { AnalyzePanel() }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 28) {
                         source
                             .frame(maxWidth: 520, alignment: .leading)
-                        AnalyzePanel()
+                        if showsCard { CharacterCardView() } else { AnalyzePanel() }
                     }
                 }
 
-                ResultsSection()
+                if !showsCard {
+                    ResultsSection()
+                }
             }
             .padding(32)
             .frame(maxWidth: 1400)
@@ -78,6 +96,9 @@ private struct TextSourceCard: View {
 
 private struct ImagePreview: View {
     let image: LoadedImage
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -100,6 +121,19 @@ private struct ImagePreview: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
+
+            if controller.workspaceTab == .prompts {
+                Button {
+                    controller.openCharacterCard(targets: targets.targets, settings: settings)
+                } label: {
+                    Label("Character Card", systemImage: "person.crop.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .padding(.top, 4)
+                .help("Build a roleplay character card from this image")
+            }
         }
     }
 }
@@ -124,7 +158,7 @@ private struct AnalyzePanel: View {
 
             analyzeControl
 
-            if let error = controller.error, !controller.errorIsFromChat {
+            if let error = controller.error, controller.errorSource == .main {
                 ErrorBanner(error: error) { provider in
                     controller.retry(with: provider, settings: settings)
                 } onDismiss: {

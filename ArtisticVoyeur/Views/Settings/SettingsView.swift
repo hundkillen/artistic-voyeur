@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case general, providers, targets, mods, analysisPrompt
+    case general, providers, targets, mods, traits, analysisPrompt
     static let storageKey = "settingsTab"
 }
 
@@ -21,6 +21,9 @@ struct SettingsView: View {
             }
             Tab("Quick Mods", systemImage: "wand.and.stars", value: SettingsTab.mods) {
                 ModsSettingsView()
+            }
+            Tab("Traits", systemImage: "person.crop.rectangle", value: SettingsTab.traits) {
+                TraitsSettingsView()
             }
             Tab("Analysis Prompt", systemImage: "text.quote", value: SettingsTab.analysisPrompt) {
                 AnalysisPromptSettingsView()
@@ -51,6 +54,7 @@ struct GeneralSettingsView: View {
 
             Section {
                 TextField("Assistant name", text: $settings.assistantName, prompt: Text("Tom"))
+                TextField("Character card creator", text: $settings.cardCreator, prompt: Text("Your name for exported cards"))
                 Toggle("Let \(settings.displayAssistantName) see the image when chatting", isOn: $settings.chatSeesImage)
             } header: {
                 Text("Chat assistant")
@@ -89,5 +93,71 @@ struct GeneralSettingsView: View {
         } message: {
             Text("This permanently deletes \(history.entries.count) analyses and their images. It can't be undone.")
         }
+    }
+}
+
+/// The trait library used by "Include Traits" on character cards.
+struct TraitsSettingsView: View {
+    @Environment(TraitStore.self) private var store
+    @State private var newTrait = ""
+    @State private var selection: String?
+    @State private var editing: String?
+    @State private var editText = ""
+
+    var body: some View {
+        @Bindable var store = store
+
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                ForEach(store.traits, id: \.self) { trait in
+                    Group {
+                        if editing == trait {
+                            TextField("Trait", text: $editText)
+                                .textFieldStyle(.plain)
+                                .onSubmit {
+                                    store.rename(trait, to: editText)
+                                    editing = nil
+                                }
+                                .onExitCommand { editing = nil }
+                        } else {
+                            Text(trait)
+                                .contextMenu {
+                                    Button("Rename…") { editing = trait; editText = trait }
+                                    Button("Delete", role: .destructive) { store.remove(trait) }
+                                }
+                                .onTapGesture(count: 2) { editing = trait; editText = trait }
+                        }
+                    }
+                    .tag(trait)
+                }
+                .onMove { store.move(from: $0, to: $1) }
+                .onDelete { offsets in offsets.map { store.traits[$0] }.forEach(store.remove) }
+            }
+            .listStyle(.inset)
+            .onDeleteCommand { if let selection { store.remove(selection) } }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                TextField("New trait", text: $newTrait, prompt: Text("New trait"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .disabled(newTrait.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Remove") { if let selection { store.remove(selection) } }
+                    .disabled(selection == nil)
+                Spacer()
+                Button("Restore Starters") { store.restoreStarters() }
+            }
+            .padding(10)
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator, lineWidth: 0.5) }
+        .padding(20)
+    }
+
+    private func add() {
+        if let added = store.add(newTrait) { selection = added }
+        newTrait = ""
     }
 }
