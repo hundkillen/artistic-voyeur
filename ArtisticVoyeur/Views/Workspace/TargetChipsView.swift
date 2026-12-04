@@ -30,6 +30,7 @@ struct TargetChipsView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
+                .fixedSize()
                 .help("Describe everything in full detail, but word any nudity as implied, covered or tastefully obscured.")
             }
             .buttonStyle(.link)

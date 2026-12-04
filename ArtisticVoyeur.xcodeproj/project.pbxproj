@@ -11,6 +11,7 @@
 		080915AC35FBFB48A232A166 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A6F0148590C1CD9C4D82479 /* ContentView.swift */; };
 		08A29A853C85B54008A7B0D1 /* DropZoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FC65039F1A71A5749B27031 /* DropZoneView.swift */; };
 		18D19C9348962491237E0CF2 /* ProviderError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22A6577E7108A64647DD596 /* ProviderError.swift */; };
+		190ABA03BD764B87A15457BB /* AmbientGradient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB8267EAD70ACED0280A0EF /* AmbientGradient.swift */; };
 		21CC94C628BC2B758EF07A7B /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6900A9FEBFF888B75E0CD4D /* SidebarView.swift */; };
 		28E7082F62CB465CF1AE2508 /* LoadedImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EECAD4DC2A51F1F44D51802 /* LoadedImage.swift */; };
 		3118D1416E591B42C2B809A6 /* TargetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F237019F0F1EA95EE8152F2D /* TargetStore.swift */; };
@@ -56,6 +57,7 @@
 		4D47FDBDF45A886BAAF4B120 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
 		4F33EA87662CDA091101BA97 /* TargetChipsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetChipsView.swift; sourceTree = "<group>"; };
 		53C629050450BEC7306C0983 /* PasteImageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteImageMonitor.swift; sourceTree = "<group>"; };
+		6AB8267EAD70ACED0280A0EF /* AmbientGradient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbientGradient.swift; sourceTree = "<group>"; };
 		6C9AE44B3418EBCB8C476C90 /* ArtisticVoyeur.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ArtisticVoyeur.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6DCC5D9113448B43316A5364 /* ProvidersSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvidersSettingsView.swift; sourceTree = "<group>"; };
 		705AFB36BEA9B8F010101C70 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 		DA72EFE5421E77A5105316A9 /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				6AB8267EAD70ACED0280A0EF /* AmbientGradient.swift */,
 				0E56B521FB996A4C382777F3 /* ErrorBanner.swift */,
 				9BF86CEE975341D602A82196 /* FlowLayout.swift */,
 				53C629050450BEC7306C0983 /* PasteImageMonitor.swift */,
@@ -279,6 +282,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FC326DCEF0F34EA14C5A35F0 /* AIProviderKind.swift in Sources */,
+				190ABA03BD764B87A15457BB /* AmbientGradient.swift in Sources */,
 				CC6B2794F4766D35E45B4165 /* AnalysisController.swift in Sources */,
 				9DC59521CCFB9C717AED5993 /* AnalysisPromptSettingsView.swift in Sources */,
 				6A01367C60AB71ECC8BCCFB6 /* AnthropicProvider.swift in Sources */,

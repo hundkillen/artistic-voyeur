@@ -11,9 +11,12 @@ struct WorkspaceView: View {
                 LoadedWorkspaceView(image: image)
                     .transition(.opacity)
             } else {
-                DropZoneView(isTargeted: isDropTargeted)
-                    .padding(32)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                VStack(spacing: 20) {
+                    DropZoneView(isTargeted: isDropTargeted)
+                    EmptyStateControls()
+                }
+                .padding(32)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
             if controller.isLoadingImage {
@@ -97,15 +100,42 @@ private struct Backdrop: View {
                     .opacity(colorScheme == .dark ? 0.35 : 0.28)
                     .transition(.opacity)
             } else {
-                LinearGradient(
-                    colors: [Color.accentColor.opacity(0.10), Color.purple.opacity(0.06), Color.clear],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                AmbientGradient()
+                    .transition(.opacity)
             }
         }
         .clipped()
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+/// Targets, Tasteful and a disabled Analyze button, usable before an image is added.
+private struct EmptyStateControls: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 28) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Write prompts for")
+                    .font(.headline)
+                TargetChipsView()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 6) {
+                Button {} label: {
+                    Label("Analyze Image", systemImage: "sparkles")
+                        .font(.headline)
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.extraLarge)
+                .disabled(true)
+                Text("Add an image first")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(22)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
     }
 }
