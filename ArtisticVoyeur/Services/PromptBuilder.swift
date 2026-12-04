@@ -204,4 +204,47 @@ enum PromptBuilder {
         Include only prompts you actually changed, with "target" copied exactly. Use an empty array when nothing changes.
         """
     }
+
+    // MARK: Starting from text
+
+    /// Rewrites a typed prompt (or short idea) into each target's format.
+    static func textAdaptInstructions(text: String, targets: [GeneratorTarget], expand: Bool, tasteful: Bool) -> String {
+        let targetList = targets.enumerated().map { index, target in
+            """
+            \(index + 1). Target name: "\(target.name)"
+               Negative prompt: \(target.usesNegativePrompt ? "yes, write one" : "no, use null")
+               Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+            """
+        }.joined(separator: "\n\n")
+
+        let howTo = expand
+            ? """
+            The text may be a short idea. First flesh it out into a rich, specific description of one image: subject, \
+            setting, composition and camera angle, lens feel, lighting, color palette, mood, style and medium, and \
+            notable details. Stay true to the idea; don't change its subject or add a different story. Then write the prompts.
+            """
+            : """
+            Keep the meaning and every detail of the text. Don't invent a new subject or add content it doesn't imply; \
+            only restructure and phrase it for each generator, adding generator-appropriate structure and parameters.
+            """
+
+        return """
+        You are an expert prompt engineer for AI image generators. Rewrite the user's text into one prompt for each \
+        target below, following that target's style rules exactly.
+
+        The user's text:
+        \"\"\"
+        \(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        \"\"\"
+
+        \(howTo)
+        If the text mentions an aspect ratio, use it; otherwise choose one that suits the image.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Targets:
+
+        \(targetList)
+
+        \(jsonFormat)
+        """
+    }
 }

@@ -35,6 +35,10 @@ final class HistoryStore {
         return entries.first { $0.id == id }
     }
 
+    func hasImage(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: imageURL(for: id).path)
+    }
+
     func thumbnail(for id: UUID) -> NSImage? {
         if let cached = thumbnails[id] { return cached }
         let image = NSImage(contentsOf: folder(for: id).appending(path: "thumb.jpg"))
@@ -43,11 +47,11 @@ final class HistoryStore {
     }
 
     /// Saves the record; writes the image files the first time.
-    func save(_ entry: HistoryEntry, image: LoadedImage) {
+    func save(_ entry: HistoryEntry, image: LoadedImage?) {
         let dir = folder(for: entry.id)
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        if !fm.fileExists(atPath: imageURL(for: entry.id).path) {
+        if let image, !fm.fileExists(atPath: imageURL(for: entry.id).path) {
             try? image.archive.write(to: imageURL(for: entry.id), options: .atomic)
             if let thumb = ImageProcessor.thumbnailJPEG(from: image.archive) {
                 try? thumb.write(to: dir.appending(path: "thumb.jpg"), options: .atomic)

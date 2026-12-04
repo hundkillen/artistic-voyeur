@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Image on the left, targets and the Analyze button on the right, prompts below.
 struct LoadedWorkspaceView: View {
-    let image: LoadedImage
+    /// nil for a session that started from text.
+    let image: LoadedImage?
     @Environment(AnalysisController.self) private var controller
     /// Side by side when there's room, stacked in narrow windows.
     @State private var isWide = true
@@ -12,14 +13,14 @@ struct LoadedWorkspaceView: View {
             VStack(alignment: .leading, spacing: 32) {
                 if isWide {
                     HStack(alignment: .top, spacing: 36) {
-                        ImagePreview(image: image)
+                        source
                             .frame(width: 400)
                         AnalyzePanel()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 28) {
-                        ImagePreview(image: image)
+                        source
                             .frame(maxWidth: 520, alignment: .leading)
                         AnalyzePanel()
                     }
@@ -33,6 +34,45 @@ struct LoadedWorkspaceView: View {
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: Bool.self) { $0.size.width >= 880 } action: { isWide = $0 }
+    }
+
+    @ViewBuilder
+    private var source: some View {
+        if let image {
+            ImagePreview(image: image)
+        } else if let text = controller.sourceText {
+            TextSourceCard(text: text)
+        }
+    }
+}
+
+/// The left-hand card of a text session: the prompt it started from.
+private struct TextSourceCard: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Started from text", systemImage: "text.quote")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            ScrollView {
+                Text(text)
+                    .font(.title3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 360)
+            HStack {
+                Text("\(text.split(whereSeparator: \.isWhitespace).count) words")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                CopyButton(label: "Copy", text: text)
+            }
+        }
+        .padding(20)
+        .background(.regularMaterial, in: .rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5) }
     }
 }
 
@@ -103,6 +143,12 @@ private struct AnalyzePanel: View {
         return "Writing \(controller.pendingTargetNames.count) prompts. This can take up to a minute."
     }
 
+    private var buttonTitle: String {
+        let adapted = controller.results.contains { $0.targetName != "Original" }
+        if controller.image == nil { return adapted ? "Adapt Again" : "Adapt to Targets" }
+        return controller.results.isEmpty ? "Analyze Image" : "Analyze Again"
+    }
+
     @ViewBuilder
     private var analyzeControl: some View {
         let enabledCount = targets.enabledTargets.count
@@ -113,7 +159,9 @@ private struct AnalyzePanel: View {
                     ProgressView()
                         .controlSize(.small)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Studying the image with \(provider.displayName)…")
+                        Text(controller.image == nil
+                             ? "Writing prompts with \(provider.displayName)…"
+                             : "Studying the image with \(provider.displayName)…")
                             .font(.headline)
                         Text(progressDetail)
                             .font(.callout)
@@ -129,9 +177,13 @@ private struct AnalyzePanel: View {
                 .glassEffect(.regular, in: .rect(cornerRadius: 18))
             } else {
                 Button {
-                    controller.analyze(targets: targets.targets, settings: settings)
+                    if controller.image == nil, let text = controller.sourceText {
+                        controller.adaptText(text, expand: false, targets: targets.targets, settings: settings)
+                    } else {
+                        controller.analyze(targets: targets.targets, settings: settings)
+                    }
                 } label: {
-                    Label(controller.results.isEmpty ? "Analyze Image" : "Analyze Again", systemImage: "sparkles")
+                    Label(buttonTitle, systemImage: "sparkles")
                         .font(.title3.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
@@ -147,13 +199,15 @@ private struct AnalyzePanel: View {
                 Text("\(settings.activeProvider.displayName) · \(settings.model(for: settings.activeProvider))")
                     .lineLimit(1)
                 Spacer()
-                Button {
-                    showingPrompt = true
-                } label: {
-                    Label("View Prompt", systemImage: "text.quote")
+                if controller.image != nil {
+                    Button {
+                        showingPrompt = true
+                    } label: {
+                        Label("View Prompt", systemImage: "text.quote")
+                    }
+                    .buttonStyle(.link)
+                    .help("See the exact instructions sent with your image")
                 }
-                .buttonStyle(.link)
-                .help("See the exact instructions sent with your image")
                 SettingsLink {
                     Label("Settings…", systemImage: "gearshape")
                 }

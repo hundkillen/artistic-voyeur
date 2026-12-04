@@ -10,13 +10,27 @@ struct WorkspaceView: View {
         @Bindable var controller = controller
 
         ZStack {
-            if let image = controller.image {
-                LoadedWorkspaceView(image: image)
+            if controller.hasWork {
+                LoadedWorkspaceView(image: controller.image)
                     .transition(.opacity)
             } else {
-                VStack(spacing: 20) {
-                    DropZoneView(isTargeted: isDropTargeted)
-                    EmptyStateControls()
+                VStack(spacing: 16) {
+                    Picker("Start with", selection: $controller.startMode) {
+                        Label("Image", systemImage: "photo").tag(AnalysisController.StartMode.image)
+                        Label("Text", systemImage: "text.quote").tag(AnalysisController.StartMode.text)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                    .help("Start from an image, or from a prompt you type (⌘N / ⌥⌘N)")
+
+                    switch controller.startMode {
+                    case .image:
+                        DropZoneView(isTargeted: isDropTargeted)
+                        EmptyStateControls()
+                    case .text:
+                        TextStartView()
+                    }
                 }
                 .padding(32)
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -32,6 +46,8 @@ struct WorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop(image: controller.image) }
         .animation(.smooth(duration: 0.35), value: controller.image?.id)
+        .animation(.smooth(duration: 0.3), value: controller.hasWork)
+        .animation(.smooth(duration: 0.25), value: controller.startMode)
         .onDrop(of: ImageImporter.dropTypes, isTargeted: $isDropTargeted) { providers in
             controller.handleDrop(providers)
         }
@@ -179,5 +195,87 @@ private struct EmptyStateControls: View {
         }
         .padding(22)
         .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    }
+}
+
+/// Start from a typed prompt: a big glass editor, the target chips and Tasteful, then
+/// "Use As-Is" (no AI call) or "Adapt to Targets" (rewrites it for each checked target).
+private struct TextStartView: View {
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+    @AppStorage("expandShortIdeas") private var expand = true
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isShort: Bool { trimmed.split(whereSeparator: \.isWhitespace).count < 12 }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Paste or write a prompt… or just an idea, like “woman by a window at dusk”.")
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 20)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $text)
+                    .font(.title3)
+                    .scrollContentBackground(.hidden)
+                    .padding(16)
+                    .focused($focused)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .glassEffect(.regular, in: .rect(cornerRadius: 32))
+            .onAppear { focused = true }
+
+            HStack(alignment: .center, spacing: 28) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Write prompts for")
+                        .font(.headline)
+                    TargetChipsView()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .trailing, spacing: 10) {
+                    Toggle("Expand short ideas", isOn: $expand)
+                        .toggleStyle(.checkbox)
+                        .help("Flesh a short idea out into a detailed prompt (lighting, lens, composition, mood) before adapting")
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button("Use As-Is") { controller.startFromText(text) }
+                                .buttonStyle(.glass)
+                                .controlSize(.large)
+                                .help("Keep the text exactly as typed, as one card. No AI call.")
+                            Button {
+                                controller.adaptText(text, expand: expand && isShort, targets: targets.targets, settings: settings)
+                            } label: {
+                                Label("Adapt to Targets", systemImage: "sparkles")
+                                    .font(.headline)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .controlSize(.large)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .help("Rewrite it for each checked generator (⌘↩)")
+                            .disabled(targets.enabledTargets.isEmpty)
+                        }
+                    }
+                    .disabled(trimmed.isEmpty || controller.isBusy)
+                }
+            }
+            .padding(22)
+            .glassEffect(.regular, in: .rect(cornerRadius: 28))
+
+            if let error = controller.error, !controller.errorIsFromChat {
+                ErrorBanner(error: error) { provider in
+                    controller.retry(with: provider, settings: settings)
+                } onDismiss: {
+                    controller.error = nil
+                }
+            }
+        }
     }
 }

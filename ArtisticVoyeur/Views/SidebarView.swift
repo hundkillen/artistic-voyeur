@@ -107,20 +107,31 @@ struct SidebarView: View {
     private func contextMenu(for ids: Set<UUID>) -> some View {
         if ids.count == 1, let id = ids.first, let entry = history.entry(id) {
             Button("Open") { Task { await controller.open(id) } }
-            Button("Analyze Again") {
-                Task {
-                    await controller.open(id)
-                    controller.analyze(targets: targets.targets, settings: settings)
+            if let text = entry.sourceText, !history.hasImage(id) {
+                Button("Adapt Again") {
+                    Task {
+                        await controller.open(id)
+                        controller.adaptText(text, expand: false, targets: targets.targets, settings: settings)
+                    }
                 }
+            } else {
+                Button("Analyze Again") {
+                    Task {
+                        await controller.open(id)
+                        controller.analyze(targets: targets.targets, settings: settings)
+                    }
+                }
+                Button("Start New from This Image") { Task { await controller.startNew(from: id) } }
             }
-            Button("Start New from This Image") { Task { await controller.startNew(from: id) } }
             Divider()
             Button("Copy All Prompts") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(entry.allPromptsText, forType: .string)
             }
-            Button("Show Image in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([history.imageURL(for: id)])
+            if history.hasImage(id) {
+                Button("Show Image in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([history.imageURL(for: id)])
+                }
             }
             Divider()
         }
@@ -159,13 +170,24 @@ private struct HistoryRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            thumbnail
+            if history.hasImage(entry.id) {
+                thumbnail
+                    .frame(width: 38, height: 38)
+                    .clipShape(.rect(cornerRadius: 8))
+                    // Drag the image out to Finder or another app.
+                    .draggable(history.imageURL(for: entry.id)) {
+                        thumbnail.frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
+                    }
+            } else {
+                // Text entries: a quote mark on the app's gradient.
+                LinearGradient(
+                    colors: [Color(red: 0.45, green: 0.36, blue: 0.96), Color(red: 1.0, green: 0.55, blue: 0.45)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                .overlay { Image(systemName: "text.quote").foregroundStyle(.white).font(.callout.weight(.semibold)) }
                 .frame(width: 38, height: 38)
                 .clipShape(.rect(cornerRadius: 8))
-                // Drag the image out to Finder or another app.
-                .draggable(history.imageURL(for: entry.id)) {
-                    thumbnail.frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
-                }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title)
                     .lineLimit(1)

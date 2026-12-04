@@ -7,6 +7,8 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var sourceName: String?
+    /// Set when the entry started from a typed prompt instead of an image.
+    var sourceText: String?
     var pixelWidth: Int
     var pixelHeight: Int
     var provider: AIProviderKind?
@@ -20,6 +22,10 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     /// File name, or the first words of the first prompt for pasted images.
     var title: String {
         if let sourceName, !sourceName.isEmpty { return sourceName }
+        if let sourceText {
+            let words = sourceText.split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " ")
+            if !words.isEmpty { return words + "…" }
+        }
         let words = results.first?.prompt.split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " ")
         if let words, !words.isEmpty { return words + "…" }
         return "Pasted image"
@@ -30,12 +36,15 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return true }
         if title.lowercased().contains(q) { return true }
+        if sourceText?.lowercased().contains(q) == true { return true }
         return results.contains { result in
             result.targetName.lowercased().contains(q)
                 || result.prompt.lowercased().contains(q)
                 || result.versions.contains { $0.prompt.lowercased().contains(q) }
         }
     }
+
+    var isTextEntry: Bool { sourceText != nil }
 
     var allPromptsText: String {
         results.map { result in

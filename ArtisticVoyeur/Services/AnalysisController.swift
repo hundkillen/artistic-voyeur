@@ -59,10 +59,18 @@ final class AnalysisController {
         case chat
     }
 
+    /// How a new session starts on the empty screen.
+    enum StartMode: String { case image, text }
+
     /// What the right-hand inspector shows.
     enum InspectorMode: String { case chat, timeline }
 
     private(set) var image: LoadedImage?
+    /// The typed prompt a text session started from (nil for image sessions).
+    private(set) var sourceText: String?
+    var startMode: StartMode = .image
+    /// True when there's an image or a text session to work on.
+    var hasWork: Bool { image != nil || sourceText != nil }
     var results: [PromptResult] = [] {
         didSet { scheduleSave() }
     }
@@ -123,6 +131,7 @@ final class AnalysisController {
         case analyze([GeneratorTarget])
         case applyMod(QuickMod, Set<PromptResult.ID>?, [GeneratorTarget])
         case chat(String, Set<PromptResult.ID>?, [GeneratorTarget])
+        case adapt(String, Bool, [GeneratorTarget])
     }
     private var lastAction: LastAction?
 
@@ -146,6 +155,7 @@ final class AnalysisController {
                 cancelAnalysis()
                 flushSave()
                 currentEntryID = nil
+                sourceText = nil
                 image = loaded
                 resetResults()
             } catch {
@@ -184,8 +194,15 @@ final class AnalysisController {
         currentEntryID = nil
         UserDefaults.standard.removeObject(forKey: Self.lastEntryKey)
         image = nil
+        sourceText = nil
         resetResults()
         error = nil
+    }
+
+    /// ⌘N / ⌥⌘N: back to the start screen in image or text mode.
+    func newSession(_ mode: StartMode) {
+        clear()
+        startMode = mode
     }
 
     private func resetResults() {
@@ -224,8 +241,11 @@ final class AnalysisController {
     }
 
     /// Keeps each card's identity and history when the same target is analyzed again.
-    private func mergeAnalysis(_ parsed: [PromptResult], provider: AIProviderKind, declined: [AIProviderKind]) {
-        let base = results.isEmpty ? "Analysis" : "Analyze Again"
+    private func mergeAnalysis(
+        _ parsed: [PromptResult], provider: AIProviderKind, declined: [AIProviderKind],
+        firstCause: String = "Analysis", againCause: String = "Analyze Again"
+    ) {
+        let base = results.isEmpty ? firstCause : againCause
         let cause = declined.isEmpty ? base : "\(base) (\(names(declined)) declined)"
         if currentEntryID == nil {
             currentEntryID = UUID()
@@ -320,6 +340,8 @@ final class AnalysisController {
             analyze(targets: targets, settings: settings, provider: provider)
         case .applyMod(let mod, let ids, let targets):
             apply(mod, to: ids, targets: targets, settings: settings, provider: provider)
+        case .adapt(let text, let expand, let targets):
+            adaptText(text, expand: expand, targets: targets, settings: settings, provider: provider)
         case .chat(let text, let scope, let targets):
             sendChat(text, scope: scope, targets: targets, settings: settings, provider: provider, isRetry: true)
         case nil:
@@ -411,6 +433,68 @@ final class AnalysisController {
         declinedDuringRun = []
     }
 
+    // MARK: Starting from text
+
+    /// "Use as-is": one "Original" card with the text exactly as typed. No AI call.
+    func startFromText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isBusy else { return }
+        beginTextSession(trimmed)
+        currentEntryID = UUID()
+        entryCreatedAt = Date()
+        var card = PromptResult(targetName: "Original", prompt: trimmed)
+        card.record(cause: "Text input")
+        results = [card]
+    }
+
+    /// "Adapt to targets": one text-only call that writes the text for each checked target.
+    func adaptText(
+        _ text: String, expand: Bool, targets: [GeneratorTarget], settings: SettingsStore,
+        provider override: AIProviderKind? = nil
+    ) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isBusy else { return }
+        let enabled = targets.filter(\.isEnabled)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !enabled.isEmpty else {
+            error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
+            return
+        }
+        // A new text replaces the session; adapting the same text again keeps the cards and adds versions.
+        if sourceText != trimmed || image != nil { beginTextSession(trimmed) }
+        let instructions = PromptBuilder.textAdaptInstructions(text: trimmed, targets: enabled, expand: expand, tasteful: settings.tasteful)
+        lastAction = .adapt(trimmed, expand, targets)
+        entryTargetNames = enabled.map(\.name)
+        entryTasteful = settings.tasteful
+
+        perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: enabled)
+            guard let self else { return }
+            // Keep a hand-made "Original" card alongside the adapted ones.
+            let original = self.results.first { $0.targetName == "Original" }
+            self.mergeAnalysis(
+                parsed, provider: provider.kind, declined: declined,
+                firstCause: expand ? "Expanded from text" : "Adapted from text", againCause: "Adapt Again"
+            )
+            if let original, !self.results.contains(where: { $0.id == original.id }) {
+                self.results.insert(original, at: 0)
+            }
+        }
+        if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
+    }
+
+    private func beginTextSession(_ text: String) {
+        cancelAnalysis()
+        flushSave()
+        currentEntryID = nil
+        image = nil
+        resetResults()
+        sourceText = text
+        error = nil
+    }
+
     // MARK: History
 
     private func scheduleSave() {
@@ -433,12 +517,13 @@ final class AnalysisController {
 
     private func saveNow() {
         saveTask = nil
-        guard let id = currentEntryID, let image, !results.isEmpty else { return }
+        guard let id = currentEntryID, image != nil || sourceText != nil, !results.isEmpty else { return }
         var entry = history.entry(id) ?? HistoryEntry(
-            id: id, createdAt: entryCreatedAt, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight
+            id: id, createdAt: entryCreatedAt, pixelWidth: image?.pixelWidth ?? 0, pixelHeight: image?.pixelHeight ?? 0
         )
         entry.updatedAt = Date()
-        entry.sourceName = image.sourceName
+        entry.sourceName = image?.sourceName
+        entry.sourceText = sourceText
         entry.provider = resultProvider
         entry.declined = resultDeclined
         if !entryTargetNames.isEmpty { entry.targetNames = entryTargetNames }
@@ -457,10 +542,12 @@ final class AnalysisController {
         isLoadingImage = true
         defer { isLoadingImage = false }
         do {
-            let loaded = try await history.loadImage(for: entry)
+            let loaded: LoadedImage? = entry.isTextEntry && !history.hasImage(entry.id)
+                ? nil : try await history.loadImage(for: entry)
             isRestoring = true
             defer { isRestoring = false }
             image = loaded
+            sourceText = entry.sourceText
             currentEntryID = entry.id
             entryCreatedAt = entry.createdAt
             entryTargetNames = entry.targetNames

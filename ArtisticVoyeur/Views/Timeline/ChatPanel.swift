@@ -93,6 +93,7 @@ struct ChatPanel: View {
                     .pickerStyle(.inline)
                     Divider()
                     Toggle("Let \(name) See the Image", isOn: $settings.chatSeesImage)
+                        .disabled(controller.image == nil)
                     Divider()
                     Button("Clear Chat") { controller.clearChat() }
                         .disabled(controller.chat.isEmpty || controller.isChatting)

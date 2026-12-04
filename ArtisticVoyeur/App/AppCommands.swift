@@ -9,8 +9,10 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Analysis") { controller.clear() }
+            Button("New Image Analysis") { controller.newSession(.image) }
                 .keyboardShortcut("n")
+            Button("New Text Prompt") { controller.newSession(.text) }
+                .keyboardShortcut("n", modifiers: [.command, .option])
         }
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
@@ -20,9 +22,15 @@ struct AppCommands: Commands {
 
             Divider()
 
-            Button("Analyze Image") { controller.analyze(targets: targets.targets, settings: settings) }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(controller.image == nil || controller.isBusy)
+            Button(controller.image == nil && controller.sourceText != nil ? "Adapt Again" : "Analyze Image") {
+                if controller.image == nil, let text = controller.sourceText {
+                    controller.adaptText(text, expand: false, targets: targets.targets, settings: settings)
+                } else {
+                    controller.analyze(targets: targets.targets, settings: settings)
+                }
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!controller.hasWork || controller.isBusy)
             Button("Stop") { controller.cancelAnalysis() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(!controller.isBusy)
