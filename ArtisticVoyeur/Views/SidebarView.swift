@@ -121,7 +121,9 @@ struct SidebarView: View {
                         controller.analyze(targets: targets.targets, settings: settings)
                     }
                 }
-                Button("Start New from This Image") { Task { await controller.startNew(from: id) } }
+                if history.hasImage(id) {
+                    Button("Start New from This Image") { Task { await controller.startNew(from: id) } }
+                }
             }
             Divider()
             Button("Copy All Prompts") {
@@ -178,6 +180,11 @@ private struct HistoryRow: View {
                     .draggable(history.imageURL(for: entry.id)) {
                         thumbnail.frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
                     }
+            } else if history.hasThumbnail(entry.id) {
+                // Casting boards: the first reference as the thumbnail.
+                thumbnail
+                    .frame(width: 38, height: 38)
+                    .clipShape(.rect(cornerRadius: 8))
             } else {
                 // Text entries: a quote mark on the app's gradient.
                 LinearGradient(

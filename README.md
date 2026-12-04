@@ -58,17 +58,21 @@ xcodebuild -project ArtisticVoyeur.xcodeproj -scheme ArtisticVoyeur -configurati
 - **Small preferences** (chosen provider, model IDs, Tasteful, filters): UserDefaults.
 - Settings → General shows how much space History uses and has "Delete All History…".
 
+## Multi-reference (step 4)
+
+- Add reference images to any image session, or start a **casting board** (References mode, no main image).
+- Tag what each reference contributes (Face/Looks, Pose, Wardrobe, Hair, Tattoos… plus your own "+" tags, editable in Settings → Reference Tags). If two references claim the same tag, the later one wins and you're warned.
+- **Only what's needed is sent:**
+  - **Pose:** on-device Apple Vision finds the body pose. Only a stick figure plus a written pose description is sent, never the photo. Export the stick figure as an OpenPose-style PNG for ControlNet.
+  - **Face/Hair/Expression/Makeup:** automatic head crop (adjustable).
+  - **Tattoos and custom details:** draw boxes; each is sent as a close-up, with its body location from the pose.
+  - **Cover brush:** paint areas flat grey before sending; the AI is told they're covered on purpose.
+  - "Edit What's Sent…" shows a live preview of exactly what goes to the AI.
+- One request combines everything into a prompt per target; results work with mods, Tom, the timeline and History (references are saved with the entry).
+
 ## Roadmap
 
-- **Step 4: Multi-reference.** Add several reference images and choose what each one contributes, via chips: face/looks, pose, wardrobe, expression, hair, body type, tattoos, and custom "+" chips. Planned:
-  - Casting-board mode (references without a main image)
-  - On-device pose detection (Apple Vision) that sends only a stick figure and a written pose description, never the photo
-  - Automatic head crop for hair
-  - Box crops for tattoos and other details, with their position on the body
-  - A cover brush for sensitive areas
-  - A preview of exactly what will be sent
-- **Icon and splash redo:** four concepts are in `design/concepts/` (A Keyhole Noir, B Aperture, C Blinds, D Viewfinder). Waiting for a pick.
-- **Step 5: Packaging.** Signed and notarized builds for easy installation.
+- **Packaging:** signed and notarized builds for easy installation.
 - **Maybe later:** a Windows version.
 
 ## Project layout

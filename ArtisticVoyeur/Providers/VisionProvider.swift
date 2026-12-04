@@ -8,14 +8,28 @@ protocol VisionProvider: Sendable {
     var kind: AIProviderKind { get }
     var model: String { get }
 
-    /// Sends one user turn and returns the model's text output.
-    func send(instructions: String, image: EncodedImage?) async throws -> String
+    /// Sends one user turn: labelled images (in order), then the instructions. Returns the model's text.
+    func send(instructions: String, images: [ImagePart]) async throws -> String
 
     /// Makes a cheap authenticated request to check that the API key works.
     func validateKey() async throws
 }
 
+/// An image in a request, with an optional caption sent just before it ("Image 2: reference A, head crop").
+struct ImagePart: Sendable {
+    var caption: String?
+    var image: EncodedImage
+}
+
 extension VisionProvider {
+    func send(instructions: String, image: EncodedImage?) async throws -> String {
+        try await send(instructions: instructions, images: image.map { [ImagePart(caption: nil, image: $0)] } ?? [])
+    }
+
+    func analyze(images: [ImagePart], instructions: String) async throws -> String {
+        try await send(instructions: instructions, images: images)
+    }
+
     func analyze(image: EncodedImage, instructions: String) async throws -> String {
         try await send(instructions: instructions, image: image)
     }

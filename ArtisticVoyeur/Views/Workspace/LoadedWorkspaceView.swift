@@ -60,7 +60,42 @@ struct LoadedWorkspaceView: View {
             ImagePreview(image: image)
         } else if let text = controller.sourceText {
             TextSourceCard(text: text)
+        } else {
+            CastingBoardCard()
         }
+    }
+}
+
+/// The left-hand card of a casting board (references only).
+private struct CastingBoardCard: View {
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Casting board", systemImage: "square.on.square")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
+                ForEach(Array(controller.references.enumerated()), id: \.element.id) { index, reference in
+                    if let image = controller.referenceImages[reference.id] {
+                        Image(nsImage: image.preview)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 90)
+                            .clipShape(.rect(cornerRadius: 10))
+                            .overlay(alignment: .topLeading) {
+                                Text(ReferencePayload.letter(index)).font(.caption.bold())
+                                    .padding(5).glassEffect(.regular, in: .circle).padding(4)
+                            }
+                    }
+                }
+            }
+            Text("No main image: the result is built only from what the references contribute.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(20)
+        .background(.regularMaterial, in: .rect(cornerRadius: 22))
     }
 }
 
@@ -156,6 +191,10 @@ private struct AnalyzePanel: View {
 
             TargetChipsView()
 
+            if controller.sourceText == nil {
+                ReferencesStrip()
+            }
+
             analyzeControl
 
             if let error = controller.error, controller.errorSource == .main {
@@ -179,6 +218,9 @@ private struct AnalyzePanel: View {
 
     private var buttonTitle: String {
         let adapted = controller.results.contains { $0.targetName != "Original" }
+        if controller.image == nil, controller.sourceText == nil {
+            return controller.results.isEmpty ? "Combine References" : "Combine Again"
+        }
         if controller.image == nil { return adapted ? "Adapt Again" : "Adapt to Targets" }
         return controller.results.isEmpty ? "Analyze Image" : "Analyze Again"
     }

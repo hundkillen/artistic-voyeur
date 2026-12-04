@@ -1,0 +1,219 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// References: add images and pick what each contributes. Only what's needed is sent.
+struct ReferencesStrip: View {
+    @Environment(AnalysisController.self) private var controller
+    @State private var isDropTargeted = false
+    @State private var editing: ReferenceImage.ID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Label("References", systemImage: "square.on.square")
+                    .font(.headline)
+                Text(controller.references.isEmpty
+                     ? "Take the pose, hair, outfit… from other images."
+                     : "Pick what each one contributes. Only those parts are sent.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if controller.isAddingReferences { ProgressView().controlSize(.small) }
+                Menu {
+                    Button("Choose Images…") { controller.isReferenceImporterPresented = true }
+                    Button("Paste Image") { controller.pasteReference() }
+                } label: {
+                    Label("Add Reference", systemImage: "plus")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .fixedSize()
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(controller.references.enumerated()), id: \.element.id) { index, reference in
+                        ReferenceTile(reference: reference, letter: ReferencePayload.letter(index)) {
+                            editing = reference.id
+                        }
+                    }
+                    AddReferenceTile(isTargeted: isDropTargeted)
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollClipDisabled()
+
+            ForEach(controller.aspectConflicts, id: \.aspect) { conflict in
+                Label("\(conflict.aspect) is picked on references \(conflict.letters.joined(separator: " and ")). Reference \(conflict.letters.last ?? "") wins.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial.opacity(0.6), in: .rect(cornerRadius: 22))
+        .onDrop(of: ImageImporter.dropTypes, isTargeted: $isDropTargeted) { providers in
+            controller.addReferencesFromDrop(providers)
+        }
+        .sheet(item: Binding(get: { editing.map(EditingID.init) }, set: { editing = $0?.id })) { item in
+            ReferenceEditorSheet(referenceID: item.id)
+        }
+    }
+
+    private struct EditingID: Identifiable { let id: UUID }
+}
+
+/// One reference: thumbnail, letter, tag chips, remove and "Edit What's Sent…".
+private struct ReferenceTile: View {
+    let reference: ReferenceImage
+    let letter: String
+    var onEdit: () -> Void
+    @Environment(AnalysisController.self) private var controller
+    @Environment(AspectStore.self) private var aspects
+    @State private var addingCustom = false
+    @State private var customText = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                if let image = controller.referenceImages[reference.id] {
+                    Image(nsImage: image.preview)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .overlay {
+                            if reference.aspects.contains("Pose"), let pose = reference.pose {
+                                PoseOverlay(pose: pose)
+                            }
+                        }
+                        .frame(maxWidth: 280, maxHeight: 180)
+                        .frame(width: 280, height: 180)
+                        .background(.quaternary.opacity(0.5))
+                        .clipShape(.rect(cornerRadius: 14))
+                }
+                Text(letter)
+                    .font(.headline)
+                    .frame(width: 30, height: 30)
+                    .glassEffect(.regular, in: .circle)
+                    .padding(8)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    withAnimation(.snappy) { controller.removeReference(reference.id) }
+                } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 26, height: 26)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .padding(8)
+                .help("Remove this reference")
+            }
+
+            FlowLayout(spacing: 5) {
+                ForEach(aspects.aspects, id: \.self) { aspect in
+                    let isOn = reference.aspects.contains(aspect)
+                    Button {
+                        controller.toggleAspect(aspect, on: reference.id)
+                    } label: {
+                        Text(aspect)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(isOn ? Color.white : Color.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+                Button {
+                    addingCustom = true
+                } label: {
+                    Image(systemName: "plus").font(.caption.weight(.bold))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.quaternary, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .help("Add your own tag, e.g. Nails or Eye color")
+                .popover(isPresented: $addingCustom) {
+                    HStack {
+                        TextField("Custom tag", text: $customText, prompt: Text("e.g. Nails"))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                            .onSubmit(addCustom)
+                        Button("Add", action: addCustom)
+                    }
+                    .padding(12)
+                }
+            }
+            .frame(width: 280, alignment: .leading)
+
+            Button(action: onEdit) {
+                Label("Edit What's Sent…", systemImage: "eye")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .help("Crop, mark details, cover areas and preview exactly what goes to the AI")
+        }
+        .frame(width: 280)
+    }
+
+    private func addCustom() {
+        if let added = aspects.add(customText), !reference.aspects.contains(added) {
+            controller.toggleAspect(added, on: reference.id)
+        }
+        customText = ""
+        addingCustom = false
+    }
+}
+
+/// The dashed "drop here" tile at the end of the strip.
+private struct AddReferenceTile: View {
+    let isTargeted: Bool
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        Button {
+            controller.isReferenceImporterPresented = true
+        } label: {
+            VStack(spacing: 10) {
+                Image(systemName: "photo.badge.plus").font(.system(size: 28, weight: .light))
+                Text("Drop or choose\nreference images").font(.callout).multilineTextAlignment(.center)
+            }
+            .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+            .frame(width: 180, height: 180)
+            .background {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(isTargeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
+            }
+            .contentShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The detected skeleton drawn over a reference (for checking).
+struct PoseOverlay: View {
+    let pose: PoseData
+
+    var body: some View {
+        Canvas { context, size in
+            func point(_ name: String) -> CGPoint? {
+                pose.joints[name].map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+            }
+            for (a, b, color) in ReferenceVision.limbs {
+                guard let p = point(a), let q = point(b) else { continue }
+                var path = Path()
+                path.move(to: p)
+                path.addLine(to: q)
+                context.stroke(path, with: .color(Color(nsColor: color)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            }
+            for name in pose.joints.keys {
+                guard let p = point(name) else { continue }
+                context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}

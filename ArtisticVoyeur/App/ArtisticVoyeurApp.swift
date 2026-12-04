@@ -8,6 +8,7 @@ struct ArtisticVoyeurApp: App {
     @State private var controller: AnalysisController
     @State private var mods = ModStore()
     @State private var traits = TraitStore()
+    @State private var aspects = AspectStore()
 
     init() {
         let history = HistoryStore()
@@ -24,6 +25,7 @@ struct ArtisticVoyeurApp: App {
                 .environment(mods)
                 .environment(history)
                 .environment(traits)
+                .environment(aspects)
                 .frame(minWidth: 860, minHeight: 580)
         }
         .defaultSize(width: 1240, height: 820)
@@ -39,6 +41,7 @@ struct ArtisticVoyeurApp: App {
                 .environment(mods)
                 .environment(history)
                 .environment(traits)
+                .environment(aspects)
         }
     }
 }

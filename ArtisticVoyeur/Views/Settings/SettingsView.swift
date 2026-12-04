@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case general, providers, targets, mods, traits, analysisPrompt, cardPrompts
+    case general, providers, targets, mods, traits, referenceTags, analysisPrompt, cardPrompts
     static let storageKey = "settingsTab"
 }
 
@@ -24,6 +24,9 @@ struct SettingsView: View {
             }
             Tab("Traits", systemImage: "person.crop.rectangle", value: SettingsTab.traits) {
                 TraitsSettingsView()
+            }
+            Tab("Reference Tags", systemImage: "square.on.square", value: SettingsTab.referenceTags) {
+                ReferenceTagsSettingsView()
             }
             Tab("Analysis Prompt", systemImage: "text.quote", value: SettingsTab.analysisPrompt) {
                 AnalysisPromptSettingsView()
@@ -162,5 +165,76 @@ struct TraitsSettingsView: View {
     private func add() {
         if let added = store.add(newTrait) { selection = added }
         newTrait = ""
+    }
+}
+
+/// The tags shown on each reference (Pose, Hair…, plus your own).
+struct ReferenceTagsSettingsView: View {
+    @Environment(AspectStore.self) private var store
+    @State private var newTag = ""
+    @State private var selection: String?
+    @State private var editing: String?
+    @State private var editText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                ForEach(store.aspects, id: \.self) { tag in
+                    Group {
+                        if editing == tag {
+                            TextField("Tag", text: $editText)
+                                .textFieldStyle(.plain)
+                                .onSubmit { store.rename(tag, to: editText); editing = nil }
+                                .onExitCommand { editing = nil }
+                        } else {
+                            HStack {
+                                Text(tag)
+                                Spacer()
+                                Text(sendsAs(tag)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .contextMenu {
+                                Button("Rename…") { editing = tag; editText = tag }
+                                Button("Delete", role: .destructive) { store.remove(tag) }
+                            }
+                            .onTapGesture(count: 2) { editing = tag; editText = tag }
+                        }
+                    }
+                    .tag(tag)
+                }
+                .onMove { store.move(from: $0, to: $1) }
+            }
+            .listStyle(.inset)
+            .onDeleteCommand { if let selection { store.remove(selection) } }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                TextField("New tag", text: $newTag, prompt: Text("New tag, e.g. Nails"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Add", action: add).disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Remove") { if let selection { store.remove(selection) } }.disabled(selection == nil)
+                Spacer()
+                Button("Restore Starters") { store.restoreStarters() }
+            }
+            .padding(10)
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator, lineWidth: 0.5) }
+        .padding(20)
+    }
+
+    private func sendsAs(_ tag: String) -> String {
+        switch ReferenceAspects.kind(of: tag) {
+        case .pose: "stick figure only"
+        case .head: "head crop"
+        case .detail: "close-ups of boxes"
+        case .whole: "whole image (covered)"
+        }
+    }
+
+    private func add() {
+        if let added = store.add(newTag) { selection = added }
+        newTag = ""
     }
 }

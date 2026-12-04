@@ -1,0 +1,240 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+import Vision
+
+/// On-device Vision work for references: body pose (→ stick figure + description) and an automatic head crop.
+/// Nothing here leaves the Mac.
+enum ReferenceVision {
+    /// Joints we use, by Vision's name, with readable names (the subject's own left/right).
+    static let jointNames: [HumanBodyPoseObservation.JointName: String] = [
+        .nose: "nose", .leftEye: "leftEye", .rightEye: "rightEye", .leftEar: "leftEar", .rightEar: "rightEar",
+        .neck: "neck", .leftShoulder: "leftShoulder", .rightShoulder: "rightShoulder",
+        .leftElbow: "leftElbow", .rightElbow: "rightElbow", .leftWrist: "leftWrist", .rightWrist: "rightWrist",
+        .root: "root", .leftHip: "leftHip", .rightHip: "rightHip", .leftKnee: "leftKnee", .rightKnee: "rightKnee",
+        .leftAnkle: "leftAnkle", .rightAnkle: "rightAnkle",
+    ]
+
+    /// Limbs as (from, to, OpenPose-style color).
+    static let limbs: [(String, String, NSColor)] = [
+        ("neck", "rightShoulder", NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)),
+        ("neck", "leftShoulder", NSColor(srgbRed: 1, green: 0.33, blue: 0, alpha: 1)),
+        ("rightShoulder", "rightElbow", NSColor(srgbRed: 1, green: 0.67, blue: 0, alpha: 1)),
+        ("rightElbow", "rightWrist", NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)),
+        ("leftShoulder", "leftElbow", NSColor(srgbRed: 0.67, green: 1, blue: 0, alpha: 1)),
+        ("leftElbow", "leftWrist", NSColor(srgbRed: 0.33, green: 1, blue: 0, alpha: 1)),
+        ("neck", "rightHip", NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)),
+        ("rightHip", "rightKnee", NSColor(srgbRed: 0, green: 1, blue: 0.33, alpha: 1)),
+        ("rightKnee", "rightAnkle", NSColor(srgbRed: 0, green: 1, blue: 0.67, alpha: 1)),
+        ("neck", "leftHip", NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)),
+        ("leftHip", "leftKnee", NSColor(srgbRed: 0, green: 0.67, blue: 1, alpha: 1)),
+        ("leftKnee", "leftAnkle", NSColor(srgbRed: 0, green: 0.33, blue: 1, alpha: 1)),
+        ("neck", "nose", NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)),
+        ("nose", "rightEye", NSColor(srgbRed: 0.33, green: 0, blue: 1, alpha: 1)),
+        ("rightEye", "rightEar", NSColor(srgbRed: 0.67, green: 0, blue: 1, alpha: 1)),
+        ("nose", "leftEye", NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)),
+        ("leftEye", "leftEar", NSColor(srgbRed: 1, green: 0, blue: 0.67, alpha: 1)),
+    ]
+
+    struct Result: Sendable {
+        var pose: PoseData?
+        var headCrop: CGRect?
+    }
+
+    /// Runs pose and face detection on a reference image.
+    static func analyze(_ image: CGImage) async -> Result {
+        var result = Result()
+        let aspect = Double(image.width) / Double(max(image.height, 1))
+
+        if let observations = try? await DetectHumanBodyPoseRequest().perform(on: image),
+           let best = observations.max(by: { $0.allJoints().count < $1.allJoints().count }) {
+            var joints: [String: CGPoint] = [:]
+            for (name, joint) in best.allJoints() where joint.confidence > 0.3 {
+                guard let key = jointNames[name] else { continue }
+                // Vision is bottom-left origin; we store top-left.
+                joints[key] = CGPoint(x: joint.location.x, y: 1 - joint.location.y)
+            }
+            if joints.count >= 5 {
+                result.pose = PoseData(joints: joints, description: describe(joints, aspect: aspect))
+            }
+        }
+
+        if let faces = try? await DetectFaceRectanglesRequest().perform(on: image),
+           let face = faces.max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) {
+            let box = face.boundingBox
+            // Top-left origin, then grow generously for hair, chin and a little shoulder.
+            let w = box.width, h = box.height
+            let x = box.origin.x, y = 1 - box.origin.y - h
+            var crop = CGRect(x: x - w * 0.8, y: y - h * 0.9, width: w * 2.6, height: h * 2.6)
+            crop = crop.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            if !crop.isNull, crop.width > 0.02 { result.headCrop = crop }
+        }
+        return result
+    }
+
+    // MARK: Pose description
+
+    /// A plain-language description of the pose from 2D joints (the subject's own left/right).
+    static func describe(_ j: [String: CGPoint], aspect: Double) -> String {
+        // Work in a space where x and y have the same scale.
+        func p(_ name: String) -> CGPoint? { j[name].map { CGPoint(x: $0.x * aspect, y: $0.y) } }
+        func dist(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
+        func angle(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> Double {
+            let v1 = CGVector(dx: a.x - b.x, dy: a.y - b.y), v2 = CGVector(dx: c.x - b.x, dy: c.y - b.y)
+            let dot = v1.dx * v2.dx + v1.dy * v2.dy
+            let m = hypot(v1.dx, v1.dy) * hypot(v2.dx, v2.dy)
+            return m > 0 ? Foundation.acos(Double(max(-1, min(1, dot / m)))) * 180 / Double.pi : 180
+        }
+        func tilt(_ a: CGPoint, _ b: CGPoint) -> Double { atan2(b.y - a.y, b.x - a.x) * 180 / .pi }
+
+        var lines: [String] = []
+
+        // Facing
+        let hasFace = j["nose"] != nil && (j["leftEye"] != nil || j["rightEye"] != nil)
+        if let ls = p("leftShoulder"), let rs = p("rightShoulder") {
+            if !hasFace && (j["leftEar"] != nil || j["rightEar"] != nil) {
+                lines.append("Seen from behind, facing away from the camera.")
+            } else if dist(ls, rs) < 0.06 {
+                lines.append("Body turned sideways (profile) to the camera.")
+            } else if ls.x < rs.x {
+                lines.append("Back mostly toward the camera.")
+            } else if j["leftEye"] != nil && j["rightEye"] != nil {
+                lines.append("Facing the camera.")
+            } else {
+                lines.append("Turned in a three-quarter view.")
+            }
+        }
+
+        // Overall posture
+        let torso: Double? = { if let n = p("neck"), let r = p("root") { return dist(n, r) } else { return nil } }()
+        if let n = p("neck"), let r = p("root") {
+            let lean = tilt(n, r) - 90
+            if abs(lean) > 50 { lines.append("Lying down or reclining.") }
+            else if abs(lean) > 12 { lines.append("Torso leaning to the subject's \(lean > 0 ? "right" : "left").") }
+        }
+        let thighs = [("left", p("leftHip"), p("leftKnee"), p("leftAnkle")), ("right", p("rightHip"), p("rightKnee"), p("rightAnkle"))]
+        let horizontalThighs = thighs.filter { _, hip, knee, _ in
+            guard let hip, let knee else { return false }
+            return abs(knee.y - hip.y) < dist(hip, knee) * 0.45
+        }
+        if horizontalThighs.count == 2 { lines.append("Sitting, thighs roughly horizontal.") }
+        else if horizontalThighs.count == 1 { lines.append("One thigh raised or crossed (sitting or perched).") }
+        else if j["leftKnee"] != nil || j["rightKnee"] != nil { lines.append("Standing.") }
+
+        // Head
+        if let le = p("leftEye") ?? p("leftEar"), let re = p("rightEye") ?? p("rightEar") {
+            let t = tilt(re, le)
+            if abs(t) > 10 && abs(t) < 80 { lines.append("Head tilted toward the subject's \(t > 0 ? "left" : "right") shoulder.") }
+        }
+        if let nose = p("nose"), let neck = p("neck"), let torso, nose.y > neck.y - torso * 0.12 {
+            lines.append("Head bowed, looking down.")
+        }
+
+        // Arms
+        for side in ["left", "right"] {
+            guard let s = p("\(side)Shoulder"), let w = p("\(side)Wrist") else { continue }
+            var parts: [String] = []
+            if let nose = p("nose"), w.y < nose.y { parts.append("raised above the head") }
+            else if w.y < s.y { parts.append("raised above shoulder height") }
+            if let e = p("\(side)Elbow") {
+                let a = angle(s, e, w)
+                if a < 70 { parts.append("sharply bent") } else if a < 140 { parts.append("bent at the elbow") } else { parts.append("mostly straight") }
+            }
+            if let hip = p("\(side)Hip"), let torso, dist(w, hip) < torso * 0.25 { parts.append("hand resting on the hip") }
+            if let nose = p("nose"), let torso, dist(w, nose) < torso * 0.35 { parts.append("hand near the face or head") }
+            if let n = p("neck"), w.y > s.y, abs(w.x - n.x) < 0.04 { parts.append("hand in front of the body") }
+            if !parts.isEmpty { lines.append("The subject's \(side) arm: " + parts.joined(separator: ", ") + ".") }
+        }
+
+        // Hips, weight and legs
+        if let lh = p("leftHip"), let rh = p("rightHip"), dist(lh, rh) > 0.02 {
+            let t = tilt(rh, lh)
+            if abs(t) > 6 && abs(t) < 80 {
+                // The higher hip is usually over the weight-bearing leg.
+                lines.append("Hips tilted; weight on the subject's \(lh.y < rh.y ? "left" : "right") leg (contrapposto).")
+            }
+            if let la = p("leftAnkle"), let ra = p("rightAnkle") {
+                let hipWidth = dist(lh, rh)
+                if dist(la, ra) > hipWidth * 2.2 { lines.append("Legs apart in a wide stance.") }
+                else if (la.x - ra.x) * (lh.x - rh.x) < 0 { lines.append("Legs crossed at the ankles or shins.") }
+            }
+        }
+        for side in ["left", "right"] {
+            if let h = p("\(side)Hip"), let k = p("\(side)Knee"), let a = p("\(side)Ankle"), angle(h, k, a) < 150 {
+                lines.append("The subject's \(side) knee is bent.")
+            }
+        }
+        return lines.isEmpty ? "A person; the pose could only be partly detected." : lines.joined(separator: " ")
+    }
+
+    // MARK: Body location of a box
+
+    /// Where on the body a box sits, e.g. "left forearm" or "upper back".
+    static func bodyLocation(of rect: CGRect, pose: PoseData?) -> String? {
+        guard let j = pose?.joints, !j.isEmpty else { return nil }
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let facingAway = j["nose"] == nil || ((j["leftShoulder"]?.x ?? 1) < (j["rightShoulder"]?.x ?? 0))
+        var segments: [(String, CGPoint, CGPoint)] = []
+        func add(_ name: String, _ a: String, _ b: String) {
+            if let p = j[a], let q = j[b] { segments.append((name, p, q)) }
+        }
+        add("left upper arm", "leftShoulder", "leftElbow"); add("left forearm", "leftElbow", "leftWrist")
+        add("right upper arm", "rightShoulder", "rightElbow"); add("right forearm", "rightElbow", "rightWrist")
+        add("left thigh", "leftHip", "leftKnee"); add("left shin", "leftKnee", "leftAnkle")
+        add("right thigh", "rightHip", "rightKnee"); add("right shin", "rightKnee", "rightAnkle")
+        add(facingAway ? "left shoulder blade" : "left shoulder", "neck", "leftShoulder")
+        add(facingAway ? "right shoulder blade" : "right shoulder", "neck", "rightShoulder")
+        add(facingAway ? "upper back" : "chest", "neck", "root")
+        add("neck", "nose", "neck")
+        if let r = j["root"], let lh = j["leftHip"] { segments.append((facingAway ? "lower back" : "lower belly", r, lh)) }
+
+        func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> Double {
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len = dx * dx + dy * dy
+            let t = len > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0
+            return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+        }
+        return segments.min { distance(c, $0.1, $0.2) < distance(c, $1.1, $1.2) }?.0
+    }
+
+    // MARK: Stick figure
+
+    /// OpenPose-style stick figure on black (usable as a ControlNet pose image).
+    static func stickFigure(_ pose: PoseData, width: Int, height: Int) -> CGImage? {
+        let maxSide = 768.0
+        let scale = min(1, maxSide / Double(max(width, height)))
+        let w = max(Int(Double(width) * scale), 64), h = max(Int(Double(height) * scale), 64)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        func point(_ name: String) -> CGPoint? {
+            pose.joints[name].map { CGPoint(x: $0.x * Double(w), y: (1 - $0.y) * Double(h)) }
+        }
+        let lineWidth = max(4, Double(min(w, h)) / 70)
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(lineWidth)
+        for (a, b, color) in limbs {
+            guard let p = point(a), let q = point(b) else { continue }
+            ctx.setStrokeColor(color.withAlphaComponent(0.85).cgColor)
+            ctx.move(to: p)
+            ctx.addLine(to: q)
+            ctx.strokePath()
+        }
+        for (_, location) in pose.joints {
+            let p = CGPoint(x: location.x * Double(w), y: (1 - location.y) * Double(h))
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: p.x - lineWidth * 0.7, y: p.y - lineWidth * 0.7, width: lineWidth * 1.4, height: lineWidth * 1.4))
+        }
+        return ctx.makeImage()
+    }
+
+    static func pngData(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+}

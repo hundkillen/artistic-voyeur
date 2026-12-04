@@ -7,7 +7,7 @@ A native macOS SwiftUI app (macOS 26+, Liquid Glass) that analyzes an image with
 - The project is generated with **XcodeGen** from `project.yml`. Run `xcodegen generate` after adding or removing files.
 - Build: `xcodebuild -project ArtisticVoyeur.xcodeproj -scheme ArtisticVoyeur -configuration Debug -derivedDataPath build -allowProvisioningUpdates build`
 - **The bar: zero errors and zero warnings.** Swift language mode is 5 (Swift 6 compiler). The deployment target is macOS 26.0, so Liquid Glass APIs are used directly, without `#available`.
-- Signing: Automatic, team `P5F675ZW6E`, sandboxed (network client and user-selected read-only files).
+- Signing: Automatic, team `P5F675ZW6E`, sandboxed (network client and user-selected read-write files, needed for exporting card and pose PNGs).
 - Elias often has the app running from Xcode. **Don't kill his running instance.** Build, then ask him to relaunch (⌘Q, ⌘R).
 - To check UI without disturbing him, render views off-screen (ImageRenderer or small Swift scripts in the scratchpad), or screenshot his window with `screencapture -l <windowID>` when it's on screen.
 
@@ -57,4 +57,11 @@ Key types and flows:
 - Casual, friendly tone. He nicknamed the assistant **"Tom"** (as in Peeping Tom).
 - He wants things **looked up, not guessed**. Check current docs and the installed SDK, and say so when unsure.
 - He likes clear, short reports of what changed and how to see it, and he's honest when he doesn't like something (e.g. the current icon and splash are due for a redo).
-- Roadmap: step 4 multi-reference (see README), the icon/splash redo (concepts in `design/concepts/`), step 5 packaging, maybe Windows later.
+- Roadmap: step 5 packaging, maybe Windows later. Done: steps 1–4, Tom chat, text mode, character cards, languages.
+
+## Multi-reference notes
+
+- `ReferenceImage` (Models) holds tags, head crop, detail boxes, cover strokes and the on-device pose. Pixels live in `AnalysisController.referenceImages`; History stores `ref-<id>.jpg` files.
+- `ReferenceVision` uses the Swift Vision API (`DetectHumanBodyPoseRequest`, 2D, and `DetectFaceRectanglesRequest`) for pose, head crop, pose description, body location of boxes, and the OpenPose-style stick figure.
+- `ReferencePayload.parts(...)` decides exactly what is sent per tag kind (`ReferenceAspects.kind`): pose → stick figure + text only; head tags → head crop; detail tags → box close-ups; everything else → covered whole image.
+- `VisionProvider.send(instructions:images:)` sends several captioned images in one request.

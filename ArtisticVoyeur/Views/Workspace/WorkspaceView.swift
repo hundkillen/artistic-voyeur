@@ -18,10 +18,11 @@ struct WorkspaceView: View {
                     Picker("Start with", selection: $controller.startMode) {
                         Label("Image", systemImage: "photo").tag(AnalysisController.StartMode.image)
                         Label("Text", systemImage: "text.quote").tag(AnalysisController.StartMode.text)
+                        Label("References", systemImage: "square.on.square").tag(AnalysisController.StartMode.references)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 240)
+                    .frame(width: 380)
                     .help("Start from an image, or from a prompt you type (⌘N / ⌥⌘N)")
 
                     switch controller.startMode {
@@ -30,6 +31,9 @@ struct WorkspaceView: View {
                         EmptyStateControls()
                     case .text:
                         TextStartView()
+                    case .references:
+                        ReferenceStartView()
+                        EmptyStateControls()
                     }
                 }
                 .padding(32)
@@ -48,6 +52,9 @@ struct WorkspaceView: View {
         .animation(.smooth(duration: 0.35), value: controller.image?.id)
         .animation(.smooth(duration: 0.3), value: controller.hasWork)
         .animation(.smooth(duration: 0.25), value: controller.startMode)
+        .fileImporter(isPresented: $controller.isReferenceImporterPresented, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { controller.addReferences(urls.map { .file($0) }) }
+        }
         .onDrop(of: ImageImporter.dropTypes, isTargeted: $isDropTargeted) { providers in
             controller.handleDrop(providers)
         }
@@ -276,6 +283,53 @@ private struct TextStartView: View {
                     controller.error = nil
                 }
             }
+        }
+    }
+}
+
+/// Start a casting board: references only, no main image.
+private struct ReferenceStartView: View {
+    @Environment(AnalysisController.self) private var controller
+    @State private var isTargeted = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "square.on.square")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                .frame(width: 100, height: 100)
+                .glassEffect(.regular, in: .circle)
+            Text("Build from references")
+                .font(.largeTitle.weight(.semibold))
+            Text("Drop several images and pick what each one gives: pose from one, hair from another, the outfit from a third. Only those parts are sent.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 520)
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button {
+                        controller.isReferenceImporterPresented = true
+                    } label: {
+                        Label("Choose Images…", systemImage: "photo.on.rectangle")
+                    }
+                    .buttonStyle(.glassProminent)
+                    Button {
+                        controller.pasteReference()
+                    } label: {
+                        Label("Paste", systemImage: "doc.on.clipboard")
+                    }
+                    .buttonStyle(.glass)
+                }
+                .controlSize(.extraLarge)
+            }
+            if controller.isAddingReferences { ProgressView("Finding poses and faces on your Mac…").controlSize(.small) }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassEffect(.regular.tint(isTargeted ? Color.accentColor.opacity(0.18) : nil), in: .rect(cornerRadius: 36))
+        .onDrop(of: ImageImporter.dropTypes, isTargeted: $isTargeted) { providers in
+            controller.addReferencesFromDrop(providers)
         }
     }
 }

@@ -18,12 +18,13 @@ struct AnthropicProvider: VisionProvider {
         return request
     }
 
-    func send(instructions: String, image: EncodedImage?) async throws -> String {
+    func send(instructions: String, images: [ImagePart]) async throws -> String {
         var content: [[String: Any]] = []
-        if let image {
+        for part in images {
+            if let caption = part.caption { content.append(["type": "text", "text": caption]) }
             content.append([
                 "type": "image",
-                "source": ["type": "base64", "media_type": image.mediaType, "data": image.base64],
+                "source": ["type": "base64", "media_type": part.image.mediaType, "data": part.image.base64],
             ])
         }
         content.append(["type": "text", "text": instructions])

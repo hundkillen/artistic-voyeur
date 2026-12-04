@@ -20,6 +20,8 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var chat: [ChatMessage]?
     /// Character card built from this entry, if any.
     var card: CharacterCard?
+    /// Reference images (their files are ref-<id>.jpg next to entry.json).
+    var references: [ReferenceImage]?
 
     /// File name, or the first words of the first prompt for pasted images.
     var title: String {

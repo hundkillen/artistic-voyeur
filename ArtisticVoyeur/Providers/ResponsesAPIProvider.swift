@@ -15,10 +15,11 @@ struct ResponsesAPIProvider: VisionProvider {
         return request
     }
 
-    func send(instructions: String, image: EncodedImage?) async throws -> String {
+    func send(instructions: String, images: [ImagePart]) async throws -> String {
         var content: [[String: Any]] = []
-        if let image {
-            content.append(["type": "input_image", "image_url": image.dataURL, "detail": "high"])
+        for part in images {
+            if let caption = part.caption { content.append(["type": "input_text", "text": caption]) }
+            content.append(["type": "input_image", "image_url": part.image.dataURL, "detail": "high"])
         }
         content.append(["type": "input_text", "text": instructions])
 

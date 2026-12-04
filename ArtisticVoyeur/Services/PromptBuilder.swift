@@ -480,4 +480,79 @@ enum PromptBuilder {
     static func cardTraitExtractInstructions(existing: [String], guidance text: String = defaultCardExtract) -> String {
         guidance(text, default: defaultCardExtract) + "\n\n" + cardExtractLocked(existing: existing)
     }
+
+    // MARK: Multi-reference
+
+    struct ReferenceSummary {
+        var letter: String
+        var aspects: [String]
+        var partTitles: [String]
+        var notes: [String]
+    }
+
+    /// One request that combines an optional main image with references that each contribute chosen aspects.
+    static func referenceInstructions(
+        targets: [GeneratorTarget], mainImage: LoadedImage?, references: [ReferenceSummary],
+        tasteful: Bool, guidance: String, language: String
+    ) -> String {
+        let trimmed = guidance.trimmingCharacters(in: .whitespacesAndNewlines)
+        let intro = trimmed.isEmpty ? defaultGuidance : trimmed
+
+        let scene = mainImage != nil
+            ? """
+            The first image is the MAIN image: the scene to recreate. Use everything from it, except the aspects \
+            that a reference below provides; for those, use the reference instead and describe it in full detail.
+            """
+            : """
+            There is no main image. Build one coherent new image entirely from what the references contribute \
+            (a casting board). For anything no reference covers, choose a natural, fitting choice and don't mention \
+            that it was missing.
+            """
+
+        let refs = references.map { r in
+            var block = "- Reference \(r.letter) provides: \(r.aspects.joined(separator: ", ")).\n  Its images: \(r.partTitles.joined(separator: "; "))."
+            if !r.notes.isEmpty { block += "\n  Notes: " + r.notes.joined(separator: " ") }
+            return block
+        }.joined(separator: "\n")
+
+        let size: String
+        if let mainImage {
+            let ratio = mainImage.aspectRatio
+            size = "The main image is \(mainImage.pixelWidth)×\(mainImage.pixelHeight) pixels, aspect ratio \(ratio) (\(ratio.orientation))."
+        } else {
+            size = "Choose an aspect ratio that suits the combined image (2:3 portrait suits a single person)."
+        }
+
+        let targetList = targets.enumerated().map { index, target in
+            """
+            \(index + 1). Target name: "\(target.name)"
+               Negative prompt: \(target.usesNegativePrompt ? "yes, write one" : "no, use null")
+               Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+            """
+        }.joined(separator: "\n\n")
+
+        var parts: [String] = [intro, scene, "References (each image is labelled just before it):\n\(refs)", """
+        How to combine:
+        - Each listed aspect comes only from its reference, described as precisely as if you could see the original.
+        - A black image with colored lines is a stick figure: it only shows the pose. Describe a person in exactly \
+        that pose (using the pose description); never mention a stick figure or skeleton.
+        - Close-ups show details (tattoos, accessories…); place them on the body where the notes say.
+        - Flat grey areas were covered on purpose. Don't guess or describe what's under them.
+        - Blend everything into one believable image: consistent lighting, perspective and style.
+        """]
+        if tasteful { parts.append(tastefulRule) }
+        parts.append(size)
+        if !Languages.isEnglish(language) {
+            parts.append("Write every prompt and negative prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")
+        }
+        parts.append("""
+        Then write one prompt for each target below, following that target's style rules exactly.
+
+        Targets:
+
+        \(targetList)
+        """)
+        parts.append(jsonFormat)
+        return parts.joined(separator: "\n\n")
+    }
 }

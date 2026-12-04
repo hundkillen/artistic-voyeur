@@ -35,6 +35,53 @@ final class HistoryStore {
         return entries.first { $0.id == id }
     }
 
+    func referenceURL(entry: UUID, reference: UUID) -> URL {
+        folder(for: entry).appending(path: "ref-\(reference.uuidString).jpg")
+    }
+
+    /// Writes reference images that aren't saved yet, and removes ones no longer used.
+    func saveReferences(_ images: [UUID: LoadedImage], for entry: HistoryEntry) {
+        let fm = FileManager.default
+        let keep = Set((entry.references ?? []).map(\.id))
+        for (id, image) in images where keep.contains(id) {
+            let url = referenceURL(entry: entry.id, reference: id)
+            if !fm.fileExists(atPath: url.path) { try? image.archive.write(to: url, options: .atomic) }
+        }
+        let files = (try? fm.contentsOfDirectory(at: folder(for: entry.id), includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("ref-") {
+            let raw = file.deletingPathExtension().lastPathComponent.dropFirst(4)
+            if let id = UUID(uuidString: String(raw)), !keep.contains(id) { try? fm.removeItem(at: file) }
+        }
+        // Casting boards have no main image: use the first reference as the sidebar thumbnail.
+        let thumbURL = folder(for: entry.id).appending(path: "thumb.jpg")
+        if !hasImage(entry.id), !fm.fileExists(atPath: thumbURL.path),
+           let first = entry.references?.first, let image = images[first.id],
+           let thumb = ImageProcessor.thumbnailJPEG(from: image.archive) {
+            try? thumb.write(to: thumbURL, options: .atomic)
+            thumbnails[entry.id] = nil
+        }
+    }
+
+    func loadReferenceImages(for entry: HistoryEntry) async -> [UUID: LoadedImage] {
+        var result: [UUID: LoadedImage] = [:]
+        for ref in entry.references ?? [] {
+            let url = referenceURL(entry: entry.id, reference: ref.id)
+            let name = ref.sourceName
+            let size = (ref.pixelWidth, ref.pixelHeight)
+            if let image = try? await Task.detached(priority: .userInitiated, operation: {
+                guard let data = try? Data(contentsOf: url) else { throw ImageLoadError.unreadable }
+                return try ImageProcessor.load(data: data, name: name, originalSize: size)
+            }).value {
+                result[ref.id] = image
+            }
+        }
+        return result
+    }
+
+    func hasThumbnail(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: folder(for: id).appending(path: "thumb.jpg").path)
+    }
+
     func hasImage(_ id: UUID) -> Bool {
         FileManager.default.fileExists(atPath: imageURL(for: id).path)
     }

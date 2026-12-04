@@ -68,7 +68,7 @@ final class AnalysisController {
     enum WorkspaceTab: String { case prompts, card }
 
     /// How a new session starts on the empty screen.
-    enum StartMode: String { case image, text }
+    enum StartMode: String { case image, text, references }
 
     /// What the right-hand inspector shows.
     enum InspectorMode: String { case chat, timeline }
@@ -77,8 +77,18 @@ final class AnalysisController {
     /// The typed prompt a text session started from (nil for image sessions).
     private(set) var sourceText: String?
     var startMode: StartMode = .image
-    /// True when there's an image or a text session to work on.
-    var hasWork: Bool { image != nil || sourceText != nil }
+    /// True when there's an image, a text session or references to work on.
+    var hasWork: Bool { image != nil || sourceText != nil || !references.isEmpty }
+
+    // MARK: References
+
+    /// Reference images and what each contributes. Their pixels live in `referenceImages`.
+    var references: [ReferenceImage] = [] {
+        didSet { scheduleSave() }
+    }
+    private(set) var referenceImages: [UUID: LoadedImage] = [:]
+    var isReferenceImporterPresented = false
+    private(set) var isAddingReferences = false
     var results: [PromptResult] = [] {
         didSet { scheduleSave() }
     }
@@ -250,6 +260,8 @@ final class AnalysisController {
     }
 
     private func resetResults() {
+        references = []
+        referenceImages = [:]
         chat = []
         cardBeforeTranslation = nil
         card = CharacterCard()
@@ -263,6 +275,14 @@ final class AnalysisController {
 
     /// Runs the analysis. `provider` overrides the default for this run only (used by "Try with …").
     func analyze(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        if references.contains(where: { !$0.aspects.isEmpty }) {
+            analyzeWithReferences(targets: targets, settings: settings, provider: override)
+            return
+        }
+        if image == nil, !references.isEmpty {
+            error = PresentedError(title: "Pick what each reference contributes", suggestion: "Tap chips like Pose, Hair or Wardrobe on a reference.")
+            return
+        }
         guard let image, !isBusy else { return }
         let enabled = targets.filter(\.isEnabled)
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -485,6 +505,147 @@ final class AnalysisController {
         workingWith = nil
         pendingTargetNames = []
         declinedDuringRun = []
+    }
+
+    // MARK: Multi-reference
+
+    /// Adds reference images; pose and head crop are found on-device right away.
+    func addReferences(_ sources: [ImageImporter.Source]) {
+        guard !sources.isEmpty else { return }
+        isAddingReferences = true
+        Task {
+            defer { isAddingReferences = false }
+            for source in sources {
+                guard let loaded = try? await Task.detached(priority: .userInitiated, operation: {
+                    switch source {
+                    case .file(let url): try ImageProcessor.load(url: url)
+                    case .data(let data, let name): try ImageProcessor.load(data: data, name: name)
+                    }
+                }).value else {
+                    error = PresentedError(ImageLoadError.unreadable)
+                    continue
+                }
+                var reference = ReferenceImage(sourceName: loaded.sourceName, pixelWidth: loaded.pixelWidth, pixelHeight: loaded.pixelHeight)
+                if let cg = loaded.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    let found = await ReferenceVision.analyze(cg)
+                    reference.pose = found.pose
+                    reference.headCrop = found.headCrop
+                }
+                if sourceText != nil && image == nil { sourceText = nil }
+                referenceImages[reference.id] = loaded
+                references.append(reference)
+            }
+        }
+    }
+
+    func addReferencesFromDrop(_ providers: [NSItemProvider]) -> Bool {
+        Task {
+            var sources: [ImageImporter.Source] = []
+            for provider in providers {
+                if let source = await ImageImporter.source(from: [provider]) { sources.append(source) }
+            }
+            addReferences(sources)
+        }
+        return true
+    }
+
+    func pasteReference() {
+        if let source = ImageImporter.clipboardSource() { addReferences([source]) }
+        else { error = PresentedError(ImageLoadError.noImageFound) }
+    }
+
+    func removeReference(_ id: UUID) {
+        references.removeAll { $0.id == id }
+        referenceImages[id] = nil
+    }
+
+    func toggleAspect(_ aspect: String, on id: UUID) {
+        guard let i = references.firstIndex(where: { $0.id == id }) else { return }
+        if let a = references[i].aspects.firstIndex(of: aspect) { references[i].aspects.remove(at: a) }
+        else { references[i].aspects.append(aspect) }
+    }
+
+    /// Aspects claimed by more than one reference: the later reference wins.
+    var aspectConflicts: [(aspect: String, letters: [String])] {
+        var owners: [String: [String]] = [:]
+        for (index, ref) in references.enumerated() {
+            for aspect in ref.aspects { owners[aspect, default: []].append(ReferencePayload.letter(index)) }
+        }
+        return owners.filter { $0.value.count > 1 }.map { ($0.key, $0.value) }.sorted { $0.aspect < $1.aspect }
+    }
+
+    /// References with duplicate aspects removed (the later reference keeps it).
+    private var effectiveReferences: [ReferenceImage] {
+        var claimed = Set<String>()
+        var result: [ReferenceImage] = []
+        for ref in references.reversed() {
+            var r = ref
+            r.aspects = ref.aspects.filter { claimed.insert($0).inserted }
+            result.insert(r, at: 0)
+        }
+        return result
+    }
+
+    /// What each reference will send, in order (used by the preview and the request).
+    func referenceParts() -> [(reference: ReferenceImage, letter: String, parts: [ReferencePayload.Part])] {
+        effectiveReferences.enumerated().compactMap { index, ref in
+            guard let image = referenceImages[ref.id], !ref.aspects.isEmpty else { return nil }
+            let letter = ReferencePayload.letter(index)
+            return (ref, letter, ReferencePayload.parts(for: ref, archive: image.archive, letter: letter))
+        }
+    }
+
+    /// One request: optional main image + only the needed parts of each reference.
+    func analyzeWithReferences(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        guard !isBusy else { return }
+        let enabled = targets.filter(\.isEnabled)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !enabled.isEmpty else {
+            error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
+            return
+        }
+        let built = referenceParts()
+        guard !built.isEmpty else {
+            error = PresentedError(title: "Pick what each reference contributes", suggestion: "Tap chips like Pose, Hair or Wardrobe on a reference.")
+            return
+        }
+        var images: [ImagePart] = []
+        if let image { images.append(ImagePart(caption: "Main image", image: image.encoded)) }
+        var summaries: [PromptBuilder.ReferenceSummary] = []
+        for item in built {
+            for part in item.parts {
+                if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
+            }
+            summaries.append(PromptBuilder.ReferenceSummary(
+                letter: item.letter, aspects: item.reference.aspects,
+                partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
+            ))
+        }
+        let instructions = PromptBuilder.referenceInstructions(
+            targets: enabled, mainImage: image, references: summaries, tasteful: settings.tasteful,
+            guidance: settings.analysisGuidance, language: settings.analysisLanguage
+        )
+        lastAction = .custom { [weak self] in self?.analyzeWithReferences(targets: targets, settings: settings, provider: $0) }
+        entryTargetNames = enabled.map(\.name)
+        entryTasteful = settings.tasteful
+
+        perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await provider.analyze(images: images, instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: enabled)
+            guard let self else { return }
+            self.mergeAnalysis(parsed, provider: provider.kind, declined: declined,
+                               firstCause: "Analysis with references", againCause: "Analyze Again")
+        }
+        if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
+    }
+
+    /// Exports a reference's pose as an OpenPose-style PNG (for ControlNet).
+    func posePNG(for id: UUID) -> Data? {
+        guard let ref = references.first(where: { $0.id == id }), let pose = ref.pose,
+              let figure = ReferenceVision.stickFigure(pose, width: ref.pixelWidth, height: ref.pixelHeight)
+        else { return nil }
+        return ReferenceVision.pngData(figure)
     }
 
     // MARK: Character card
@@ -748,7 +909,7 @@ final class AnalysisController {
 
     private func saveNow() {
         saveTask = nil
-        guard let id = currentEntryID, image != nil || sourceText != nil, !results.isEmpty || !card.isEmpty else { return }
+        guard let id = currentEntryID, hasWork, !results.isEmpty || !card.isEmpty else { return }
         var entry = history.entry(id) ?? HistoryEntry(
             id: id, createdAt: entryCreatedAt, pixelWidth: image?.pixelWidth ?? 0, pixelHeight: image?.pixelHeight ?? 0
         )
@@ -762,7 +923,9 @@ final class AnalysisController {
         entry.results = results
         entry.chat = chat.isEmpty ? nil : chat
         entry.card = card.isEmpty ? nil : card
+        entry.references = references.isEmpty ? nil : references
         history.save(entry, image: image)
+        history.saveReferences(referenceImages, for: entry)
         UserDefaults.standard.set(id.uuidString, forKey: Self.lastEntryKey)
     }
 
@@ -774,8 +937,9 @@ final class AnalysisController {
         isLoadingImage = true
         defer { isLoadingImage = false }
         do {
-            let loaded: LoadedImage? = entry.isTextEntry && !history.hasImage(entry.id)
+            let loaded: LoadedImage? = !history.hasImage(entry.id) && (entry.isTextEntry || entry.references != nil)
                 ? nil : try await history.loadImage(for: entry)
+            let refImages = await history.loadReferenceImages(for: entry)
             isRestoring = true
             defer { isRestoring = false }
             image = loaded
@@ -788,6 +952,8 @@ final class AnalysisController {
             chat = entry.chat ?? []
             card = entry.card ?? CharacterCard()
             cardBeforeTranslation = nil
+            referenceImages = refImages
+            references = (entry.references ?? []).filter { refImages[$0.id] != nil }
             workspaceTab = .prompts
             resultProvider = entry.provider
             resultDeclined = entry.declined
