@@ -53,6 +53,8 @@ struct GeneralSettingsView: View {
             Section {
                 Toggle("Show welcome screen on launch", isOn: $settings.playIntro)
                 Toggle("Show History sidebar", isOn: $settings.showHistory)
+                Toggle("Blur History until hovered", isOn: $settings.privateHistory)
+                Toggle("Lock History with Touch ID", isOn: $settings.lockHistory)
             } footer: {
                 Text("Shown when the app opens. Get Started, Skip Intro, Esc or Return close it, and dropping an image starts right away.")
                     .font(.callout)

@@ -1,5 +1,37 @@
 import AppKit
+import LocalAuthentication
 import SwiftUI
+
+/// Unlock state for "Lock History with Touch ID". Locks again when the app goes to the background
+/// and after 5 minutes. The Mac password works as a fallback.
+@MainActor
+@Observable
+final class HistoryLock {
+    static let shared = HistoryLock()
+    var isUnlocked = false
+    private var relockTask: Task<Void, Never>?
+
+    func unlock() {
+        let context = LAContext()
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "show your History") { success, _ in
+            Task { @MainActor in if success { HistoryLock.shared.didUnlock() } }
+        }
+    }
+
+    private func didUnlock() {
+        isUnlocked = true
+        relockTask?.cancel()
+        relockTask = Task {
+            try? await Task.sleep(for: .seconds(300))
+            if !Task.isCancelled { lock() }
+        }
+    }
+
+    func lock() {
+        relockTask?.cancel()
+        isUnlocked = false
+    }
+}
 
 /// History of saved analyses, grouped by day, searchable by prompt text.
 struct SidebarView: View {
@@ -13,6 +45,27 @@ struct SidebarView: View {
     @State private var pendingDelete: Set<UUID> = []
 
     var body: some View {
+        if settings.lockHistory && !HistoryLock.shared.isUnlocked {
+            VStack(spacing: 12) {
+                Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(.secondary)
+                Text("History is locked").font(.headline)
+                Button {
+                    HistoryLock.shared.unlock()
+                } label: {
+                    Label("Unlock", systemImage: "touchid")
+                }
+                .buttonStyle(.glassProminent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            historyList
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                    if settings.lockHistory { HistoryLock.shared.lock() }
+                }
+        }
+    }
+
+    private var historyList: some View {
         List(selection: $selection) {
             if let image = controller.image, controller.currentEntryID == nil {
                 Section("Current") {
@@ -182,6 +235,10 @@ struct SidebarView: View {
 private struct HistoryRow: View {
     let entry: HistoryEntry
     @Environment(HistoryStore.self) private var history
+    @Environment(SettingsStore.self) private var settings
+    @State private var isHovering = false
+
+    private var blur: CGFloat { settings.privateHistory && !isHovering ? 8 : 0 }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -222,7 +279,10 @@ private struct HistoryRow: View {
             }
         }
         .padding(.vertical, 2)
-        .help(entry.title)
+        .blur(radius: blur)
+        .animation(.easeOut(duration: 0.15), value: isHovering)
+        .onHover { isHovering = $0 }
+        .help(settings.privateHistory ? "" : entry.title)
     }
 
     @ViewBuilder

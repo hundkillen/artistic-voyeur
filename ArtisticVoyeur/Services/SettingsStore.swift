@@ -111,6 +111,16 @@ final class SettingsStore {
         didSet { defaults.set(showHistory, forKey: "showHistory") }
     }
 
+    /// Blur History thumbnails and titles until hovered. On by default.
+    var privateHistory: Bool {
+        didSet { defaults.set(privateHistory, forKey: "privateHistory") }
+    }
+
+    /// Require Touch ID (or the Mac password) to show History. On by default.
+    var lockHistory: Bool {
+        didSet { defaults.set(lockHistory, forKey: "lockHistory") }
+    }
+
     /// Show the short animated intro when the app opens.
     var playIntro: Bool {
         didSet { defaults.set(playIntro, forKey: "playIntro") }
@@ -127,6 +137,8 @@ final class SettingsStore {
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
         playIntro = defaults.object(forKey: "playIntro") as? Bool ?? true
         showHistory = defaults.bool(forKey: "showHistory")
+        privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
+        lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
