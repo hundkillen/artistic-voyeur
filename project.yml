@@ -16,6 +16,11 @@ targets:
     platform: macOS
     sources:
       - path: ArtisticVoyeur
+        excludes:
+          - AppIcon.icon
+      - path: ArtisticVoyeur/AppIcon.icon
+        type: file
+        buildPhase: resources
     info:
       path: ArtisticVoyeur/Info.plist
       properties:

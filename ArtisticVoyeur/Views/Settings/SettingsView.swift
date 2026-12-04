@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case providers, targets, mods, analysisPrompt
+    case general, providers, targets, mods, analysisPrompt
     static let storageKey = "settingsTab"
 }
 
@@ -10,6 +10,9 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $selection) {
+            Tab("General", systemImage: "gearshape", value: SettingsTab.general) {
+                GeneralSettingsView()
+            }
             Tab("Providers", systemImage: "key", value: SettingsTab.providers) {
                 ProvidersSettingsView()
             }
@@ -25,5 +28,23 @@ struct SettingsView: View {
         }
         .scenePadding(.minimum)
         .frame(width: 780, height: 640)
+    }
+}
+
+struct GeneralSettingsView: View {
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                Toggle("Play intro on launch", isOn: $settings.playIntro)
+            } footer: {
+                Text("A short animation when the app opens. Click or press any key to skip it. With Reduce Motion on, it's a simple fade.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }

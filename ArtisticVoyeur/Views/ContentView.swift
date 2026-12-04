@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(SettingsStore.self) private var settings
+    @State private var showIntro = !IntroState.hasPlayed
 
     var body: some View {
         @Bindable var controller = controller
@@ -22,6 +24,16 @@ struct ContentView: View {
             if url.isFileURL { controller.load(url: url) }
         }
         .background(PasteImageMonitor { controller.pasteFromClipboard() })
+        .overlay {
+            // Everything above is already loaded; the intro only covers it briefly.
+            if showIntro && settings.playIntro {
+                IntroView {
+                    showIntro = false
+                }
+                .transition(.opacity)
+            }
+        }
+        .onAppear { IntroState.hasPlayed = true }
         .onAppear {
             // Debug aid for screenshots: launch with `-AVForceAppearance dark` (or light).
             switch UserDefaults.standard.string(forKey: "AVForceAppearance") {
@@ -31,4 +43,10 @@ struct ContentView: View {
             }
         }
     }
+}
+
+/// The intro plays once per launch, not every time the window reappears.
+@MainActor
+enum IntroState {
+    static var hasPlayed = false
 }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFE1CC"/>
+    <stop offset="1" stop-color="#FF7A59"/>
+  </linearGradient>
+</defs>
+<circle cx="512" cy="496" r="28" fill="url(#glow)"/>
+<path d="M 499 508 L 525 508 L 535 566 L 489 566 Z" fill="url(#glow)"/>
+</svg>

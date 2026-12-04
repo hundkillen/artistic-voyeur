@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <clipPath id="lids"><path d="M 104 512 C 278 226, 746 226, 920 512 C 746 798, 278 798, 104 512 Z"/></clipPath>
+  <radialGradient id="irisFill" cx="0.5" cy="0.4" r="0.62">
+    <stop offset="0" stop-color="#6247EA"/>
+    <stop offset="1" stop-color="#26135F"/>
+  </radialGradient>
+</defs>
+<g clip-path="url(#lids)">
+  <circle cx="512" cy="512" r="212" fill="url(#irisFill)"/>
+  <path d="M 512.0 416.0 Q 565.7 364.6 686.8 419.0" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 595.1 464.0 Q 666.5 484.8 679.9 616.9" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 595.1 560.0 Q 612.8 632.2 505.1 709.9" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 512.0 608.0 Q 458.3 659.4 337.2 605.0" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 428.9 560.0 Q 357.5 539.2 344.1 407.1" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 428.9 464.0 Q 411.2 391.8 518.9 314.1" stroke="#A797FF" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 512.0 416.0 L 595.1 464.0 L 595.1 560.0 L 512.0 608.0 L 428.9 560.0 L 428.9 464.0 Z" fill="#120A2E"/>
+</g>
+</svg>

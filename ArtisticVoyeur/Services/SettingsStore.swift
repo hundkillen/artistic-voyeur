@@ -45,7 +45,13 @@ final class SettingsStore {
 
     func restoreDefaultGuidance() { analysisGuidance = PromptBuilder.defaultGuidance }
 
+    /// Show the short animated intro when the app opens.
+    var playIntro: Bool {
+        didSet { defaults.set(playIntro, forKey: "playIntro") }
+    }
+
     init() {
+        playIntro = defaults.object(forKey: "playIntro") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
