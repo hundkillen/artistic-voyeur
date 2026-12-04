@@ -1,0 +1,87 @@
+import Foundation
+
+/// Turns the model's reply into prompt results, tolerating code fences, extra prose,
+/// a wrapping object, and small naming differences.
+enum PromptResponseParser {
+    static func parse(_ text: String, targets: [GeneratorTarget]) throws -> [PromptResult] {
+        guard let items = jsonItems(in: text) else {
+            // A plain-text reply is still usable when only one target was asked for.
+            let plain = stripFences(text)
+            if targets.count == 1, !plain.isEmpty, !plain.hasPrefix("[") && !plain.hasPrefix("{") {
+                return [PromptResult(targetName: targets[0].name, prompt: plain)]
+            }
+            throw ProviderError.unreadableResponse
+        }
+
+        var results: [PromptResult] = []
+        for (index, item) in items.enumerated() {
+            guard let prompt = string(item, ["prompt", "positive_prompt", "text"]), !prompt.isEmpty else { continue }
+            let rawName = string(item, ["target", "name", "generator", "model"])
+            let name = canonicalName(rawName, targets: targets)
+                ?? (index < targets.count ? targets[index].name : rawName ?? "Prompt \(index + 1)")
+            let negative = string(item, ["negative_prompt", "negativePrompt", "negative"])
+            results.append(PromptResult(targetName: name, prompt: prompt, negativePrompt: negative?.isEmpty == false ? negative : nil))
+        }
+        guard !results.isEmpty else { throw ProviderError.unreadableResponse }
+
+        // Keep the order of the targets list.
+        let order = Dictionary(targets.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
+        return results.sorted { (order[$0.targetName] ?? .max) < (order[$1.targetName] ?? .max) }
+    }
+
+    // MARK: Helpers
+
+    private static func stripFences(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("```") {
+            if let firstNewline = t.firstIndex(of: "\n") { t = String(t[t.index(after: firstNewline)...]) }
+            if t.hasSuffix("```") { t = String(t.dropLast(3)) }
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func jsonItems(in text: String) -> [[String: Any]]? {
+        let cleaned = stripFences(text)
+        var candidates = [cleaned]
+        if let start = cleaned.firstIndex(of: "["), let end = cleaned.lastIndex(of: "]"), start < end {
+            candidates.append(String(cleaned[start...end]))
+        }
+        if let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}"), start < end {
+            candidates.append(String(cleaned[start...end]))
+        }
+        for candidate in candidates {
+            guard let data = candidate.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data)
+            else { continue }
+            if let items = items(from: json) { return items }
+        }
+        return nil
+    }
+
+    private static func items(from json: Any) -> [[String: Any]]? {
+        if let array = json as? [[String: Any]] { return array }
+        if let object = json as? [String: Any] {
+            if object["prompt"] != nil { return [object] }
+            for key in ["prompts", "results", "outputs", "data"] {
+                if let array = object[key] as? [[String: Any]] { return array }
+            }
+            if let array = object.values.first(where: { $0 is [[String: Any]] }) as? [[String: Any]] { return array }
+        }
+        return nil
+    }
+
+    private static func string(_ item: [String: Any], _ keys: [String]) -> String? {
+        for key in keys {
+            if let value = item[key] as? String {
+                return value.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
+    }
+
+    private static func canonicalName(_ name: String?, targets: [GeneratorTarget]) -> String? {
+        guard let name = name?.lowercased(), !name.isEmpty else { return nil }
+        if let exact = targets.first(where: { $0.name.lowercased() == name }) { return exact.name }
+        return targets.first { $0.name.lowercased().contains(name) || name.contains($0.name.lowercased()) }?.name
+    }
+}

@@ -1,0 +1,40 @@
+name: ArtisticVoyeur
+options:
+  bundleIdPrefix: com.elias
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: P5F675ZW6E
+targets:
+  ArtisticVoyeur:
+    type: application
+    platform: macOS
+    sources:
+      - path: ArtisticVoyeur
+    info:
+      path: ArtisticVoyeur/Info.plist
+      properties:
+        CFBundleDisplayName: Artistic Voyeur
+        LSApplicationCategoryType: public.app-category.graphics-design
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Image
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+    settings:
+      base:
+        PRODUCT_NAME: "Artistic Voyeur"
+        PRODUCT_BUNDLE_IDENTIFIER: com.elias.ArtisticVoyeur
+        CODE_SIGN_ENTITLEMENTS: ArtisticVoyeur/ArtisticVoyeur.entitlements
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        ENABLE_USER_SELECTED_FILES: readonly
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

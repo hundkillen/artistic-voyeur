@@ -1,0 +1,126 @@
+import SwiftUI
+
+/// Add, edit, reorder and remove generator targets.
+struct TargetsSettingsView: View {
+    @Environment(TargetStore.self) private var store
+    @State private var selection: GeneratorTarget.ID?
+    @State private var confirmingDelete = false
+    @State private var confirmingRestore = false
+
+    var body: some View {
+        @Bindable var store = store
+
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                List(selection: $selection) {
+                    ForEach($store.targets) { $target in
+                        HStack {
+                            Toggle(target.name, isOn: $target.isEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.checkbox)
+                            Text(target.name)
+                                .lineLimit(1)
+                        }
+                        .tag(target.id)
+                    }
+                    .onMove { store.move(from: $0, to: $1) }
+                }
+                .listStyle(.sidebar)
+
+                Divider()
+
+                HStack(spacing: 2) {
+                    Button {
+                        selection = store.addTarget().id
+                    } label: {
+                        Image(systemName: "plus").frame(width: 22, height: 20)
+                    }
+                    .help("Add a target")
+
+                    Button {
+                        confirmingDelete = true
+                    } label: {
+                        Image(systemName: "minus").frame(width: 22, height: 20)
+                    }
+                    .disabled(selection == nil)
+                    .help("Remove the selected target")
+
+                    Spacer()
+
+                    Button("Restore Defaults…") { confirmingRestore = true }
+                        .font(.callout)
+                }
+                .buttonStyle(.borderless)
+                .padding(8)
+            }
+            .frame(width: 230)
+
+            Divider()
+
+            if let index = store.index(of: selection) {
+                TargetEditor(target: $store.targets[index])
+                    .id(store.targets[index].id)
+            } else {
+                ContentUnavailableView(
+                    "Select a Target",
+                    systemImage: "scope",
+                    description: Text("Targets are the image generators prompts are written for. Each has style rules the AI follows.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator, lineWidth: 0.5) }
+        .padding(20)
+        .onAppear { if selection == nil { selection = store.targets.first?.id } }
+        .confirmationDialog(
+            "Remove \(store.targets.first { $0.id == selection }?.name ?? "this target")?",
+            isPresented: $confirmingDelete
+        ) {
+            Button("Remove", role: .destructive) {
+                guard let id = selection else { return }
+                let index = store.index(of: id) ?? 0
+                store.remove(id: id)
+                selection = store.targets.indices.contains(index) ? store.targets[index].id : store.targets.last?.id
+            }
+        } message: {
+            Text("Its style rules will be deleted.")
+        }
+        .confirmationDialog("Restore the default targets?", isPresented: $confirmingRestore) {
+            Button("Restore Defaults", role: .destructive) {
+                store.restoreDefaults()
+                selection = store.targets.first?.id
+            }
+        } message: {
+            Text("Your custom targets and edited style rules will be replaced by the built-in ones.")
+        }
+    }
+}
+
+private struct TargetEditor: View {
+    @Binding var target: GeneratorTarget
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $target.name)
+                Toggle("Include in analysis", isOn: $target.isEnabled)
+                Toggle("Also write a negative prompt", isOn: $target.usesNegativePrompt)
+            }
+
+            Section {
+                TextEditor(text: $target.styleRules)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 220)
+            } header: {
+                Text("Style rules")
+            } footer: {
+                Text("Describe how prompts for this generator should be written: structure, length, syntax and parameters. The AI follows these rules exactly.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

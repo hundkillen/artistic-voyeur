@@ -1,0 +1,53 @@
+import Foundation
+import Observation
+
+/// The list of generator targets, saved to targets.json whenever it changes.
+@MainActor
+@Observable
+final class TargetStore {
+    private static let fileName = "targets.json"
+
+    var targets: [GeneratorTarget] {
+        didSet { AppFiles.save(targets, to: Self.fileName) }
+    }
+
+    init() {
+        targets = AppFiles.load([GeneratorTarget].self, from: Self.fileName) ?? GeneratorTarget.defaults
+    }
+
+    var enabledTargets: [GeneratorTarget] { targets.filter(\.isEnabled) }
+
+    func index(of id: GeneratorTarget.ID?) -> Int? {
+        guard let id else { return nil }
+        return targets.firstIndex { $0.id == id }
+    }
+
+    @discardableResult
+    func addTarget() -> GeneratorTarget {
+        var name = "New Target"
+        var n = 2
+        while targets.contains(where: { $0.name == name }) { name = "New Target \(n)"; n += 1 }
+        let target = GeneratorTarget(
+            name: name,
+            styleRules: "Write a detailed natural-language paragraph describing the image."
+        )
+        targets.append(target)
+        return target
+    }
+
+    func remove(id: GeneratorTarget.ID) {
+        targets.removeAll { $0.id == id }
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        targets.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func setAll(enabled: Bool) {
+        for i in targets.indices { targets[i].isEnabled = enabled }
+    }
+
+    func restoreDefaults() {
+        targets = GeneratorTarget.defaults
+    }
+}

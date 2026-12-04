@@ -1,0 +1,143 @@
+import SwiftUI
+
+/// Image on the left, targets and the Analyze button on the right, prompts below.
+struct LoadedWorkspaceView: View {
+    let image: LoadedImage
+    @Environment(AnalysisController.self) private var controller
+    /// Side by side when there's room, stacked in narrow windows.
+    @State private var isWide = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                if isWide {
+                    HStack(alignment: .top, spacing: 36) {
+                        ImagePreview(image: image)
+                            .frame(width: 400)
+                        AnalyzePanel()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 28) {
+                        ImagePreview(image: image)
+                            .frame(maxWidth: 520, alignment: .leading)
+                        AnalyzePanel()
+                    }
+                }
+
+                ResultsSection()
+            }
+            .padding(32)
+            .frame(maxWidth: 1400)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 880 } action: { isWide = $0 }
+    }
+}
+
+private struct ImagePreview: View {
+    let image: LoadedImage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(nsImage: image.preview)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: 440, alignment: .leading)
+                .clipShape(.rect(cornerRadius: 18))
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+
+            HStack(spacing: 6) {
+                Text(image.sourceName ?? "Pasted image")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("·")
+                Text(verbatim: "\(image.pixelWidth) × \(image.pixelHeight)")
+                    .monospacedDigit()
+                Text("·")
+                Text(image.aspectRatio.description)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Targets, the Analyze button and its status.
+private struct AnalyzePanel: View {
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Write prompts for")
+                    .font(.title2.weight(.semibold))
+                Text("Choose the image generators you use. Each gets a prompt in its own style.")
+                    .foregroundStyle(.secondary)
+            }
+
+            TargetChipsView()
+
+            analyzeControl
+
+            if let error = controller.error {
+                ErrorBanner(error: error) { controller.error = nil }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var analyzeControl: some View {
+        let enabledCount = targets.enabledTargets.count
+
+        VStack(alignment: .leading, spacing: 10) {
+            if let provider = controller.analyzingWith {
+                HStack(spacing: 14) {
+                    ProgressView()
+                        .controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Studying the image with \(provider.displayName)…")
+                            .font(.headline)
+                        Text("Writing \(controller.pendingTargetNames.count) prompts. This can take up to a minute.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Button("Stop") { controller.cancelAnalysis() }
+                        .buttonStyle(.glass)
+                        .help("Stop analyzing (⌘.)")
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+            } else {
+                Button {
+                    controller.analyze(targets: targets.targets, settings: settings)
+                } label: {
+                    Label(controller.results.isEmpty ? "Analyze Image" : "Analyze Again", systemImage: "sparkles")
+                        .font(.title3.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.extraLarge)
+                .disabled(enabledCount == 0)
+                .help("Analyze the image (⌘↩)")
+            }
+
+            HStack(spacing: 4) {
+                Image(systemName: settings.activeProvider.symbol)
+                Text("\(settings.activeProvider.displayName) · \(settings.model(for: settings.activeProvider))")
+                    .lineLimit(1)
+                Spacer()
+                SettingsLink { Text("Change…") }
+                    .buttonStyle(.link)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+    }
+}

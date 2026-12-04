@@ -1,0 +1,64 @@
+import Foundation
+
+/// OpenAI and xAI (Grok) both speak the Responses API, so they share this implementation.
+struct ResponsesAPIProvider: VisionProvider {
+    let kind: AIProviderKind
+    let apiKey: String
+    let model: String
+    let baseURL: URL
+
+    private func request(path: String, method: String) -> URLRequest {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = method
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    func send(instructions: String, image: EncodedImage?) async throws -> String {
+        var content: [[String: Any]] = []
+        if let image {
+            content.append(["type": "input_image", "image_url": image.dataURL, "detail": "high"])
+        }
+        content.append(["type": "input_text", "text": instructions])
+
+        let body: [String: Any] = [
+            "model": model,
+            "input": [["role": "user", "content": content]],
+        ]
+
+        var request = request(path: "responses", method: "POST")
+        request.httpBody = try HTTP.json(body)
+        let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
+
+        if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
+            throw ProviderError.server(kind, 200, message)
+        }
+
+        var texts: [String] = []
+        var refused = false
+        for item in json["output"] as? [[String: Any]] ?? [] where item["type"] as? String == "message" {
+            for part in item["content"] as? [[String: Any]] ?? [] {
+                switch part["type"] as? String {
+                case "output_text": if let text = part["text"] as? String { texts.append(text) }
+                case "refusal": refused = true
+                default: break
+                }
+            }
+        }
+        let text = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if text.isEmpty && refused { throw ProviderError.refusal(kind) }
+        if json["status"] as? String == "incomplete" {
+            let reason = (json["incomplete_details"] as? [String: Any])?["reason"] as? String
+            if reason == "content_filter" { throw ProviderError.refusal(kind) }
+            throw ProviderError.truncated(kind)
+        }
+        guard !text.isEmpty else { throw ProviderError.emptyResponse(kind) }
+        return text
+    }
+
+    func validateKey() async throws {
+        _ = try await HTTP.send(request(path: "models", method: "GET"), provider: kind)
+    }
+}
