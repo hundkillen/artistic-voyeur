@@ -225,13 +225,16 @@ struct ResultCardView: View {
 
     private var modsMenu: some View {
         Menu {
+            let favorites = mods.mods.filter { $0.rating >= 4 }
+                .sorted { $0.rating == $1.rating ? $0.name < $1.name : $0.rating > $1.rating }
+            if !favorites.isEmpty {
+                Section("Favorites") {
+                    ForEach(favorites) { mod in modButton(mod) }
+                }
+            }
             Section("Apply to this prompt only") {
-                ForEach(mods.mods) { mod in
-                    Button {
-                        controller.apply(mod, to: [result.id], targets: targets.targets, settings: settings)
-                    } label: {
-                        Label { Text(mod.name) } icon: { ModIcon(mod: mod) }
-                    }
+                ForEach(mods.mods.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { mod in
+                    modButton(mod)
                 }
             }
         } label: {
@@ -242,6 +245,17 @@ struct ResultCardView: View {
         .fixedSize()
         .disabled(controller.isBusy || mods.mods.isEmpty)
         .help("Apply a mod to this prompt only")
+    }
+
+    private func modButton(_ mod: QuickMod) -> some View {
+        Button {
+            mods.recordUse(mod.id)
+            controller.apply(mod, to: [result.id], targets: targets.targets, settings: settings)
+        } label: {
+            Label {
+                Text(mod.rating > 0 ? "\(mod.name)  " + String(repeating: "★", count: mod.rating) : mod.name)
+            } icon: { ModIcon(mod: mod) }
+        }
     }
 
     private var negativeBinding: Binding<String> {

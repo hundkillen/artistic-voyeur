@@ -13,6 +13,11 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var rules: String
     var summary: String = ""
     var category: String = ""
+    /// 0 = not rated, otherwise 1 to 5 stars.
+    var rating: Int = 0
+    /// How often the mod was applied, and when last.
+    var useCount: Int = 0
+    var lastUsed: Date?
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -36,6 +41,9 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         rules = try c.decodeIfPresent(String.self, forKey: .rules) ?? ""
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
+        rating = min(max(try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0, 0), 5)
+        useCount = try c.decodeIfPresent(Int.self, forKey: .useCount) ?? 0
+        lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
     }
 }
 

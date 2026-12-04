@@ -9,40 +9,63 @@ struct QuickModsBar: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
     @State private var showingDraft = false
+    @State private var query = ""
 
     var body: some View {
+        let visible = mods.visibleMods(query: query)
+        let filtersHideAll = visible.isEmpty && (mods.isFiltering || !query.isEmpty)
+
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 Label("Quick Mods", systemImage: "wand.and.stars")
                     .font(.headline)
                 Text(statusText)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Spacer()
+                Spacer(minLength: 8)
                 if controller.applyingMod != nil {
                     Button("Stop") { controller.cancelAnalysis() }
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
+                TextField("Search mods", text: $query, prompt: Text("Search mods"))
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .frame(width: 160)
+                ModFilterMenus()
             }
 
             ModTabBar()
 
-            GlassEffectContainer(spacing: 8) {
-                FlowLayout(spacing: 8) {
-                    ForEach(mods.visibleMods) { mod in
-                        ModChip(mod: mod) {
-                            controller.apply(mod, targets: targets.targets, settings: settings)
-                        } onEdit: {
-                            edit(mod.id)
+            ScrollView(.vertical) {
+                GlassEffectContainer(spacing: 8) {
+                    FlowLayout(spacing: 8) {
+                        ForEach(visible) { mod in
+                            ModChip(mod: mod) {
+                                mods.recordUse(mod.id)
+                                controller.apply(mod, targets: targets.targets, settings: settings)
+                            } onEdit: {
+                                edit(mod.id)
+                            }
+                            .disabled(controller.isBusy)
                         }
-                        .disabled(controller.isBusy)
-                    }
 
-                    if let tab = mods.selectedTab, mods.visibleMods.isEmpty {
-                        EmptyTabHint(tabName: tab.name)
-                    }
+                        if filtersHideAll {
+                            HStack(spacing: 10) {
+                                Text("No mods match")
+                                    .foregroundStyle(.secondary)
+                                Button("Clear Filters") {
+                                    query = ""
+                                    mods.minRating = 0
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                            }
+                            .padding(.vertical, 4)
+                        } else if let tab = mods.selectedTab, visible.isEmpty {
+                            EmptyTabHint(tabName: tab.name)
+                        }
 
                     Button {
                         showingDraft = true
@@ -66,8 +89,14 @@ struct QuickModsBar: View {
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .padding(.vertical, 2)
                 }
             }
+            // Wraps freely; past a few rows it scrolls instead of growing forever.
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(16)
         .background(.regularMaterial.opacity(0.6), in: .rect(cornerRadius: 22))
@@ -285,6 +314,16 @@ struct ModChip: View {
                 ModIcon(mod: mod)
                     .foregroundStyle(mod.color)
                 Text(mod.name)
+                if mod.rating > 0 {
+                    // Subtle rating: a tiny star and the count.
+                    HStack(spacing: 1) {
+                        Image(systemName: "star.fill").imageScale(.small)
+                        Text("\(mod.rating)")
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("\(mod.rating) stars")
+                }
             }
             .font(.body.weight(.medium))
             .padding(.horizontal, 12)
@@ -304,6 +343,7 @@ struct ModChip: View {
         .contextMenu {
             Button("Apply to All Prompts", action: action)
             Divider()
+            RatingMenu(modID: mod.id, rating: mod.rating)
             Menu("Add to Tab") {
                 if mods.tabs.isEmpty {
                     Text("No tabs yet")
@@ -322,6 +362,75 @@ struct ModChip: View {
             }
             Divider()
             Button("Edit Mod…", action: onEdit)
+        }
+    }
+}
+
+/// "Rating ▸" submenu: one to five stars, or clear.
+struct RatingMenu: View {
+    let modID: QuickMod.ID
+    let rating: Int
+    @Environment(ModStore.self) private var mods
+
+    var body: some View {
+        Menu("Rating") {
+            ForEach(1...5, id: \.self) { stars in
+                Toggle(String(repeating: "★", count: stars), isOn: Binding(
+                    get: { rating == stars },
+                    set: { _ in mods.setRating(stars, for: modID) }
+                ))
+            }
+            Divider()
+            Button("Clear Rating") { mods.setRating(0, for: modID) }
+                .disabled(rating == 0)
+        }
+    }
+}
+
+/// Compact glass menus: star filter and sort order.
+struct ModFilterMenus: View {
+    @Environment(ModStore.self) private var mods
+
+    var body: some View {
+        @Bindable var mods = mods
+
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                Menu {
+                    Picker("Rating", selection: $mods.minRating) {
+                        ForEach(RatingFilter.options, id: \.value) { option in
+                            Text(option.title).tag(option.value)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label(RatingFilter.shortTitle(mods.minRating), systemImage: mods.isFiltering ? "star.fill" : "star")
+                        .font(.callout.weight(.medium))
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Filter mods by rating")
+
+                Menu {
+                    Picker("Sort", selection: $mods.sort) {
+                        ForEach(ModSort.allCases) { sort in
+                            Text(sort.title).tag(sort)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                        .font(.callout.weight(.medium))
+                        .labelStyle(.iconOnly)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Sort mods: \(mods.sort.title)")
+            }
         }
     }
 }

@@ -24,13 +24,16 @@ struct ModsSettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    TextField("Search mods", text: $search, prompt: Text("Search"))
-                        .textFieldStyle(.roundedBorder)
+                    HStack(spacing: 6) {
+                        TextField("Search mods", text: $search, prompt: Text("Search"))
+                            .textFieldStyle(.roundedBorder)
+                        ModFilterMenus()
+                    }
                 }
                 .padding(8)
 
                 List(selection: $selection) {
-                    ForEach(store.search(search, in: filterTab)) { mod in
+                    ForEach(store.arrange(store.search(search, in: filterTab))) { mod in
                         HStack(spacing: 8) {
                             ModIcon(mod: mod)
                                 .foregroundStyle(mod.color)
@@ -45,6 +48,8 @@ struct ModsSettingsView: View {
                                         .lineLimit(1)
                                 }
                             }
+                            Spacer(minLength: 4)
+                            StarRating(rating: mod.rating, size: 9) { store.setRating($0, for: mod.id) }
                         }
                         .tag(mod.id)
                         .contextMenu {
@@ -55,9 +60,30 @@ struct ModsSettingsView: View {
                             }
                         }
                     }
-                    .onMove(perform: search.isEmpty && filterTab == nil ? { store.move(from: $0, to: $1) } : nil)
+                    .onMove(perform: search.isEmpty && filterTab == nil && store.sort == .manual && !store.isFiltering
+                             ? { store.move(from: $0, to: $1) } : nil)
                 }
                 .listStyle(.sidebar)
+                // Like Finder and Photos: 1–5 rate the selected mod, 0 clears.
+                .onKeyPress(characters: CharacterSet(charactersIn: "012345")) { press in
+                    guard let id = selection, let digit = Int(press.characters) else { return .ignored }
+                    store.setRating(digit, for: id)
+                    return .handled
+                }
+                .overlay {
+                    if store.arrange(store.search(search, in: filterTab)).isEmpty, !store.mods.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("No mods match").foregroundStyle(.secondary)
+                            Button("Clear Filters") {
+                                search = ""
+                                filterTab = nil
+                                store.minRating = 0
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                        }
+                    }
+                }
 
                 Divider()
 
@@ -194,6 +220,14 @@ struct ModEditorForm: View {
                     TextField("Short description", text: $mod.summary, prompt: Text("Short description (shown on hover)"))
                         .textFieldStyle(.plain)
                         .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        StarRating(rating: mod.rating, size: 15) { mod.rating = $0 }
+                        if mod.useCount > 0 {
+                            Text("Used \(mod.useCount)×")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
                 }
             }
 
@@ -356,6 +390,38 @@ struct TryModView: View {
             } catch {
                 let presented = PresentedError(error)
                 errorText = [presented.title, presented.suggestion].compactMap { $0 }.joined(separator: ". ")
+            }
+        }
+    }
+}
+
+/// Clickable 1–5 stars. Clicking the current rating clears it.
+struct StarRating: View {
+    let rating: Int
+    var size: CGFloat = 12
+    var onChange: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: size * 0.25) {
+            ForEach(1...5, id: \.self) { star in
+                Button {
+                    onChange(star == rating ? 0 : star)
+                } label: {
+                    Image(systemName: star <= rating ? "star.fill" : "star")
+                        .font(.system(size: size))
+                        .foregroundStyle(star <= rating ? Color.yellow : Color.secondary.opacity(0.5))
+                }
+                .buttonStyle(.plain)
+                .help(star == rating ? "Clear rating" : "\(star) star\(star == 1 ? "" : "s")")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rating == 0 ? "Not rated" : "\(rating) of 5 stars")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onChange(min(rating + 1, 5))
+            case .decrement: onChange(max(rating - 1, 0))
+            @unknown default: break
             }
         }
     }

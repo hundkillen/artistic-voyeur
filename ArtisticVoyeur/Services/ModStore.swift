@@ -8,6 +8,36 @@ struct ModTab: Identifiable, Codable, Hashable, Sendable {
     var modIDs: [QuickMod.ID] = []
 }
 
+/// How mods are ordered in the bar and the manager.
+enum ModSort: String, CaseIterable, Identifiable {
+    case manual, rating, name, mostUsed, recentlyUsed
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .manual: "My Order"
+        case .rating: "Rating (High to Low)"
+        case .name: "Name A–Z"
+        case .mostUsed: "Most Used"
+        case .recentlyUsed: "Recently Used"
+        }
+    }
+}
+
+/// The star filter: 0 = any rating, 2…5 = at least that many stars, -1 = unrated only.
+enum RatingFilter {
+    static let options: [(value: Int, title: String)] = [
+        (0, "Any Rating"), (2, "★★ and up"), (3, "★★★ and up"), (4, "★★★★ and up"), (5, "★★★★★ only"), (-1, "Unrated"),
+    ]
+    static func shortTitle(_ value: Int) -> String {
+        switch value {
+        case 0: "Any"
+        case -1: "Unrated"
+        case 5: "★5"
+        default: "★\(value)+"
+        }
+    }
+}
+
 /// What's saved in mods.json.
 private struct ModLibrary: Codable {
     var mods: [QuickMod]
@@ -34,6 +64,15 @@ final class ModStore {
         didSet { UserDefaults.standard.set(selectedTabID?.uuidString, forKey: Self.selectedTabKey) }
     }
 
+    /// See `RatingFilter`. Remembered.
+    var minRating: Int = 0 {
+        didSet { UserDefaults.standard.set(minRating, forKey: "modMinRating") }
+    }
+
+    var sort: ModSort = .manual {
+        didSet { UserDefaults.standard.set(sort.rawValue, forKey: "modSort") }
+    }
+
     /// Set to a mod's ID to make the Mods settings tab select it when it opens.
     var pendingSelection: QuickMod.ID?
 
@@ -49,6 +88,8 @@ final class ModStore {
             tabs = migrated.tabs
             save()
         }
+        minRating = UserDefaults.standard.integer(forKey: "modMinRating")
+        sort = ModSort(rawValue: UserDefaults.standard.string(forKey: "modSort") ?? "") ?? .manual
         let saved = UserDefaults.standard.string(forKey: Self.selectedTabKey).flatMap(UUID.init(uuidString:))
         selectedTabID = tabs.contains { $0.id == saved } ? saved : nil
     }
@@ -85,7 +126,58 @@ final class ModStore {
         return mods.filter { members.contains($0.id) }
     }
 
-    var visibleMods: [QuickMod] { mods(in: selectedTabID) }
+    /// Mods for the Quick Mods bar: selected tab, star filter, search and sort applied.
+    func visibleMods(query: String = "") -> [QuickMod] {
+        arrange(search(query, in: selectedTabID))
+    }
+
+    /// Applies the star filter and sort order.
+    func arrange(_ list: [QuickMod]) -> [QuickMod] {
+        let filtered: [QuickMod]
+        switch minRating {
+        case 0: filtered = list
+        case -1: filtered = list.filter { $0.rating == 0 }
+        default: filtered = list.filter { $0.rating >= minRating }
+        }
+        // Stable sorts: ties keep "My Order".
+        func stable(_ better: (QuickMod, QuickMod) -> Bool?) -> [QuickMod] {
+            filtered.enumerated().sorted { a, b in better(a.element, b.element) ?? (a.offset < b.offset) }.map(\.element)
+        }
+        switch sort {
+        case .manual:
+            return filtered
+        case .name:
+            return filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .rating:
+            return stable { $0.rating == $1.rating ? nil : $0.rating > $1.rating }
+        case .mostUsed:
+            return stable { $0.useCount == $1.useCount ? nil : $0.useCount > $1.useCount }
+        case .recentlyUsed:
+            return stable { a, b in
+                let x = a.lastUsed ?? .distantPast, y = b.lastUsed ?? .distantPast
+                return x == y ? nil : x > y
+            }
+        }
+    }
+
+    var isFiltering: Bool { minRating != 0 }
+
+    /// Counts a use of the mod (for Most Used / Recently Used).
+    func recordUse(_ id: QuickMod.ID) {
+        guard let i = index(of: id) else { return }
+        mods[i].useCount += 1
+        mods[i].lastUsed = Date()
+    }
+
+    /// How many mods the star filter is hiding in the current tab.
+    func hiddenByRating(query: String = "") -> Int {
+        search(query, in: selectedTabID).count - visibleMods(query: query).count
+    }
+
+    func setRating(_ rating: Int, for id: QuickMod.ID) {
+        guard let i = index(of: id) else { return }
+        mods[i].rating = min(max(rating, 0), 5)
+    }
 
     var selectedTab: ModTab? { tabs.first { $0.id == selectedTabID } }
 
