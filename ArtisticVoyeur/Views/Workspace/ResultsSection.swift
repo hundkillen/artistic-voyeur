@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The generated prompts, one card per target.
+/// The generated prompts, one card per target, with the Quick Mods bar.
 struct ResultsSection: View {
     @Environment(AnalysisController.self) private var controller
 
@@ -22,6 +22,7 @@ struct ResultsSection: View {
         } else if !controller.results.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                QuickModsBar()
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach($controller.results) { $result in
                         ResultCardView(result: $result)
@@ -77,14 +78,29 @@ struct ResultsSection: View {
 
 struct ResultCardView: View {
     @Binding var result: PromptResult
+    @Environment(AnalysisController.self) private var controller
+    @Environment(ModStore.self) private var mods
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+
+    private enum Field { case prompt, negative }
+    @FocusState private var focus: Field?
+
+    private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(result.targetName)
                     .font(.headline)
-                Spacer()
+                Spacer(minLength: 8)
+                historyButtons
+                modsMenu
                 CopyButton(label: "Copy", text: result.prompt)
+            }
+
+            if !result.appliedMods.isEmpty {
+                ModTags(names: result.appliedMods)
             }
 
             TextField("Prompt", text: $result.prompt, axis: .vertical)
@@ -92,6 +108,7 @@ struct ResultCardView: View {
                 .font(.body)
                 .lineSpacing(3)
                 .lineLimit(4...24)
+                .focused($focus, equals: .prompt)
                 .padding(12)
                 .background(.background.opacity(0.55), in: .rect(cornerRadius: 12))
 
@@ -107,13 +124,25 @@ struct ResultCardView: View {
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .lineLimit(2...10)
+                    .focused($focus, equals: .negative)
                     .padding(10)
                     .background(.background.opacity(0.55), in: .rect(cornerRadius: 10))
             }
 
-            Text("\(wordCount) words")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                Text("\(wordCount) words")
+                if let cause = result.hasUncommittedEdit ? "Edited" : result.currentCause {
+                    Text("·")
+                    Text(cause)
+                }
+                if result.versions.count > 1 {
+                    Text("·")
+                    Text("Version \(result.versionIndex + 1) of \(result.versions.count)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
         }
         .padding(18)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))
@@ -121,6 +150,59 @@ struct ResultCardView: View {
             RoundedRectangle(cornerRadius: 22)
                 .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
         }
+        .overlay {
+            if isApplying, let name = controller.applyingMod?.name {
+                ApplyingOverlay(modName: name, provider: controller.workingWith)
+            }
+        }
+        .disabled(isApplying)
+        .onChange(of: focus) { old, new in
+            if old != nil, new == nil { result.commitManualEdit() }
+        }
+        .animation(.smooth(duration: 0.25), value: isApplying)
+    }
+
+    private var historyButtons: some View {
+        HStack(spacing: 2) {
+            Button {
+                withAnimation(.snappy) { result.undo() }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .disabled(!(result.canUndo || (result.hasUncommittedEdit && !result.versions.isEmpty)))
+            .help("Undo the last change to this prompt")
+
+            Button {
+                withAnimation(.snappy) { result.redo() }
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+            }
+            .disabled(!result.canRedo)
+            .help("Redo")
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+    }
+
+    private var modsMenu: some View {
+        Menu {
+            Section("Apply to this prompt only") {
+                ForEach(mods.mods) { mod in
+                    Button {
+                        controller.apply(mod, to: [result.id], targets: targets.targets, settings: settings)
+                    } label: {
+                        Label { Text(mod.name) } icon: { ModIcon(mod: mod) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "wand.and.stars")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(controller.isBusy || mods.mods.isEmpty)
+        .help("Apply a mod to this prompt only")
     }
 
     private var negativeBinding: Binding<String> {
@@ -129,6 +211,54 @@ struct ResultCardView: View {
 
     private var wordCount: Int {
         result.prompt.split(whereSeparator: \.isWhitespace).count
+    }
+}
+
+/// Small tags naming the mods baked into a prompt.
+private struct ModTags: View {
+    let names: [String]
+    @Environment(ModStore.self) private var mods
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+                let mod = mods.mods.first { $0.name == name }
+                HStack(spacing: 4) {
+                    if let mod { ModIcon(mod: mod) }
+                    Text(name)
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background((mod?.color ?? .secondary).opacity(0.18), in: .capsule)
+                .foregroundStyle(mod?.color ?? .secondary)
+            }
+        }
+    }
+}
+
+/// Shown over a card while a mod rewrites it.
+private struct ApplyingOverlay: View {
+    let modName: String
+    let provider: AIProviderKind?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 22)
+            .fill(.ultraThinMaterial)
+            .overlay {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Applying \(modName)…")
+                        .font(.headline)
+                    if let provider {
+                        Text("with \(provider.displayName)")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .transition(.opacity)
     }
 }
 

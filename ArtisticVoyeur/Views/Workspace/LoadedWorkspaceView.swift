@@ -138,7 +138,7 @@ private struct AnalyzePanel: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.extraLarge)
-                .disabled(enabledCount == 0)
+                .disabled(enabledCount == 0 || controller.isBusy)
                 .help("Analyze the image (⌘↩)")
             }
 

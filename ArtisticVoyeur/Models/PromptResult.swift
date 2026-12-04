@@ -1,9 +1,87 @@
 import Foundation
 
-/// One generated prompt, tailored to one target.
+/// One saved state of a card's prompt. Step 3 turns these into the full, persisted timeline.
+struct PromptVersion: Identifiable, Hashable, Codable, Sendable {
+    var id: UUID = UUID()
+    var prompt: String
+    var negativePrompt: String?
+    var appliedMods: [String]
+    var date: Date = Date()
+    /// What made this version, e.g. "Analysis", "Mod: Black & White", "Manual edit".
+    var cause: String
+    var provider: AIProviderKind?
+}
+
+/// One generated prompt, tailored to one target, with its version history.
 struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var id: UUID = UUID()
     var targetName: String
     var prompt: String
     var negativePrompt: String?
+    /// Names of the mods baked into the current version.
+    var appliedMods: [String] = []
+    var versions: [PromptVersion] = []
+    var versionIndex: Int = 0
+
+    init(targetName: String, prompt: String, negativePrompt: String? = nil) {
+        self.targetName = targetName
+        self.prompt = prompt
+        self.negativePrompt = negativePrompt
+    }
+
+    var canUndo: Bool { versionIndex > 0 }
+    var canRedo: Bool { versionIndex < versions.count - 1 }
+
+    /// True when the text was edited by hand since the last recorded version.
+    var hasUncommittedEdit: Bool {
+        guard versions.indices.contains(versionIndex) else { return false }
+        let current = versions[versionIndex]
+        return current.prompt != prompt || (current.negativePrompt ?? "") != (negativePrompt ?? "")
+    }
+
+    /// Records the current text as a new version (dropping any redo steps).
+    mutating func record(cause: String, provider: AIProviderKind? = nil) {
+        if versions.indices.contains(versionIndex + 1) { versions.removeSubrange((versionIndex + 1)...) }
+        versions.append(PromptVersion(
+            prompt: prompt, negativePrompt: negativePrompt, appliedMods: appliedMods, cause: cause, provider: provider
+        ))
+        versionIndex = versions.count - 1
+    }
+
+    /// Replaces the text (keeping this card's identity) and records it.
+    mutating func update(prompt: String, negativePrompt: String?, mods: [String], cause: String, provider: AIProviderKind?) {
+        commitManualEdit()
+        self.prompt = prompt
+        self.negativePrompt = negativePrompt
+        self.appliedMods = mods
+        record(cause: cause, provider: provider)
+    }
+
+    mutating func commitManualEdit() {
+        if hasUncommittedEdit { record(cause: "Manual edit") }
+    }
+
+    mutating func undo() {
+        commitManualEdit()
+        guard canUndo else { return }
+        versionIndex -= 1
+        restore()
+    }
+
+    mutating func redo() {
+        guard canRedo else { return }
+        versionIndex += 1
+        restore()
+    }
+
+    private mutating func restore() {
+        let version = versions[versionIndex]
+        prompt = version.prompt
+        negativePrompt = version.negativePrompt
+        appliedMods = version.appliedMods
+    }
+
+    var currentCause: String? {
+        versions.indices.contains(versionIndex) ? versions[versionIndex].cause : nil
+    }
 }

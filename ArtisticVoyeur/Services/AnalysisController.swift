@@ -48,29 +48,50 @@ struct PresentedError: Identifiable, Equatable {
     }
 }
 
-/// State for the main window: the current image, the analysis in flight, and its results.
+/// State for the main window: the current image, the work in flight, and the prompt cards.
 @MainActor
 @Observable
 final class AnalysisController {
+    /// What the app is busy with.
+    enum Job: Equatable {
+        case analysis
+        case mod(name: String, cardIDs: Set<PromptResult.ID>)
+    }
+
     private(set) var image: LoadedImage?
     var results: [PromptResult] = []
     var error: PresentedError?
     private(set) var isLoadingImage = false
-    private(set) var analyzingWith: AIProviderKind?
-    /// Placeholder names shown while waiting.
+    private(set) var job: Job?
+    /// The provider currently being asked.
+    private(set) var workingWith: AIProviderKind?
+    /// Placeholder names shown while waiting for an analysis.
     private(set) var pendingTargetNames: [String] = []
     /// Providers that declined during the run in progress (shown while falling back).
     private(set) var declinedDuringRun: [AIProviderKind] = []
-    /// Which provider wrote the current results, and which declined before it.
+    /// Which provider wrote the latest analysis, and which declined before it.
     private(set) var resultProvider: AIProviderKind?
     private(set) var resultDeclined: [AIProviderKind] = []
-    /// The targets of the last analysis, so a retry runs the same request.
-    private var lastTargets: [GeneratorTarget] = []
     var isImporterPresented = false
 
-    var isAnalyzing: Bool { analyzingWith != nil }
+    var isBusy: Bool { job != nil }
+    var isAnalyzing: Bool { job == .analysis }
+    var analyzingWith: AIProviderKind? { isAnalyzing ? workingWith : nil }
 
-    private var analysisTask: Task<Void, Never>?
+    /// The mod being applied and the cards it affects.
+    var applyingMod: (name: String, cardIDs: Set<PromptResult.ID>)? {
+        if case .mod(let name, let ids) = job { return (name, ids) }
+        return nil
+    }
+
+    /// The last request, so "Try with …" can repeat it with another provider.
+    private enum LastAction {
+        case analyze([GeneratorTarget])
+        case applyMod(QuickMod, Set<PromptResult.ID>?, [GeneratorTarget])
+    }
+    private var lastAction: LastAction?
+
+    private var task: Task<Void, Never>?
     private var currentRun: UUID?
 
     // MARK: Loading images
@@ -89,9 +110,7 @@ final class AnalysisController {
                 }.value
                 cancelAnalysis()
                 image = loaded
-                results = []
-                resultProvider = nil
-                resultDeclined = []
+                resetResults()
             } catch {
                 self.error = PresentedError(error)
             }
@@ -125,22 +144,143 @@ final class AnalysisController {
     func clear() {
         cancelAnalysis()
         image = nil
+        resetResults()
+        error = nil
+    }
+
+    private func resetResults() {
         results = []
         resultProvider = nil
         resultDeclined = []
-        error = nil
     }
 
     // MARK: Analysis
 
     /// Runs the analysis. `provider` overrides the default for this run only (used by "Try with …").
     func analyze(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
-        guard let image, !isAnalyzing else { return }
+        guard let image, !isBusy else { return }
         let enabled = targets.filter(\.isEnabled)
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
             return
         }
+        let instructions = PromptBuilder.analysisInstructions(
+            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance
+        )
+        lastAction = .analyze(targets)
+
+        perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: enabled)
+            guard let self else { return }
+            self.mergeAnalysis(parsed, provider: provider.kind, declined: declined)
+        }
+        if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
+    }
+
+    /// Keeps each card's identity and history when the same target is analyzed again.
+    private func mergeAnalysis(_ parsed: [PromptResult], provider: AIProviderKind, declined: [AIProviderKind]) {
+        let cause = declined.isEmpty ? "Analysis" : "Analysis (\(names(declined)) declined)"
+        results = parsed.map { new in
+            if var card = results.first(where: { $0.targetName == new.targetName }) {
+                card.update(prompt: new.prompt, negativePrompt: new.negativePrompt, mods: [], cause: cause, provider: provider)
+                return card
+            }
+            var card = new
+            card.record(cause: cause, provider: provider)
+            return card
+        }
+        resultProvider = provider
+        resultDeclined = declined
+    }
+
+    // MARK: Quick mods
+
+    /// Rewrites prompts so the mod fits naturally. `cardIDs` nil means every card.
+    func apply(
+        _ mod: QuickMod, to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
+        settings: SettingsStore, provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { cardIDs?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.modRewriteInstructions(prompts: pairs, mod: mod, tasteful: settings.tasteful)
+        let ids = Set(cards.map(\.id))
+        lastAction = .applyMod(mod, cardIDs, targets)
+
+        perform(.mod(name: mod.name, cardIDs: ids), override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            let cause = "Mod: \(mod.name)" + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName })
+                else { continue }
+                let old = self.results[i]
+                self.results[i].update(
+                    prompt: new.prompt,
+                    negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods + [mod.name],
+                    cause: cause,
+                    provider: provider.kind
+                )
+            }
+        }
+    }
+
+    /// Shows what a mod would do to one prompt, without changing anything.
+    func preview(_ mod: QuickMod, on result: PromptResult, targets: [GeneratorTarget], settings: SettingsStore) async throws -> PromptResult {
+        let target = Self.target(for: result, in: targets)
+        let instructions = PromptBuilder.modRewriteInstructions(
+            prompts: [(result: result, target: target)], mod: mod, tasteful: settings.tasteful
+        )
+        let reply = try await firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
+        guard let first = try PromptResponseParser.parse(reply, targets: [target]).first else {
+            throw ProviderError.unreadableResponse
+        }
+        return first
+    }
+
+    /// Drafts a new mod from a plain-language idea.
+    func draftMod(idea: String, settings: SettingsStore) async throws -> QuickMod {
+        let reply = try await firstAnswer(settings: settings) {
+            try await $0.complete(instructions: PromptBuilder.modDraftInstructions(idea: idea))
+        }
+        return try PromptResponseParser.parseModDraft(reply)
+    }
+
+    static func target(for result: PromptResult, in targets: [GeneratorTarget]) -> GeneratorTarget {
+        targets.first { $0.name == result.targetName }
+            ?? GeneratorTarget(
+                name: result.targetName,
+                styleRules: "Keep the prompt's current format and structure.",
+                usesNegativePrompt: result.negativePrompt != nil
+            )
+    }
+
+    // MARK: Running requests
+
+    /// Re-runs the last request with another provider, without changing the default.
+    func retry(with provider: AIProviderKind, settings: SettingsStore) {
+        switch lastAction {
+        case .analyze(let targets):
+            analyze(targets: targets, settings: settings, provider: provider)
+        case .applyMod(let mod, let ids, let targets):
+            apply(mod, to: ids, targets: targets, settings: settings, provider: provider)
+        case nil:
+            break
+        }
+    }
+
+    /// Runs `operation` with the provider chain, moving on when a provider declines.
+    private func perform(
+        _ job: Job, override: AIProviderKind?, settings: SettingsStore,
+        operation: @escaping @MainActor (VisionProvider, [AIProviderKind]) async throws -> Void
+    ) {
         let chain = settings.providerChain(startingWith: override ?? settings.activeProvider)
         let providers: [VisionProvider]
         do { providers = try chain.map { try settings.provider(for: $0) } } catch {
@@ -148,31 +288,23 @@ final class AnalysisController {
             return
         }
 
-        let instructions = PromptBuilder.analysisInstructions(
-            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance
-        )
-        lastTargets = targets
         error = nil
         declinedDuringRun = []
-        analyzingWith = providers[0].kind
-        pendingTargetNames = enabled.map(\.name)
+        self.job = job
+        workingWith = providers.first?.kind
 
         let run = UUID()
         currentRun = run
-        analysisTask = Task {
+        task = Task {
             defer {
                 if currentRun == run { finishRun() }
             }
             do {
                 var declined: [AIProviderKind] = []
                 for provider in providers {
-                    analyzingWith = provider.kind
+                    workingWith = provider.kind
                     do {
-                        let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
-                        try Task.checkCancellation()
-                        results = try PromptResponseParser.parse(reply, targets: enabled)
-                        resultProvider = provider.kind
-                        resultDeclined = declined
+                        try await operation(provider, declined)
                         return
                     } catch ProviderError.refusal(let kind) {
                         declined.append(kind)
@@ -190,20 +322,39 @@ final class AnalysisController {
         }
     }
 
-    /// Re-runs the last analysis with another provider, without changing the default.
-    func retry(with provider: AIProviderKind, settings: SettingsStore) {
-        analyze(targets: lastTargets, settings: settings, provider: provider)
+    /// For small one-off requests (previews, drafts): first provider in the chain that doesn't decline.
+    private func firstAnswer(
+        settings: SettingsStore, _ call: (VisionProvider) async throws -> String
+    ) async throws -> String {
+        let chain = settings.providerChain(startingWith: settings.activeProvider)
+        var firstRefusal: ProviderError?
+        for kind in chain {
+            let provider = try settings.provider(for: kind)
+            do {
+                return try await call(provider)
+            } catch let refusal as ProviderError {
+                guard case .refusal = refusal else { throw refusal }
+                firstRefusal = firstRefusal ?? refusal
+            }
+        }
+        throw firstRefusal ?? ProviderError.unreadableResponse
     }
 
+    private func names(_ kinds: [AIProviderKind]) -> String {
+        ListFormatter.localizedString(byJoining: kinds.map(\.displayName))
+    }
+
+    /// Stops whatever is running.
     func cancelAnalysis() {
-        analysisTask?.cancel()
+        task?.cancel()
         finishRun()
     }
 
     private func finishRun() {
         currentRun = nil
-        analysisTask = nil
-        analyzingWith = nil
+        task = nil
+        job = nil
+        workingWith = nil
         pendingTargetNames = []
         declinedDuringRun = []
     }

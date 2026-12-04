@@ -29,6 +29,32 @@ enum PromptResponseParser {
         return results.sorted { (order[$0.targetName] ?? .max) < (order[$1.targetName] ?? .max) }
     }
 
+    /// Reads a drafted mod: {"name", "icon", "color", "summary", "category", "rules"}.
+    static func parseModDraft(_ text: String) throws -> QuickMod {
+        let cleaned = stripFences(text)
+        var candidates = [cleaned]
+        if let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}"), start < end {
+            candidates.append(String(cleaned[start...end]))
+        }
+        for candidate in candidates {
+            guard let data = candidate.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data)
+            else { continue }
+            let object = (json as? [String: Any]) ?? (json as? [[String: Any]])?.first ?? [:]
+            guard let rules = string(object, ["rules", "instructions"]), !rules.isEmpty else { continue }
+            let color = string(object, ["color", "colour"])?.lowercased() ?? "purple"
+            return QuickMod(
+                name: string(object, ["name", "title"]).flatMap { $0.isEmpty ? nil : $0 } ?? "New Mod",
+                icon: string(object, ["icon", "symbol", "emoji"]).flatMap { $0.isEmpty ? nil : $0 } ?? "wand.and.stars",
+                colorName: QuickMod.colorChoices.contains { $0.name == color } ? color : "purple",
+                rules: rules,
+                summary: string(object, ["summary", "description"]) ?? "",
+                category: string(object, ["category"]) ?? ""
+            )
+        }
+        throw ProviderError.unreadableResponse
+    }
+
     // MARK: Helpers
 
     private static func stripFences(_ text: String) -> String {

@@ -83,4 +83,76 @@ enum PromptBuilder {
     one object per target, in the same order, with "target" copied exactly from the target name:
     [{"target": "<target name>", "prompt": "<the prompt>", "negative_prompt": "<negative prompt or null>"}]
     """
+
+    // MARK: Quick mods
+
+    /// Text-only instructions that rewrite existing prompts so a mod fits naturally.
+    static func modRewriteInstructions(
+        prompts: [(result: PromptResult, target: GeneratorTarget)],
+        mod: QuickMod,
+        tasteful: Bool
+    ) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            if let negative = item.result.negativePrompt, !negative.isEmpty {
+                block += "\n   Current negative prompt: \(negative)"
+            } else {
+                block += "\n   Current negative prompt: none"
+            }
+            return block
+        }.joined(separator: "\n\n")
+
+        return """
+        You are an expert prompt engineer for AI image generators. Rewrite each prompt below by applying the \
+        modifier "\(mod.name)".
+
+        Modifier rules:
+        \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        How to apply it:
+        - Weave the modifier in naturally. Do not just append words to the end.
+        - Remove or replace anything that conflicts with the modifier (for example, color words under a black \
+        and white modifier, or daylight under a night modifier).
+        - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
+        - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
+        and the negative prompt where one exists (update the negative prompt too if the modifier calls for it).
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompts:
+
+        \(list)
+
+        Reply with ONLY a JSON array and nothing else: no markdown, no code fences, no commentary. One object per \
+        prompt, in the same order, with "target" copied exactly from the target name:
+        [{"target": "<target name>", "prompt": "<rewritten prompt>", "negative_prompt": "<negative prompt or null>"}]
+        """
+    }
+
+    /// Text-only instructions that draft a new mod from a plain-language idea.
+    static func modDraftInstructions(idea: String) -> String {
+        """
+        You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
+        modifier is a reusable set of rules that another AI follows to rewrite an existing image prompt, for \
+        example "Black & White: replace every color description with monochrome tones, remove color words, \
+        emphasize contrast, texture and light, add 'black and white photograph'".
+
+        The user wants a modifier for: \(idea.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        Write:
+        - name: short and catchy, 1 to 3 words.
+        - icon: one SF Symbol name that fits (for example film, sunset, camera.aperture, snowflake, sparkles, \
+        paintbrush.pointed, moon.stars, leaf, flame, bolt), or a single emoji if no symbol fits.
+        - color: one of purple, indigo, blue, teal, green, yellow, orange, red, pink, gray.
+        - summary: one short sentence describing the effect.
+        - category: one word such as Look, Light, Color, Style, Setting, Mood or Subject.
+        - rules: detailed, specific instructions (3 to 6 sentences) for rewriting a prompt: what to add, what \
+        to replace or remove because it conflicts, concrete visual vocabulary to use, and what to keep unchanged.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences, no commentary:
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
+        """
+    }
 }

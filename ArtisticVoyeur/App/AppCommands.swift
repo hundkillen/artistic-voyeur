@@ -18,10 +18,10 @@ struct AppCommands: Commands {
 
             Button("Analyze Image") { controller.analyze(targets: targets.targets, settings: settings) }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(controller.image == nil || controller.isAnalyzing)
-            Button("Stop Analyzing") { controller.cancelAnalysis() }
+                .disabled(controller.image == nil || controller.isBusy)
+            Button("Stop") { controller.cancelAnalysis() }
                 .keyboardShortcut(".", modifiers: .command)
-                .disabled(!controller.isAnalyzing)
+                .disabled(!controller.isBusy)
 
             Divider()
 

@@ -1,0 +1,321 @@
+import SwiftUI
+
+/// Create, edit, duplicate, reorder and delete quick mods.
+struct ModsSettingsView: View {
+    @Environment(ModStore.self) private var store
+    @State private var selection: QuickMod.ID?
+    @State private var search = ""
+    @State private var confirmingDelete = false
+    @State private var confirmingRestore = false
+    @State private var showingDraft = false
+
+    var body: some View {
+        @Bindable var store = store
+
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                TextField("Search mods", text: $search, prompt: Text("Search"))
+                    .textFieldStyle(.roundedBorder)
+                    .padding(8)
+
+                List(selection: $selection) {
+                    ForEach(store.search(search)) { mod in
+                        HStack(spacing: 8) {
+                            ModIcon(mod: mod)
+                                .foregroundStyle(mod.color)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(mod.name).lineLimit(1)
+                                if !mod.category.isEmpty {
+                                    Text(mod.category)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .tag(mod.id)
+                        .contextMenu {
+                            Button("Duplicate") { selection = store.duplicate(mod).id }
+                            Button("Delete…", role: .destructive) {
+                                selection = mod.id
+                                confirmingDelete = true
+                            }
+                        }
+                    }
+                    .onMove(perform: search.isEmpty ? { store.move(from: $0, to: $1) } : nil)
+                }
+                .listStyle(.sidebar)
+
+                Divider()
+
+                HStack(spacing: 2) {
+                    Button {
+                        selection = store.add().id
+                    } label: {
+                        Image(systemName: "plus").frame(width: 22, height: 20)
+                    }
+                    .help("Add a mod")
+
+                    Button {
+                        confirmingDelete = true
+                    } label: {
+                        Image(systemName: "minus").frame(width: 22, height: 20)
+                    }
+                    .disabled(selection == nil)
+                    .help("Delete the selected mod")
+
+                    Button {
+                        if let mod = store.mods.first(where: { $0.id == selection }) {
+                            selection = store.duplicate(mod).id
+                        }
+                    } label: {
+                        Image(systemName: "plus.square.on.square").frame(width: 22, height: 20)
+                    }
+                    .disabled(selection == nil)
+                    .help("Duplicate the selected mod")
+
+                    Spacer()
+
+                    Menu {
+                        Button("Restore Starter Mods…") { confirmingRestore = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
+                .buttonStyle(.borderless)
+                .padding(8)
+
+                Button {
+                    showingDraft = true
+                } label: {
+                    Label("Help me make a mod", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .padding([.horizontal, .bottom], 8)
+            }
+            .frame(width: 240)
+
+            Divider()
+
+            if let index = store.index(of: selection) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ModEditorForm(mod: $store.mods[index])
+                        TryModView(mod: store.mods[index])
+                    }
+                    .padding(20)
+                }
+                .id(store.mods[index].id)
+            } else {
+                ContentUnavailableView(
+                    "Select a Mod",
+                    systemImage: "wand.and.stars",
+                    description: Text("Mods are presets that rewrite your prompts by their rules, like Black & White or Golden Hour.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator, lineWidth: 0.5) }
+        .padding(20)
+        .onAppear(perform: consumePendingSelection)
+        .onChange(of: store.pendingSelection) { consumePendingSelection() }
+        .confirmationDialog(
+            "Delete \(store.mods.first { $0.id == selection }?.name ?? "this mod")?",
+            isPresented: $confirmingDelete
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let id = selection else { return }
+                let index = store.index(of: id) ?? 0
+                store.remove(id: id)
+                selection = store.mods.indices.contains(index) ? store.mods[index].id : store.mods.last?.id
+            }
+        } message: {
+            Text("Prompts that already used it keep their text.")
+        }
+        .confirmationDialog("Restore the starter mods?", isPresented: $confirmingRestore) {
+            Button("Restore Starter Mods") { store.restoreStarterMods() }
+        } message: {
+            Text("Missing starter mods are added back and edited ones are reset. Your own mods stay.")
+        }
+        .sheet(isPresented: $showingDraft) {
+            ModDraftSheet { added in selection = added.id }
+        }
+    }
+
+    private func consumePendingSelection() {
+        if let pending = store.pendingSelection {
+            selection = pending
+            store.pendingSelection = nil
+        } else if selection == nil {
+            selection = store.mods.first?.id
+        }
+    }
+}
+
+/// The fields of a mod. Used in Settings and in the AI draft sheet.
+struct ModEditorForm: View {
+    @Binding var mod: QuickMod
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ModIcon(mod: mod)
+                    .font(.system(size: 26))
+                    .foregroundStyle(mod.color)
+                    .frame(width: 56, height: 56)
+                    .glassEffect(.regular.tint(mod.color.opacity(0.25)), in: .circle)
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Name", text: $mod.name, prompt: Text("Mod name"))
+                        .font(.title3.weight(.semibold))
+                        .textFieldStyle(.plain)
+                    TextField("Short description", text: $mod.summary, prompt: Text("Short description (shown on hover)"))
+                        .textFieldStyle(.plain)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    Text("Icon").foregroundStyle(.secondary)
+                    HStack {
+                        TextField("Icon", text: $mod.icon, prompt: Text("SF Symbol name or emoji"))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 220)
+                        Menu("Choose") {
+                            ForEach(QuickMod.symbolChoices, id: \.self) { symbol in
+                                Button { mod.icon = symbol } label: { Label(symbol, systemImage: symbol) }
+                            }
+                        }
+                        .fixedSize()
+                    }
+                }
+                GridRow {
+                    Text("Color").foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(QuickMod.colorChoices, id: \.name) { choice in
+                            Button {
+                                mod.colorName = choice.name
+                            } label: {
+                                Circle()
+                                    .fill(choice.color.gradient)
+                                    .frame(width: 20, height: 20)
+                                    .overlay {
+                                        if mod.colorName == choice.name {
+                                            Circle().strokeBorder(.primary, lineWidth: 2).padding(-4)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .help(choice.name.capitalized)
+                            .accessibilityLabel(choice.name.capitalized)
+                            .accessibilityAddTraits(mod.colorName == choice.name ? .isSelected : [])
+                        }
+                    }
+                }
+                GridRow {
+                    Text("Category").foregroundStyle(.secondary)
+                    TextField("Category", text: $mod.category, prompt: Text("e.g. Look, Light, Style"))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 220)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Rules")
+                    .font(.headline)
+                Text("Plain-language instructions for how this mod changes a prompt. The AI weaves them in and removes anything that conflicts.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $mod.rules)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(minHeight: 150)
+                    .background(.background, in: .rect(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5) }
+            }
+        }
+    }
+}
+
+/// "Try on current prompt": previews a mod on one of the current prompts without changing it.
+struct TryModView: View {
+    let mod: QuickMod
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+    @State private var cardID: PromptResult.ID?
+    @State private var preview: PromptResult?
+    @State private var errorText: String?
+    @State private var isRunning = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Try on current prompt")
+                .font(.headline)
+
+            if controller.results.isEmpty {
+                Text("Analyze an image first, then you can preview this mod on one of its prompts here.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    Picker("Prompt", selection: $cardID) {
+                        ForEach(controller.results) { result in
+                            Text(result.targetName).tag(Optional(result.id))
+                        }
+                    }
+                    .frame(maxWidth: 260)
+                    Button {
+                        run()
+                    } label: {
+                        Label("Try It", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isRunning || mod.rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if isRunning { ProgressView().controlSize(.small) }
+                }
+
+                if let errorText {
+                    Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+
+                if let preview, let before = controller.results.first(where: { $0.id == cardID }) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Before").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        PromptText(text: before.prompt).frame(maxHeight: 120)
+                        Text("After").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        PromptText(text: preview.prompt).frame(maxHeight: 160)
+                        Text("Preview only. Nothing was changed.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+        .onAppear { if cardID == nil { cardID = controller.results.first?.id } }
+        .onChange(of: cardID) { preview = nil }
+    }
+
+    private func run() {
+        guard let card = controller.results.first(where: { $0.id == cardID }) else { return }
+        isRunning = true
+        errorText = nil
+        preview = nil
+        Task {
+            defer { isRunning = false }
+            do {
+                preview = try await controller.preview(mod, on: card, targets: targets.targets, settings: settings)
+            } catch {
+                let presented = PresentedError(error)
+                errorText = [presented.title, presented.suggestion].compactMap { $0 }.joined(separator: ". ")
+            }
+        }
+    }
+}
