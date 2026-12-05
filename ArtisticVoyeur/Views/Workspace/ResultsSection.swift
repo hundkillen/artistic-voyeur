@@ -142,25 +142,27 @@ struct ResultCardView: View {
                     .background(.background.opacity(0.55), in: .rect(cornerRadius: 10))
             }
 
-            HStack(spacing: 8) {
+            // Footer: rating and history on one row, details below, so nothing gets squeezed.
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    PromptRatingBar(rating: $result.rating)
+                        .fixedSize()
+                    Spacer(minLength: 8)
+                    if hasHistory {
+                        historyControls
+                            .fixedSize()
+                    }
+                }
                 HStack(spacing: 6) {
                     Text("\(wordCount) words")
                     if let cause = result.hasUncommittedEdit ? "Edited" : result.currentCause {
                         Text("·")
-                        Text(cause)
+                        Text(cause).truncationMode(.tail)
                     }
                 }
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                PromptRatingBar(rating: $result.rating)
-
-                if hasHistory {
-                    historyControls
-                }
             }
         }
         .padding(18)
@@ -211,9 +213,11 @@ struct ResultCardView: View {
                 } label: {
                     Label {
                         Text(result.hasUncommittedEdit
-                             ? "History · \(versionCount) versions"
-                             : "History · v\(result.versionIndex + 1) of \(result.versions.count)")
+                             ? "History · \(versionCount)"
+                             : "History · v\(result.versionIndex + 1)/\(result.versions.count)")
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
                     } icon: {
                         Image(systemName: "clock.arrow.circlepath")
                     }

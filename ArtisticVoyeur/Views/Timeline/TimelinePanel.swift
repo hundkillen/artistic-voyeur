@@ -54,7 +54,6 @@ struct TimelinePanel: View {
                 }
             }
         }
-        .navigationTitle("Timeline")
         .onChange(of: controller.timelineCardID) { selected = nil }
     }
 
