@@ -22,6 +22,8 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var appliedMods: [String] = []
     var versions: [PromptVersion] = []
     var versionIndex: Int = 0
+    /// Your score, 1–10 (nil = not rated). Used to learn your taste for "Surprise Me".
+    var rating: Int?
 
     init(targetName: String, prompt: String, negativePrompt: String? = nil) {
         self.targetName = targetName

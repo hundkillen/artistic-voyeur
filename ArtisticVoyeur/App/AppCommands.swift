@@ -11,7 +11,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Image Analysis") { controller.newSession(.image) }
                 .keyboardShortcut("n")
-            Button("New Text Prompt") { controller.newSession(.text) }
+            Button("Create Prompt (from Text)") { controller.newSession(.text) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
             Button("New from References") { controller.newSession(.references) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])

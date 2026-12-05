@@ -138,6 +138,10 @@ struct WorkspaceView: View {
         ToolbarItem(placement: .navigation) {
             NewSessionMenu()
         }
+
+        ToolbarItem(placement: .navigation) {
+            SurpriseMenu()
+        }
     }
 }
 
@@ -199,7 +203,7 @@ private struct EmptyStateControls: View {
 }
 
 /// Start from a typed prompt: a big glass editor, the target chips and Tasteful, then
-/// "Use As-Is" (no AI call) or "Adapt to Targets" (rewrites it for each checked target).
+/// "Create Prompt" (no AI call) or "Adapt to Targets" (rewrites it for each checked target).
 private struct TextStartView: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(TargetStore.self) private var targets
@@ -246,10 +250,10 @@ private struct TextStartView: View {
                         .help("Flesh a short idea out into a detailed prompt (lighting, lens, composition, mood) before adapting")
                     GlassEffectContainer(spacing: 10) {
                         HStack(spacing: 10) {
-                            Button("Use As-Is") { controller.startFromText(text) }
+                            Button("Create Prompt") { controller.startFromText(text) }
                                 .buttonStyle(.glass)
                                 .controlSize(.large)
-                                .help("Keep the text exactly as typed, as one card. No AI call.")
+                                .help("Use your text exactly as typed as a prompt card, then add mods, Tom, rating… No AI call.")
                             Button {
                                 controller.adaptText(text, expand: expand && isShort, targets: targets.targets, settings: settings)
                             } label: {
@@ -334,7 +338,7 @@ struct NewSessionMenu: View {
     var body: some View {
         Menu {
             Button("New Image Analysis") { controller.newSession(.image) }
-            Button("New Text Prompt") { controller.newSession(.text) }
+            Button("Create Prompt (from Text)") { controller.newSession(.text) }
             Button("New from References") { controller.newSession(.references) }
         } label: {
             Label("New", systemImage: "square.and.pencil")
@@ -342,5 +346,37 @@ struct NewSessionMenu: View {
             controller.newSession(controller.startMode)
         }
         .help("New (⌘N). Your current work is already saved in History.")
+    }
+}
+
+/// "Surprise Me": new prompts in your taste, learned from your 1–10 ratings.
+struct SurpriseMenu: View {
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(ModStore.self) private var mods
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        Menu {
+            ForEach(1...3, id: \.self) { count in
+                Button(count == 1 ? "1 Prompt" : "\(count) Prompts") { run(count) }
+            }
+            Divider()
+            Text("Learned from \(controller.ratedPrompts().count) rated prompts")
+        } label: {
+            if controller.isSurprising {
+                Label("Surprising…", systemImage: "hourglass")
+            } else {
+                Label("Surprise Me", systemImage: "dice")
+            }
+        } primaryAction: {
+            run(1)
+        }
+        .disabled(controller.isBusy)
+        .help("Surprise Me: new prompts in your taste, learned from your ratings")
+    }
+
+    private func run(_ count: Int) {
+        controller.surprise(count: count, targets: targets.targets, mods: mods.mods, settings: settings)
     }
 }

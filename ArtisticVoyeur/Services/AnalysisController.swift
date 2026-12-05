@@ -59,6 +59,8 @@ final class AnalysisController {
         case chat
         /// Character card work, with a short label ("Scanning traits…").
         case card(String)
+        /// "Surprise Me" is inventing new prompts.
+        case surprise(Int)
     }
 
     /// Which part of the workspace an error belongs to.
@@ -260,6 +262,104 @@ final class AnalysisController {
         var entryID: UUID?
     }
     var toast: Toast?
+
+    // MARK: Surprise Me
+
+    var isSurprising: Bool {
+        if case .surprise = job { return true }
+        return false
+    }
+
+    /// Prompts you rated, across History and the current session (best first).
+    func ratedPrompts() -> [(prompt: String, rating: Int)] {
+        var seen = Set<String>()
+        var all: [(String, Int)] = []
+        let sources = results + history.entries.filter { $0.id != currentEntryID }.flatMap(\.results)
+        for result in sources {
+            guard let rating = result.rating, seen.insert(result.prompt).inserted else { continue }
+            all.append((result.prompt, rating))
+        }
+        return all.sorted { $0.1 > $1.1 }
+    }
+
+    /// Invents `count` new prompt sets in your taste; each becomes its own History entry, and the first opens.
+    func surprise(count: Int, targets: [GeneratorTarget], mods: [QuickMod], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        guard !isBusy else { return }
+        let rated = ratedPrompts()
+        guard rated.count >= 3 else {
+            error = PresentedError(
+                title: "Rate a few prompts first",
+                suggestion: "Give at least 3 prompts a score from 1 to 10 (the dots on each card). Then Surprise Me knows your taste."
+            )
+            return
+        }
+        let enabled = targets.filter(\.isEnabled)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !enabled.isEmpty else {
+            error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
+            return
+        }
+        let liked = Array(rated.filter { $0.rating >= 7 }.prefix(15))
+        let disliked = Array(rated.filter { $0.rating <= 4 }.suffix(8))
+        let favorites = mods.filter { $0.rating >= 4 || $0.useCount >= 3 }
+            .sorted { ($0.rating, $0.useCount) > ($1.rating, $1.useCount) }.prefix(8).map(\.name)
+        let instructions = PromptBuilder.surpriseInstructions(
+            liked: liked.isEmpty ? Array(rated.prefix(10)) : liked, disliked: disliked, favoriteMods: Array(favorites),
+            targets: enabled, count: count, tasteful: settings.tasteful, language: settings.analysisLanguage
+        )
+        lastAction = .custom { [weak self] in self?.surprise(count: count, targets: targets, mods: mods, settings: settings, provider: $0) }
+
+        perform(.surprise(count), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            guard let self else { return }
+            let ideas = Self.parseSurprises(reply, targets: enabled)
+            guard !ideas.isEmpty else { throw ProviderError.unreadableResponse }
+            var firstID: UUID?
+            for (idea, prompts) in ideas {
+                var entry = HistoryEntry(pixelWidth: 0, pixelHeight: 0, provider: provider.kind, targetNames: enabled.map(\.name), tasteful: settings.tasteful)
+                entry.sourceText = idea
+                entry.results = prompts.map { p in
+                    var card = p
+                    card.record(cause: "Surprise Me", provider: provider.kind)
+                    return card
+                }
+                self.history.save(entry, image: nil)
+                if firstID == nil { firstID = entry.id }
+            }
+            if let firstID {
+                // Open once this job has finished.
+                let message = ideas.count == 1 ? "Here's your surprise" : "\(ideas.count) surprises saved to History"
+                Task { @MainActor in
+                    await self.open(firstID)
+                    self.showToast(Toast(message: message, entryID: nil))
+                }
+            }
+        }
+    }
+
+    /// [{"idea", "prompts": [...]}] → (idea, cards).
+    static func parseSurprises(_ text: String, targets: [GeneratorTarget]) -> [(String, [PromptResult])] {
+        var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("```"), let nl = cleaned.firstIndex(of: "\n") {
+            cleaned = String(cleaned[cleaned.index(after: nl)...])
+            if cleaned.hasSuffix("```") { cleaned = String(cleaned.dropLast(3)) }
+        }
+        var json: Any?
+        for candidate in [cleaned, cleaned.firstIndex(of: "[").flatMap { s in cleaned.lastIndex(of: "]").map { String(cleaned[s...$0]) } } ?? ""] {
+            if let data = candidate.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data) { json = parsed; break }
+        }
+        let items: [[String: Any]] = (json as? [[String: Any]]) ?? ((json as? [String: Any])?.values.first { $0 is [[String: Any]] } as? [[String: Any]]) ?? []
+        return items.compactMap { item in
+            let idea = (item["idea"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Surprise"
+            guard let prompts = item["prompts"],
+                  let data = try? JSONSerialization.data(withJSONObject: prompts),
+                  let parsed = try? PromptResponseParser.parse(String(decoding: data, as: UTF8.self), targets: targets),
+                  !parsed.isEmpty
+            else { return nil }
+            return (idea, parsed)
+        }
+    }
 
     /// "New": saves the current session (it's autosaved to History), clears everything and
     /// returns to the start screen in the given mode. No confirmation needed: nothing is lost.

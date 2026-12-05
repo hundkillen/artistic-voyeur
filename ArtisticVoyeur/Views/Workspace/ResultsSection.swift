@@ -155,6 +155,8 @@ struct ResultCardView: View {
 
                 Spacer(minLength: 8)
 
+                PromptRatingBar(rating: $result.rating)
+
                 if hasHistory {
                     historyControls
                 }
@@ -372,5 +374,43 @@ struct CopyButton: View {
         .buttonStyle(.glass)
         .controlSize(.small)
         .disabled(text.isEmpty)
+    }
+}
+
+/// Rate a prompt 1–10 with small dots. Clicking the current score clears it.
+struct PromptRatingBar: View {
+    @Binding var rating: Int?
+    @State private var hovered: Int?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(1...10, id: \.self) { value in
+                let shown = hovered ?? rating ?? 0
+                Circle()
+                    .fill(value <= shown ? color(for: shown) : Color.secondary.opacity(0.25))
+                    .frame(width: 8, height: 8)
+                    .contentShape(.rect.inset(by: -3))
+                    .onTapGesture { rating = rating == value ? nil : value }
+                    .onHover { inside in hovered = inside ? value : (hovered == value ? nil : hovered) }
+            }
+            Text(rating.map { "\($0)/10" } ?? "Rate")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .leading)
+        }
+        .help("Rate this prompt 1–10. Ratings teach Surprise Me your taste.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rating.map { "Rated \($0) of 10" } ?? "Not rated")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: rating = min((rating ?? 0) + 1, 10)
+            case .decrement: rating = (rating ?? 1) <= 1 ? nil : (rating ?? 1) - 1
+            @unknown default: break
+            }
+        }
+    }
+
+    private func color(for value: Int) -> Color {
+        value >= 8 ? .green : value >= 5 ? .accentColor : .orange
     }
 }

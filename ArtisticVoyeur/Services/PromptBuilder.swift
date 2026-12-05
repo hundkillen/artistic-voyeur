@@ -555,4 +555,52 @@ enum PromptBuilder {
         parts.append(jsonFormat)
         return parts.joined(separator: "\n\n")
     }
+
+    // MARK: Surprise Me
+
+    /// Learns taste from rated prompts and favorite mods, then invents new ideas with prompts per target.
+    static func surpriseInstructions(
+        liked: [(prompt: String, rating: Int)], disliked: [(prompt: String, rating: Int)], favoriteMods: [String],
+        targets: [GeneratorTarget], count: Int, tasteful: Bool, language: String
+    ) -> String {
+        func clip(_ s: String) -> String { s.count > 450 ? String(s.prefix(450)) + "…" : s }
+        let likedList = liked.map { "- (\($0.rating)/10) \(clip($0.prompt))" }.joined(separator: "\n")
+        let dislikedList = disliked.map { "- (\($0.rating)/10) \(clip($0.prompt))" }.joined(separator: "\n")
+        let targetList = targets.enumerated().map { index, target in
+            """
+            \(index + 1). Target name: "\(target.name)"
+               Negative prompt: \(target.usesNegativePrompt ? "yes, write one" : "no, use null")
+               Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+            """
+        }.joined(separator: "\n\n")
+
+        var parts: [String] = ["""
+        You are a creative director who knows this person's taste in images. Study the prompts they rated, \
+        work out what they love (subjects, moods, lighting, color, style, composition, camera) and what they don't, \
+        then invent \(count) NEW, original image idea\(count == 1 ? "" : "s") they would rate 10/10.
+        Don't copy or lightly reword a rated prompt; surprise them with something fresh that still clearly fits their \
+        taste. \(count > 1 ? "Make the ideas clearly different from each other." : "")
+        """]
+        parts.append("Prompts they rated highly:\n\(likedList.isEmpty ? "(none yet)" : likedList)")
+        if !dislikedList.isEmpty { parts.append("Prompts they rated low (avoid what these have in common):\n\(dislikedList)") }
+        if !favoriteMods.isEmpty { parts.append("Style modifiers they like and use a lot: \(favoriteMods.joined(separator: ", ")).") }
+        if tasteful { parts.append(tastefulRule) }
+        if !Languages.isEnglish(language) {
+            parts.append("Write every prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")
+        }
+        parts.append("""
+        For each idea, write a one-sentence summary and one prompt for each target below, following that target's \
+        style rules exactly.
+
+        Targets:
+
+        \(targetList)
+        """)
+        parts.append("""
+        Reply with ONLY a JSON array and nothing else: no markdown, no code fences:
+        [{"idea": "<one-sentence summary>", "prompts": [{"target": "<target name>", "prompt": "<the prompt>", \
+        "negative_prompt": "<negative prompt or null>"}]}]
+        """)
+        return parts.joined(separator: "\n\n")
+    }
 }
