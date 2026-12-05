@@ -14,6 +14,7 @@ struct CharacterCardView: View {
     @State private var renamingTrait: String?
     @State private var renameText = ""
     @State private var exportDocument: CardPNGDocument?
+    @State private var showingSaveCharacter = false
     @State private var exportError: String?
     @State private var showingPrompt = false
 
@@ -59,6 +60,13 @@ struct CharacterCardView: View {
                 tagsAndDialogue
                 exportBar
             }
+        }
+        .sheet(isPresented: $showingSaveCharacter) {
+            CharactersSheet(prefill: .init(
+                name: controller.card.text(.name),
+                appearance: (controller.card.includedTraits + controller.card.customTraits).joined(separator: ", "),
+                outfit: ""
+            ))
         }
         .fileExporter(
             isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }),
@@ -316,6 +324,15 @@ struct CharacterCardView: View {
             Toggle("Crop to portrait (2:3)", isOn: $controller.card.cropToPortrait)
                 .toggleStyle(.checkbox)
             Spacer()
+            Button {
+                showingSaveCharacter = true
+            } label: {
+                Label("Save as Character", systemImage: "person.crop.square.badge.plus")
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .disabled(controller.card.text(.name).isEmpty)
+            .help("Keep this look to insert into any prompt (Character Lock)")
             Button {
                 do {
                     exportDocument = CardPNGDocument(data: try controller.cardPNG())

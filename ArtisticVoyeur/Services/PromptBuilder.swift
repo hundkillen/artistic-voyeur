@@ -789,4 +789,60 @@ enum PromptBuilder {
         {"variations": [{"title": "<2–4 word summary of what changed>", "prompt": "<full prompt>"}, ...]}
         """
     }
+
+    // MARK: Characters
+
+    /// Describes the main person's lasting look so it can be reused. Never identifies anyone.
+    static func characterDescribeInstructions() -> String {
+        """
+        Describe the main person in this image as a reusable character description for image prompts, so the \
+        same-looking character can be recreated in other scenes.
+
+        Rules:
+        - Only describe how they look. Never name, identify or guess who the person is, even if they look famous.
+        - First decide if the person is clearly an adult (18+). If they could be under 18, set "adult" to false \
+        and leave the other fields empty.
+        - "appearance": lasting features only, in one dense comma-separated line: apparent age range, build and \
+        height impression, face shape and features, eye color, eyebrows, nose, lips, skin tone and texture, hair \
+        color, length, texture and style, facial hair, and distinctive marks (freckles, tattoos, piercings, \
+        scars). No clothing, pose, expression, setting or lighting.
+        - "outfit": their clothing and accessories in one line (kept separately).
+        - "name": a short fitting fictional first name (not a real person's name).
+
+        Reply with ONLY a JSON object, no markdown:
+        {"adult": true, "has_person": true, "name": "...", "appearance": "...", "outfit": "..."}
+        """
+    }
+
+    /// Puts a saved character into prompts, replacing the main subject's look.
+    static func characterInsertInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], character: SavedCharacter, tasteful: Bool) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            block += "\n   Current negative prompt: \((item.result.negativePrompt?.isEmpty == false) ? item.result.negativePrompt! : "none")"
+            return block
+        }.joined(separator: "\n\n")
+        let outfit = character.keepOutfit && !character.outfit.isEmpty
+            ? "Also dress them in their signature outfit: \(character.outfit)"
+            : "Keep the clothing already described in the prompt."
+        return """
+        Rewrite each prompt below so its main person is this saved character (an adult). Replace every old \
+        description of the person's lasting looks (age, build, face, eyes, skin, hair, facial hair, marks) with \
+        the character's, worded naturally for the target. Describe them by their looks only; do not use a name. \
+        Keep the pose, expression, setting, lighting, camera, colors and style exactly as they are.
+
+        Character appearance: \(character.appearance)
+        \(outfit)
+        The character is an adult; never make them look younger.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompts:
+
+        \(list)
+
+        \(jsonFormat)
+        """
+    }
 }

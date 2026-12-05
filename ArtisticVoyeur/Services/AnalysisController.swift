@@ -846,6 +846,59 @@ final class AnalysisController {
                           mods: old.appliedMods, cause: "Closer to original", provider: nil)
     }
 
+    // MARK: Characters
+
+    struct CharacterDraft {
+        var name: String
+        var appearance: String
+        var outfit: String
+    }
+
+    /// Describes the main person in the current image as a reusable, adult-only character.
+    func describeCharacter(settings: SettingsStore) async throws -> CharacterDraft {
+        guard let image else { throw CharacterError.noPerson }
+        let reply = try await firstAnswer(settings: settings) {
+            try await $0.analyze(image: image.encoded, instructions: PromptBuilder.characterDescribeInstructions())
+        }
+        guard let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+        if object["has_person"] as? Bool == false { throw CharacterError.noPerson }
+        guard object["adult"] as? Bool == true else { throw CharacterError.notAdult }
+        let appearance = (object["appearance"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !appearance.isEmpty else { throw CharacterError.noPerson }
+        return CharacterDraft(name: object["name"] as? String ?? "", appearance: appearance,
+                              outfit: (object["outfit"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Puts a saved character into the given cards (a new version on each).
+    func insertCharacter(
+        _ character: SavedCharacter, into cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
+        settings: SettingsStore, provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { cardIDs?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.characterInsertInstructions(prompts: pairs, character: character, tasteful: settings.tasteful)
+        let ids = Set(cards.map(\.id))
+        lastAction = .custom { [weak self] in self?.insertCharacter(character, into: cardIDs, targets: targets, settings: settings, provider: $0) }
+
+        perform(.mod(name: "Character: " + character.name, cardIDs: ids), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
+                let old = self.results[i]
+                self.results[i].update(
+                    prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods, cause: "Character: " + character.name, provider: provider.kind
+                )
+            }
+        }
+    }
+
     // MARK: Variations
 
     struct Variation: Identifiable, Hashable {

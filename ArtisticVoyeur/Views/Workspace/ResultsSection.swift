@@ -93,6 +93,8 @@ struct ResultCardView: View {
     @State private var showingMakeMod = false
     @State private var showingCamera = false
     @State private var showingVariations = false
+    @State private var showingCharacters = false
+    @Environment(CharacterStore.self) private var characters
     @State private var isAddingResult = false
     @State private var comparing: GeneratedImage.ID?
     @State private var isResultDropTarget = false
@@ -217,6 +219,7 @@ struct ResultCardView: View {
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
+        .sheet(isPresented: $showingCharacters) { CharactersSheet(cardIDs: [result.id]) }
         .sheet(item: Binding(get: { comparing.map(CompareItem.init) }, set: { comparing = $0?.id })) { item in
             CompareSheet(cardID: result.id, generatedID: item.id)
         }
@@ -310,6 +313,15 @@ struct ResultCardView: View {
         Menu {
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
+            Menu("Insert Character") {
+                ForEach(characters.characters) { character in
+                    Button(character.name) {
+                        controller.insertCharacter(character, into: [result.id], targets: targets.targets, settings: settings)
+                    }
+                }
+                if !characters.characters.isEmpty { Divider() }
+                Button("Manage Characters…") { showingCharacters = true }
+            }
             Button("Make Mod from This Prompt…") { showingMakeMod = true }
             Divider()
             if !mods.stack.isEmpty {
