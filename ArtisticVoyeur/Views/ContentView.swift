@@ -19,12 +19,14 @@ struct ContentView: View {
         // While the AI works, the window greys out and the overlay swallows clicks and scrolling
         // (Stop stays available). Not using .disabled here: re-enabling it can leave scroll views stuck.
         .overlay {
-            if controller.isBusy {
-                BusyOverlay()
-                    .transition(.opacity)
-            }
+            // Always in the hierarchy; hidden and click-through when idle. (A conditional view with a
+            // fade-out transition could linger invisibly and keep swallowing clicks.)
+            BusyOverlay()
+                .opacity(controller.isBusy ? 1 : 0)
+                .allowsHitTesting(controller.isBusy)
+                .accessibilityHidden(!controller.isBusy)
+                .animation(.easeInOut(duration: 0.2), value: controller.isBusy)
         }
-        .animation(.easeInOut(duration: 0.2), value: controller.isBusy)
         .navigationTitle("Artistic Voyeur")
         .navigationSubtitle(controller.image?.sourceName ?? "")
         .fileImporter(isPresented: $controller.isImporterPresented, allowedContentTypes: [.image]) { result in
