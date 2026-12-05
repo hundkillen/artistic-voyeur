@@ -460,6 +460,14 @@ final class AnalysisController {
             currentEntryID = UUID()
             entryCreatedAt = Date()
         }
+        // Negative-prompt library: auto presets go into every negative prompt the AI wrote.
+        let autoTerms = NegativeStore.shared.autoTerms
+        let parsed = parsed.map { new in
+            guard !autoTerms.isEmpty, let negative = new.negativePrompt else { return new }
+            var new = new
+            new.negativePrompt = NegativeStore.merge(negative, adding: autoTerms)
+            return new
+        }
         results = parsed.map { new in
             if var card = results.first(where: { $0.targetName == new.targetName }) {
                 card.update(prompt: new.prompt, negativePrompt: new.negativePrompt, mods: [], cause: cause, provider: provider)
@@ -897,6 +905,16 @@ final class AnalysisController {
                 )
             }
         }
+    }
+
+    /// Adds a negative preset's terms to a card (a new version).
+    func addNegatives(_ preset: NegativePreset, to cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        let card = results[i]
+        let merged = NegativeStore.merge(card.negativePrompt, adding: preset.terms)
+        guard merged != (card.negativePrompt ?? "") else { return }
+        results[i].update(prompt: card.prompt, negativePrompt: merged, mods: card.appliedMods,
+                          cause: "Negatives: " + preset.name, provider: nil)
     }
 
     // MARK: Variations

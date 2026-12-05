@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case general, providers, targets, mods, traits, referenceTags, analysisPrompt, cardPrompts
+    case general, providers, targets, mods, negatives, traits, referenceTags, analysisPrompt, cardPrompts
     static let storageKey = "settingsTab"
 }
 
@@ -21,6 +21,9 @@ struct SettingsView: View {
             }
             Tab("Quick Mods", systemImage: "wand.and.stars", value: SettingsTab.mods) {
                 ModsSettingsView()
+            }
+            Tab("Negatives", systemImage: "text.badge.minus", value: SettingsTab.negatives) {
+                NegativesSettingsView()
             }
             Tab("Traits", systemImage: "person.crop.rectangle", value: SettingsTab.traits) {
                 TraitsSettingsView()

@@ -95,6 +95,7 @@ struct ResultCardView: View {
     @State private var showingVariations = false
     @State private var showingCharacters = false
     @Environment(CharacterStore.self) private var characters
+    @Environment(\.openSettings) private var openSettings
     @State private var isAddingResult = false
     @State private var comparing: GeneratedImage.ID?
     @State private var isResultDropTarget = false
@@ -170,6 +171,23 @@ struct ResultCardView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
+                    Menu {
+                        Section("Add from library") {
+                            ForEach(NegativeStore.shared.presets) { preset in
+                                Button(preset.name) { controller.addNegatives(preset, to: result.id) }
+                            }
+                        }
+                        Button("Edit Library…") {
+                            UserDefaults.standard.set(SettingsTab.negatives.rawValue, forKey: SettingsTab.storageKey)
+                            openSettings()
+                        }
+                    } label: {
+                        Image(systemName: "text.badge.minus")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Add saved negative terms")
                     CopyButton(label: "Copy", text: result.negativePrompt ?? "")
                 }
                 TextField("Negative prompt", text: negativeBinding, axis: .vertical)
