@@ -491,6 +491,52 @@ final class AnalysisController {
         }
     }
 
+    /// Applies several mods in order in one call: one timeline step "Mods: A → B → C".
+    func applyStack(
+        _ stack: [QuickMod], to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
+        settings: SettingsStore, provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy, !stack.isEmpty else { return }
+        if stack.count == 1 { apply(stack[0], to: cardIDs, targets: targets, settings: settings, provider: override); return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { cardIDs?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.modStackInstructions(prompts: pairs, mods: stack, tasteful: settings.tasteful)
+        let ids = Set(cards.map(\.id))
+        let names = stack.map(\.name)
+        lastAction = .custom { [weak self] in self?.applyStack(stack, to: cardIDs, targets: targets, settings: settings, provider: $0) }
+
+        perform(.mod(name: names.joined(separator: " → "), cardIDs: ids), override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            let cause = "Mods: " + names.joined(separator: " → ") + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
+                let old = self.results[i]
+                self.results[i].update(
+                    prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods + names, cause: cause, provider: provider.kind
+                )
+            }
+        }
+    }
+
+    /// Asks the AI for the best order of a stack. Returns the reordered mods and a short reason.
+    func suggestOrder(for stack: [QuickMod], settings: SettingsStore) async throws -> ([QuickMod], String) {
+        let reply = try await firstAnswer(settings: settings) { try await $0.complete(instructions: PromptBuilder.modOrderInstructions(mods: stack)) }
+        guard let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+        let names = PromptResponseParser.stringArray(object["order"])
+        var ordered: [QuickMod] = []
+        for name in names {
+            if let mod = stack.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }), !ordered.contains(mod) { ordered.append(mod) }
+        }
+        ordered += stack.filter { !ordered.contains($0) }
+        return (ordered, (object["reason"] as? String) ?? "")
+    }
+
     /// Shows what a mod would do to one prompt, without changing anything.
     func preview(_ mod: QuickMod, on result: PromptResult, targets: [GeneratorTarget], settings: SettingsStore) async throws -> PromptResult {
         let target = Self.target(for: result, in: targets)

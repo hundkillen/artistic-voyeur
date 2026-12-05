@@ -603,4 +603,58 @@ enum PromptBuilder {
         """)
         return parts.joined(separator: "\n\n")
     }
+
+    // MARK: Mod stacks
+
+    /// Applies several mods in order in one rewrite. Later mods win when they conflict.
+    static func modStackInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], mods: [QuickMod], tasteful: Bool) -> String {
+        guard mods.count > 1 else { return modRewriteInstructions(prompts: prompts, mod: mods[0], tasteful: tasteful) }
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            block += "\n   Current negative prompt: \((item.result.negativePrompt?.isEmpty == false) ? item.result.negativePrompt! : "none")"
+            return block
+        }.joined(separator: "\n\n")
+        let modList = mods.enumerated().map { i, mod in
+            "\(i + 1). \(mod.name): \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
+        }.joined(separator: "\n")
+
+        return """
+        You are an expert prompt engineer for AI image generators. Rewrite each prompt below by applying these \
+        modifiers IN THIS ORDER, as one coherent result:
+
+        \(modList)
+
+        How to apply them:
+        - Apply them in order. When two modifiers conflict, the later one wins for that aspect, but keep everything \
+        from earlier modifiers that doesn't conflict.
+        - Weave the result in naturally; don't just append words. Remove anything that conflicts with the final result.
+        - Keep the subject, pose, composition, details and level of detail.
+        - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
+        and the negative prompt where one exists.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompts:
+
+        \(list)
+
+        \(jsonFormat)
+        """
+    }
+
+    /// Asks for the best order to apply a set of mods.
+    static func modOrderInstructions(mods: [QuickMod]) -> String {
+        let list = mods.map { "- \($0.name): \($0.rules.trimmingCharacters(in: .whitespacesAndNewlines))" }.joined(separator: "\n")
+        return """
+        These modifiers will be applied in sequence to an image-generation prompt. When two conflict, the later one \
+        wins. Choose the order that gives the best, most coherent result: usually subject or setting first, then \
+        lighting, then style or medium, and color grade or film look last.
+
+        \(list)
+
+        Reply with ONLY a JSON object, no markdown: {"order": ["<mod name>", ...], "reason": "<one or two short sentences>"}
+        """
+    }
 }

@@ -73,6 +73,38 @@ final class ModStore {
         didSet { UserDefaults.standard.set(sort.rawValue, forKey: "modSort") }
     }
 
+    /// Mods queued to apply together, in order.
+    var stack: [QuickMod.ID] = []
+    /// When on, clicking a chip adds it to the stack instead of applying it.
+    var stackMode = false
+
+    var stackedMods: [QuickMod] { stack.compactMap { id in mods.first { $0.id == id } } }
+
+    func toggleInStack(_ id: QuickMod.ID) {
+        if let i = stack.firstIndex(of: id) { stack.remove(at: i) } else { stack.append(id) }
+    }
+
+    func moveInStack(_ id: QuickMod.ID, before target: QuickMod.ID) {
+        guard id != target, let from = stack.firstIndex(of: id) else { return }
+        stack.remove(at: from)
+        stack.insert(id, at: stack.firstIndex(of: target) ?? stack.count)
+    }
+
+    /// Saves the current stack as one reusable mod ("recipe").
+    @discardableResult
+    func saveStackAsMod() -> QuickMod? {
+        let list = stackedMods
+        guard list.count > 1 else { return nil }
+        let rules = "Apply these modifiers in this order; when they conflict, the later one wins:\n"
+            + list.enumerated().map { "\($0.offset + 1). \($0.element.name): \($0.element.rules)" }.joined(separator: "\n")
+        let mod = QuickMod(
+            name: uniqueName(list.map(\.name).joined(separator: " + ")),
+            icon: "square.stack.3d.up", colorName: list.last?.colorName ?? "purple",
+            rules: rules, summary: "Recipe: " + list.map(\.name).joined(separator: " → ")
+        )
+        return add(mod, toTab: selectedTabID)
+    }
+
     /// Set to a mod's ID to make the Mods settings tab select it when it opens.
     var pendingSelection: QuickMod.ID?
 

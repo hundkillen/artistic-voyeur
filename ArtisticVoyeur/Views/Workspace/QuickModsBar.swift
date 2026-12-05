@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Mod tabs and glass chips. One click on a chip rewrites all prompts with that mod.
@@ -29,6 +30,13 @@ struct QuickModsBar: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
+                Toggle(isOn: Binding(get: { mods.stackMode }, set: { mods.stackMode = $0 })) {
+                    Label("Stack", systemImage: "square.stack.3d.up")
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Stack mode: clicking mods queues them to apply together, in order (or ⌘-click any mod)")
                 TextField("Search mods", text: $query, prompt: Text("Search mods"))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
@@ -38,13 +46,23 @@ struct QuickModsBar: View {
 
             ModTabBar()
 
+            if !mods.stack.isEmpty {
+                ModStackTray()
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             ScrollView(.vertical) {
                 GlassEffectContainer(spacing: 8) {
                     FlowLayout(spacing: 8) {
                         ForEach(visible) { mod in
                             ModChip(mod: mod) {
-                                mods.recordUse(mod.id)
-                                controller.apply(mod, targets: targets.targets, settings: settings)
+                                // ⌘-click or Stack mode queues the mod instead of applying it.
+                                if mods.stackMode || NSEvent.modifierFlags.contains(.command) {
+                                    withAnimation(.snappy) { mods.toggleInStack(mod.id) }
+                                } else {
+                                    mods.recordUse(mod.id)
+                                    controller.apply(mod, targets: targets.targets, settings: settings)
+                                }
                             } onEdit: {
                                 edit(mod.id)
                             }
@@ -112,7 +130,8 @@ struct QuickModsBar: View {
             let who = controller.workingWith.map { " with \($0.displayName)" } ?? ""
             return "Applying \(applying.name)\(who)…"
         }
-        return "Click a mod to rewrite every prompt. Drag mods onto a tab to sort them."
+        if mods.stackMode { return "Stack mode: click mods to queue them, then Apply Stack." }
+        return "Click a mod to rewrite every prompt. ⌘-click to stack several."
     }
 
     private func edit(_ id: QuickMod.ID?) {
@@ -314,6 +333,13 @@ struct ModChip: View {
                 ModIcon(mod: mod)
                     .foregroundStyle(mod.color)
                 Text(mod.name)
+                if let position = mods.stack.firstIndex(of: mod.id) {
+                    Text("\(position + 1)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(Color.accentColor, in: .circle)
+                }
                 if mod.rating > 0 {
                     // Subtle rating: a tiny star and the count.
                     HStack(spacing: 1) {
@@ -342,6 +368,9 @@ struct ModChip: View {
         .help(mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary)
         .contextMenu {
             Button("Apply to All Prompts", action: action)
+            Button(mods.stack.contains(mod.id) ? "Remove from Stack" : "Add to Stack") {
+                withAnimation(.snappy) { mods.toggleInStack(mod.id) }
+            }
             Divider()
             RatingMenu(modID: mod.id, rating: mod.rating)
             Menu("Add to Tab") {
@@ -432,5 +461,121 @@ struct ModFilterMenus: View {
                 .help("Sort mods: \(mods.sort.title)")
             }
         }
+    }
+}
+
+/// The queued mods, in order: drag to reorder, ✕ to remove, Suggest Order, Save as Mod, Apply Stack.
+struct ModStackTray: View {
+    @Environment(AnalysisController.self) private var controller
+    @Environment(ModStore.self) private var mods
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+    @State private var isSuggesting = false
+    @State private var reason: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(mods.stackedMods.enumerated()), id: \.element.id) { index, mod in
+                            if index > 0 {
+                                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                            StackChip(mod: mod, position: index + 1)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    suggest()
+                } label: {
+                    if isSuggesting { ProgressView().controlSize(.mini) } else { Label("Suggest Order", systemImage: "sparkles") }
+                }
+                .disabled(mods.stack.count < 2 || isSuggesting)
+                .help("Let the AI pick the best order (and say why)")
+                Button {
+                    if mods.saveStackAsMod() != nil {
+                        controller.showToast(.init(message: "Stack saved as a mod", entryID: nil))
+                    }
+                } label: {
+                    Label("Save as Mod", systemImage: "square.and.arrow.down")
+                }
+                .disabled(mods.stack.count < 2)
+                .help("Save this combination as one reusable mod (a recipe)")
+                Button("Clear") { withAnimation(.snappy) { mods.stack = []; reason = nil } }
+                Button {
+                    let stack = mods.stackedMods
+                    for mod in stack { mods.recordUse(mod.id) }
+                    controller.applyStack(stack, targets: targets.targets, settings: settings)
+                } label: {
+                    Label("Apply Stack", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(controller.isBusy)
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .help("Apply all queued mods in this order, in one go (⇧⌘↩)")
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+
+            if let reason, !reason.isEmpty {
+                Label(reason, systemImage: "lightbulb").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Later mods win when they clash. Drag to reorder.").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+    }
+
+    private func suggest() {
+        isSuggesting = true
+        reason = nil
+        Task {
+            defer { isSuggesting = false }
+            do {
+                let (ordered, why) = try await controller.suggestOrder(for: mods.stackedMods, settings: settings)
+                withAnimation(.snappy) { mods.stack = ordered.map(\.id) }
+                reason = why
+            } catch {
+                reason = PresentedError(error).title
+            }
+        }
+    }
+}
+
+/// One mod in the stack: draggable to reorder, ✕ to remove.
+private struct StackChip: View {
+    let mod: QuickMod
+    let position: Int
+    @Environment(ModStore.self) private var mods
+    @State private var isTargeted = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("\(position)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+            ModIcon(mod: mod).foregroundStyle(mod.color)
+            Text(mod.name).font(.callout.weight(.medium))
+            Button {
+                withAnimation(.snappy) { mods.toggleInStack(mod.id) }
+            } label: {
+                Image(systemName: "xmark").font(.caption2.weight(.bold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .glassEffect(.regular.tint(isTargeted ? Color.accentColor.opacity(0.4) : mod.color.opacity(0.18)).interactive(), in: .capsule)
+        .draggable("stack:\(mod.id.uuidString)")
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first, payload.hasPrefix("stack:"),
+                  let id = UUID(uuidString: String(payload.dropFirst(6))) else { return false }
+            withAnimation(.snappy) { mods.moveInStack(id, before: mod.id) }
+            return true
+        } isTargeted: { isTargeted = $0 }
     }
 }

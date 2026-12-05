@@ -240,6 +240,12 @@ struct ResultCardView: View {
 
     private var modsMenu: some View {
         Menu {
+            if !mods.stack.isEmpty {
+                Button("Apply Stack (\(mods.stackedMods.map(\.name).joined(separator: " → ")))") {
+                    controller.applyStack(mods.stackedMods, to: [result.id], targets: targets.targets, settings: settings)
+                }
+                Divider()
+            }
             let favorites = mods.mods.filter { $0.rating >= 4 }
                 .sorted { $0.rating == $1.rating ? $0.name < $1.name : $0.rating > $1.rating }
             if !favorites.isEmpty {
