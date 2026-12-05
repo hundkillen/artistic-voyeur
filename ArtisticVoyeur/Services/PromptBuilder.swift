@@ -657,4 +657,37 @@ enum PromptBuilder {
         Reply with ONLY a JSON object, no markdown: {"order": ["<mod name>", ...], "reason": "<one or two short sentences>"}
         """
     }
+
+    // MARK: Mod from a prompt
+
+    static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Wardrobe"]
+
+    /// Turns a prompt the user loves into a reusable modifier that captures the chosen aspects, not the subject.
+    static func modFromPromptInstructions(prompt: String, aspects: [String]) -> String {
+        """
+        You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
+        modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        The user loves this prompt and wants to reuse its look on other images:
+        \"\"\"
+        \(prompt.trimmingCharacters(in: .whitespacesAndNewlines))
+        \"\"\"
+
+        Capture only these aspects: \(aspects.joined(separator: ", ")).
+        Leave out the specific subject, people, pose and story, so the modifier works on any image.
+
+        Write:
+        - name: short and catchy, 1 to 3 words.
+        - icon: one SF Symbol name that fits (e.g. film, sunset, camera.aperture, sparkles, moon.stars, \
+        paintbrush.pointed), or a single emoji.
+        - color: one of purple, indigo, blue, teal, green, yellow, orange, red, pink, gray.
+        - summary: one short sentence describing the effect.
+        - category: one word such as Look, Light, Color, Style, Setting, Mood.
+        - rules: detailed, specific instructions (3 to 6 sentences) for rewriting a prompt to get this look: the \
+        concrete visual vocabulary to add, what to replace or remove because it conflicts, and what to keep.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
+        """
+    }
 }

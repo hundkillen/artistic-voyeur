@@ -90,6 +90,7 @@ struct ResultCardView: View {
     @Environment(SettingsStore.self) private var settings
 
     private enum Field { case prompt, negative }
+    @State private var showingMakeMod = false
     @FocusState private var focus: Field?
 
     private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
@@ -174,6 +175,7 @@ struct ResultCardView: View {
             }
         }
         .disabled(isApplying)
+        .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .onChange(of: focus) { old, new in
             if old != nil, new == nil { result.commitManualEdit() }
         }
@@ -240,6 +242,8 @@ struct ResultCardView: View {
 
     private var modsMenu: some View {
         Menu {
+            Button("Make Mod from This Prompt…") { showingMakeMod = true }
+            Divider()
             if !mods.stack.isEmpty {
                 Button("Apply Stack (\(mods.stackedMods.map(\.name).joined(separator: " → ")))") {
                     controller.applyStack(mods.stackedMods, to: [result.id], targets: targets.targets, settings: settings)

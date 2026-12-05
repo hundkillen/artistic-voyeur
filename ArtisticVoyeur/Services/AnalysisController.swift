@@ -550,6 +550,14 @@ final class AnalysisController {
         return first
     }
 
+    /// Drafts a mod that captures the look of a prompt (not its subject).
+    func draftMod(fromPrompt prompt: String, aspects: [String], settings: SettingsStore) async throws -> QuickMod {
+        let reply = try await firstAnswer(settings: settings) {
+            try await $0.complete(instructions: PromptBuilder.modFromPromptInstructions(prompt: prompt, aspects: aspects))
+        }
+        return try PromptResponseParser.parseModDraft(reply)
+    }
+
     /// Drafts a new mod from a plain-language idea.
     func draftMod(idea: String, settings: SettingsStore) async throws -> QuickMod {
         let reply = try await firstAnswer(settings: settings) {
