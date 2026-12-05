@@ -540,6 +540,36 @@ final class AnalysisController {
         }
     }
 
+    /// Rewrites prompts from a new camera position: one timeline step "Camera: Bird's-eye".
+    func applyCamera(
+        _ camera: CameraSetup, to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
+        settings: SettingsStore, provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let cards = results.filter { cardIDs?.contains($0.id) ?? true }
+        guard !cards.isEmpty else { return }
+        let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.cameraInstructions(prompts: pairs, camera: camera, tasteful: settings.tasteful)
+        let ids = Set(cards.map(\.id))
+        lastAction = .custom { [weak self] in self?.applyCamera(camera, to: cardIDs, targets: targets, settings: settings, provider: $0) }
+
+        perform(.mod(name: "Camera: " + camera.shortLabel, cardIDs: ids), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
+                let old = self.results[i]
+                self.results[i].update(
+                    prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    mods: old.appliedMods, cause: "Camera: " + camera.shortLabel, provider: provider.kind
+                )
+            }
+        }
+    }
+
     /// Asks the AI for the best order of a stack. Returns the reordered mods and a short reason.
     func suggestOrder(for stack: [QuickMod], settings: SettingsStore) async throws -> ([QuickMod], String) {
         let reply = try await firstAnswer(settings: settings) { try await $0.complete(instructions: PromptBuilder.modOrderInstructions(mods: stack)) }

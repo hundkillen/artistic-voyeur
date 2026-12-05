@@ -10,6 +10,7 @@ struct QuickModsBar: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
     @State private var showingDraft = false
+    @State private var showingCamera = false
     @State private var query = ""
 
     var body: some View {
@@ -30,6 +31,16 @@ struct QuickModsBar: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
+                Button {
+                    showingCamera = true
+                } label: {
+                    Label("Camera…", systemImage: "camera.viewfinder")
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(controller.isBusy)
+                .help("Change the camera angle of every prompt")
+                .sheet(isPresented: $showingCamera) { CameraSheet() }
                 Toggle(isOn: Binding(get: { mods.stackMode }, set: { mods.stackMode = $0 })) {
                     Label("Stack", systemImage: "square.stack.3d.up")
                 }

@@ -690,4 +690,42 @@ enum PromptBuilder {
         {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
         """
     }
+
+    // MARK: Camera
+
+    /// Re-describes each prompt's scene from a new camera position and lens.
+    static func cameraInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], camera: CameraSetup, tasteful: Bool) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            block += "\n   Current negative prompt: \((item.result.negativePrompt?.isEmpty == false) ? item.result.negativePrompt! : "none")"
+            return block
+        }.joined(separator: "\n\n")
+
+        return """
+        You are an expert cinematographer and prompt engineer. Rewrite each prompt below so the SAME scene is \
+        photographed from this new camera position:
+
+        \(camera.description)
+
+        How to do it well:
+        - Think about what the camera now sees: what becomes visible or hidden, which side of the subject faces the \
+        lens, what is in the foreground and background, the horizon line and how much ground or sky shows.
+        - Describe the perspective correctly: foreshortening, scale (things near the lens look bigger), lens \
+        distortion and depth of field for this lens.
+        - Replace every old camera, angle, framing and lens description. Keep the subject, their appearance, pose, \
+        clothing, the setting, lighting, colors and style.
+        - Keep each prompt in its target's format and style rules, including parameters such as --ar (choose a \
+        fitting ratio if the framing changes a lot), weights, and the negative prompt where one exists.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompts:
+
+        \(list)
+
+        \(jsonFormat)
+        """
+    }
 }

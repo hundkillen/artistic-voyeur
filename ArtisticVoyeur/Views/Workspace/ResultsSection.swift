@@ -91,6 +91,7 @@ struct ResultCardView: View {
 
     private enum Field { case prompt, negative }
     @State private var showingMakeMod = false
+    @State private var showingCamera = false
     @FocusState private var focus: Field?
 
     private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
@@ -178,6 +179,7 @@ struct ResultCardView: View {
         }
         .disabled(isApplying)
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
+        .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .onChange(of: focus) { old, new in
             if old != nil, new == nil { result.commitManualEdit() }
         }
@@ -246,6 +248,7 @@ struct ResultCardView: View {
 
     private var modsMenu: some View {
         Menu {
+            Button("Change Camera…") { showingCamera = true }
             Button("Make Mod from This Prompt…") { showingMakeMod = true }
             Divider()
             if !mods.stack.isEmpty {
