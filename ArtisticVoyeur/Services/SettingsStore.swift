@@ -121,11 +121,6 @@ final class SettingsStore {
         didSet { defaults.set(lockHistory, forKey: "lockHistory") }
     }
 
-    /// Show the short animated intro when the app opens.
-    var playIntro: Bool {
-        didSet { defaults.set(playIntro, forKey: "playIntro") }
-    }
-
     init() {
         cardPrompts = defaults.dictionary(forKey: "cardPrompts") as? [String: String] ?? [:]
         cardLanguage = defaults.string(forKey: "cardLanguage") ?? "Svenska"
@@ -135,7 +130,6 @@ final class SettingsStore {
         assistantName = defaults.string(forKey: "assistantName") ?? "Tom"
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
-        playIntro = defaults.object(forKey: "playIntro") as? Bool ?? true
         showHistory = defaults.bool(forKey: "showHistory")
         privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
         lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true

@@ -51,12 +51,11 @@ struct GeneralSettingsView: View {
         @Bindable var settings = settings
         Form {
             Section {
-                Toggle("Show welcome screen on launch", isOn: $settings.playIntro)
                 Toggle("Show History sidebar", isOn: $settings.showHistory)
                 Toggle("Blur History until hovered", isOn: $settings.privateHistory)
                 Toggle("Lock History with Touch ID", isOn: $settings.lockHistory)
             } footer: {
-                Text("Shown when the app opens. Get Started, Skip Intro, Esc or Return close it, and dropping an image starts right away.")
+                Text("History is saved automatically. Blur and Touch ID keep it private when others can see your screen.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

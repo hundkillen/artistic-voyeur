@@ -28,7 +28,7 @@ A native macOS app that looks at an image and writes prompts detailed enough to 
 - **Timeline per prompt:** every version (analysis, mod, manual edit, revert), with a word-level diff against the current text, Copy and **Revert to This**. Reverting never deletes anything. Cards also have back and forward steps and a "History · v3 of 4" pill.
 
 ### Other
-- Short launch intro, which can be turned off in Settings → General.
+- History privacy: hidden sidebar, folded list, blurred until hovered, Touch ID lock.
 - Light and dark mode, keyboard shortcuts, readable errors.
 
 ## Run it

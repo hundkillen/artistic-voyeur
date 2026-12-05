@@ -3,7 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(SettingsStore.self) private var settings
-    @State private var showIntro = !IntroState.hasPlayed
 
     var body: some View {
         @Bindable var controller = controller
@@ -36,15 +35,6 @@ struct ContentView: View {
             if url.isFileURL { controller.load(url: url) }
         }
         .background(PasteImageMonitor { controller.pasteFromClipboard() })
-        .overlay {
-            // Everything above is already loaded; the welcome screen only covers it.
-            if showIntro && settings.playIntro {
-                WelcomeView {
-                    showIntro = false
-                }
-                .transition(.opacity)
-            }
-        }
         .overlay(alignment: .bottom) {
             if let toast = controller.toast {
                 HStack(spacing: 12) {
@@ -67,7 +57,6 @@ struct ContentView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: controller.toast)
-        .onAppear { IntroState.hasPlayed = true }
         .task { await controller.restoreLastEntry() }
         .onAppear {
             // Debug aid for screenshots: launch with `-AVForceAppearance dark` (or light).
@@ -78,12 +67,6 @@ struct ContentView: View {
             }
         }
     }
-}
-
-/// The intro plays once per launch, not every time the window reappears.
-@MainActor
-enum IntroState {
-    static var hasPlayed = false
 }
 
 /// Greys out the window while the AI works, with what's happening and a Stop button.

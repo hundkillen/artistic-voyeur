@@ -59,7 +59,6 @@
 		CAA2552F4A7F3B2EF4C9DD7F /* ResponsesAPIProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77165A9735D50BD43F92F3AE /* ResponsesAPIProvider.swift */; };
 		CAD2A142B64C13FFE367AFC8 /* TraitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3278C64CB106448A1C263AE3 /* TraitStore.swift */; };
 		CC6B2794F4766D35E45B4165 /* AnalysisController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4904083005682FBA14F33C52 /* AnalysisController.swift */; };
-		CE2179CC02BE07445876CB70 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539FEB064D0FCA2A3E58566E /* WelcomeView.swift */; };
 		D01AC2E7EEB6044099F44318 /* CardPromptsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8597E950DEF2F7B6FEF6796E /* CardPromptsSettingsView.swift */; };
 		D39F32EAB02D1CDFCCE6AA4A /* ReferenceVision.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF073372A8590448E4DC2AB2 /* ReferenceVision.swift */; };
 		D45C47286C2EFD240173F141 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F806FA42F2E2874FBDA7B18E /* SettingsView.swift */; };
@@ -91,7 +90,6 @@
 		4D47FDBDF45A886BAAF4B120 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
 		4F33EA87662CDA091101BA97 /* TargetChipsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetChipsView.swift; sourceTree = "<group>"; };
 		4FA5B43A6B6A926DBB58CE61 /* ReferencesStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferencesStrip.swift; sourceTree = "<group>"; };
-		539FEB064D0FCA2A3E58566E /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		53C629050450BEC7306C0983 /* PasteImageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteImageMonitor.swift; sourceTree = "<group>"; };
 		5FC56DFCEB5E545CDBEB4F6C /* ModStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModStore.swift; sourceTree = "<group>"; };
 		6156638B8CD87F273EA8C853 /* CharacterCardPNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterCardPNG.swift; sourceTree = "<group>"; };
@@ -288,7 +286,6 @@
 				9BF86CEE975341D602A82196 /* FlowLayout.swift */,
 				C66068EE7B5D9D92F56B9344 /* LanguageMenus.swift */,
 				53C629050450BEC7306C0983 /* PasteImageMonitor.swift */,
-				539FEB064D0FCA2A3E58566E /* WelcomeView.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -448,7 +445,6 @@
 				81D24679C413DDC2701B80E5 /* TimelinePanel.swift in Sources */,
 				CAD2A142B64C13FFE367AFC8 /* TraitStore.swift in Sources */,
 				06A25CD72DF3251E32916F48 /* VisionProvider.swift in Sources */,
-				CE2179CC02BE07445876CB70 /* WelcomeView.swift in Sources */,
 				F7858DF28A386C9C2D9CC1B8 /* WordDiff.swift in Sources */,
 				5A207FC91E711FD7265EBE84 /* WorkspaceView.swift in Sources */,
 			);
