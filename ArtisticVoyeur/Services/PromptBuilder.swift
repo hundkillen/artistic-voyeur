@@ -751,4 +751,23 @@ enum PromptBuilder {
         "negative_prompt": "<improved negative prompt or null>"}
         """
     }
+
+    /// Sorts the phrases of a prompt into sections for the Organize view. Text only, short answer.
+    static func organizeInstructions(prompt: String) -> String {
+        let sections = PromptSection.allCases.map { "- \($0.rawValue): \($0.hint)" }.joined(separator: "\n")
+        return """
+        Split this image prompt into consecutive phrases and label each with exactly one section. Copy the phrases \
+        EXACTLY as they appear (same words, same order, no rewording, nothing skipped); a phrase is usually a clause \
+        or a comma-separated item. Do not judge or change the prompt; this only organizes it for reading.
+
+        Sections:
+        \(sections)
+
+        Prompt:
+        \(prompt)
+
+        Reply with ONLY a JSON object, no markdown:
+        {"phrases": [{"text": "<exact phrase>", "section": "<section id>"}, ...]}
+        """
+    }
 }

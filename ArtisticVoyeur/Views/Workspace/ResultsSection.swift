@@ -95,7 +95,40 @@ struct ResultCardView: View {
     @State private var isAddingResult = false
     @State private var comparing: GeneratedImage.ID?
     @State private var isResultDropTarget = false
+    @AppStorage("promptViewMode") private var viewMode: PromptViewMode = .text
     @FocusState private var focus: Field?
+
+    @ViewBuilder private var promptBody: some View {
+        switch viewMode {
+        case .text:
+            TextField("Prompt", text: $result.prompt, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineSpacing(3)
+                .lineLimit(4...24)
+                .focused($focus, equals: .prompt)
+                .padding(12)
+                .background(.background.opacity(0.55), in: .rect(cornerRadius: 12))
+        case .organized, .highlight:
+            Group {
+                if let organized = result.currentOrganization {
+                    if viewMode == .organized {
+                        OrganizedSectionsView(cardID: result.id, organized: organized)
+                    } else {
+                        HighlightedPromptView(organized: organized)
+                    }
+                } else {
+                    OrganizeStatusView(card: result)
+                }
+            }
+            // One quiet AI call per prompt text, only when this view is shown.
+            .task(id: result.prompt) {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                controller.organize(result.id, settings: settings)
+            }
+        }
+    }
 
     private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
 
@@ -104,7 +137,9 @@ struct ResultCardView: View {
             HStack(alignment: .center, spacing: 8) {
                 Text(result.targetName)
                     .font(.headline)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
+                PromptViewModePicker(mode: $viewMode)
                 ImageActionsMenu(card: result) { isAddingResult = true }
                     .disabled(controller.isBusy)
                 TranslateMenu(title: "Translate this prompt to…", iconOnly: true,
@@ -122,14 +157,7 @@ struct ResultCardView: View {
                 ModTags(names: result.appliedMods)
             }
 
-            TextField("Prompt", text: $result.prompt, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineSpacing(3)
-                .lineLimit(4...24)
-                .focused($focus, equals: .prompt)
-                .padding(12)
-                .background(.background.opacity(0.55), in: .rect(cornerRadius: 12))
+            promptBody
 
             ResultImagesStrip(card: result) { comparing = $0 }
 

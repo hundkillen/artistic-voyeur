@@ -39,6 +39,19 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     /// Result images for this card (generated in the app or added by you), newest last.
     /// Optional so older History entries still load.
     var generations: [GeneratedImage]?
+    /// Cached Organize classifications, one per prompt text (recent versions), so undo/redo needs no new call.
+    var organizedCache: [OrganizedPrompt]?
+
+    /// The cached classification of the current text, if any.
+    var currentOrganization: OrganizedPrompt? {
+        organizedCache?.first { $0.prompt == prompt && $0.isValid }
+    }
+
+    mutating func cacheOrganization(_ organized: OrganizedPrompt) {
+        var cache = (organizedCache ?? []).filter { $0.prompt != organized.prompt }
+        cache.insert(organized, at: 0)
+        organizedCache = Array(cache.prefix(12))
+    }
 
     init(targetName: String, prompt: String, negativePrompt: String? = nil) {
         self.targetName = targetName

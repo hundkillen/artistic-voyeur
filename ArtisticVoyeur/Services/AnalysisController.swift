@@ -846,6 +846,59 @@ final class AnalysisController {
                           mods: old.appliedMods, cause: "Closer to original", provider: nil)
     }
 
+    // MARK: Organize view
+
+    /// Cards whose prompt is being sorted into sections right now.
+    private(set) var organizing: Set<PromptResult.ID> = []
+    /// Cards whose last sort failed (with a short reason), so the view can offer Try Again.
+    private(set) var organizeErrors: [PromptResult.ID: String] = [:]
+
+    /// Classifies a card's prompt once per text; cached on the card (and saved in History).
+    /// Runs quietly in the background, without the busy overlay.
+    func organize(_ cardID: PromptResult.ID, settings: SettingsStore) {
+        guard !organizing.contains(cardID),
+              let card = results.first(where: { $0.id == cardID }), card.currentOrganization == nil else { return }
+        let prompt = card.prompt
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        organizing.insert(cardID)
+        organizeErrors[cardID] = nil
+        Task {
+            defer { organizing.remove(cardID) }
+            do {
+                let answer = try await firstAnswer(settings: settings) {
+                    try await $0.complete(instructions: PromptBuilder.organizeInstructions(prompt: prompt))
+                }
+                guard let object = PromptResponseParser.jsonObject(in: answer),
+                      let items = object["phrases"] as? [[String: Any]] else { throw ProviderError.unreadableResponse }
+                let phrases: [(String, PromptSection)] = items.compactMap { item in
+                    guard let text = item["text"] as? String else { return nil }
+                    let section = PromptSection(rawValue: (item["section"] as? String ?? "").lowercased()) ?? .other
+                    return (text, section)
+                }
+                let organized = OrganizedPrompt.align(prompt: prompt, phrases: phrases)
+                // Only store it if the prompt didn't change meanwhile.
+                if let i = results.firstIndex(where: { $0.id == cardID }), results[i].prompt == prompt {
+                    results[i].cacheOrganization(organized)
+                }
+            } catch {
+                let p = PresentedError(error)
+                organizeErrors[cardID] = p.title
+            }
+        }
+    }
+
+    /// Edits one section in the Organize view: updates the prompt and records a timeline version.
+    func editSection(_ section: PromptSection, of cardID: PromptResult.ID, to text: String) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }),
+              let organized = results[i].currentOrganization else { return }
+        guard organized.text(of: section) != text.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        let updated = organized.replacing(section, with: text)
+        let card = results[i]
+        results[i].update(prompt: updated.prompt, negativePrompt: card.negativePrompt, mods: card.appliedMods,
+                          cause: "Edited \(section.title)", provider: nil)
+        results[i].cacheOrganization(updated)
+    }
+
     /// For small one-off requests (previews, drafts): first provider in the chain that doesn't decline.
     private func firstAnswer(
         settings: SettingsStore, _ call: (VisionProvider) async throws -> String
