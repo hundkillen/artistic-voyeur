@@ -156,6 +156,22 @@ final class AnalysisController {
     }
 
     var isBusy: Bool { job != nil }
+
+    /// What the app is busy with, for the "please wait" overlay.
+    var busyDescription: String {
+        let who = workingWith.map { " with \($0.displayName)" } ?? ""
+        switch job {
+        case .analysis?:
+            if references.contains(where: { !$0.aspects.isEmpty }) { return "Combining references\(who)…" }
+            if image == nil, sourceText != nil { return "Writing prompts\(who)…" }
+            return "Analyzing the image\(who)…"
+        case .mod(let name, _)?: return "Applying \(name)\(who)…"
+        case .chat?: return "Tom is thinking\(who)…"
+        case .card(let label)?: return label
+        case .surprise(let count)?: return "Dreaming up \(count == 1 ? "a surprise" : "\(count) surprises")\(who)…"
+        case nil: return ""
+        }
+    }
     var isAnalyzing: Bool { job == .analysis }
     var analyzingWith: AIProviderKind? { isAnalyzing ? workingWith : nil }
 

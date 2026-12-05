@@ -17,6 +17,15 @@ struct ContentView: View {
         } detail: {
             WorkspaceView()
         }
+        // While the AI works, the window greys out and nothing can be clicked (Stop stays available).
+        .disabled(controller.isBusy)
+        .overlay {
+            if controller.isBusy {
+                BusyOverlay()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: controller.isBusy)
         .navigationTitle("Artistic Voyeur")
         .navigationSubtitle(controller.image?.sourceName ?? "")
         .fileImporter(isPresented: $controller.isImporterPresented, allowedContentTypes: [.image]) { result in
@@ -75,4 +84,45 @@ struct ContentView: View {
 @MainActor
 enum IntroState {
     static var hasPlayed = false
+}
+
+/// Greys out the window while the AI works, with what's happening and a Stop button.
+private struct BusyOverlay: View {
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.black.opacity(0.28))
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}   // swallow clicks
+
+            VStack(spacing: 14) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(controller.busyDescription)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                if !controller.declinedDuringRun.isEmpty {
+                    Text(ListFormatter.localizedString(byJoining: controller.declinedDuringRun.map(\.displayName)) + " declined, trying the next one.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    controller.cancelAnalysis()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .buttonStyle(.glass)
+                .keyboardShortcut(".", modifiers: .command)
+                .help("Stop (⌘.)")
+            }
+            .padding(28)
+            .frame(minWidth: 280)
+            .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
 }

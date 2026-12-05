@@ -11,10 +11,13 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Image Analysis") { controller.newSession(.image) }
                 .keyboardShortcut("n")
+                .disabled(controller.isBusy)
             Button("Create Prompt (from Text)") { controller.newSession(.text) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(controller.isBusy)
             Button("New from References") { controller.newSession(.references) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(controller.isBusy)
         }
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
