@@ -770,4 +770,23 @@ enum PromptBuilder {
         {"phrases": [{"text": "<exact phrase>", "section": "<section id>"}, ...]}
         """
     }
+
+    /// N alternative versions of a prompt. Subtle keeps the scene and changes details; wild reimagines more.
+    static func variationsInstructions(prompt: String, target: GeneratorTarget, count: Int, wild: Bool, tasteful: Bool) -> String {
+        let how = wild
+            ? "WILD: keep the core subject and the overall idea, but boldly reimagine setting, pose, camera, lighting, palette and style. Each variation should feel clearly different from the others."
+            : "SUBTLE: keep the same subject, scene and composition. Change only a few details per variation (e.g. lighting, time of day, expression, a color, lens or small props), so they read as close siblings."
+        return """
+        Write \(count) variations of this image prompt for \(target.name).
+        \(how)
+        Keep the same level of detail and length, and follow this target's style rules exactly:
+        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompt:
+        \(prompt)
+
+        Reply with ONLY a JSON object, no markdown:
+        {"variations": [{"title": "<2–4 word summary of what changed>", "prompt": "<full prompt>"}, ...]}
+        """
+    }
 }

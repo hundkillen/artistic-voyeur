@@ -92,6 +92,7 @@ struct ResultCardView: View {
     private enum Field { case prompt, negative }
     @State private var showingMakeMod = false
     @State private var showingCamera = false
+    @State private var showingVariations = false
     @State private var isAddingResult = false
     @State private var comparing: GeneratedImage.ID?
     @State private var isResultDropTarget = false
@@ -215,6 +216,7 @@ struct ResultCardView: View {
         .disabled(isApplying)
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
+        .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
         .sheet(item: Binding(get: { comparing.map(CompareItem.init) }, set: { comparing = $0?.id })) { item in
             CompareSheet(cardID: result.id, generatedID: item.id)
         }
@@ -307,6 +309,7 @@ struct ResultCardView: View {
     private var modsMenu: some View {
         Menu {
             Button("Change Camera…") { showingCamera = true }
+            Button("Variations…") { showingVariations = true }
             Button("Make Mod from This Prompt…") { showingMakeMod = true }
             Divider()
             if !mods.stack.isEmpty {
@@ -333,8 +336,8 @@ struct ResultCardView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(controller.isBusy || mods.mods.isEmpty)
-        .help("Apply a mod to this prompt only")
+        .disabled(controller.isBusy)
+        .help("Mods, camera and variations for this prompt")
     }
 
     private func modButton(_ mod: QuickMod) -> some View {

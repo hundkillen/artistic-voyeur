@@ -846,6 +846,38 @@ final class AnalysisController {
                           mods: old.appliedMods, cause: "Closer to original", provider: nil)
     }
 
+    // MARK: Variations
+
+    struct Variation: Identifiable, Hashable {
+        let id = UUID()
+        var title: String
+        var prompt: String
+    }
+
+    /// Alternative versions of a card's prompt (shown in a sheet; nothing changes until you pick one).
+    func variations(of cardID: PromptResult.ID, count: Int, wild: Bool, targets: [GeneratorTarget], settings: SettingsStore) async throws -> [Variation] {
+        guard let card = results.first(where: { $0.id == cardID }) else { throw ProviderError.unreadableResponse }
+        let target = Self.target(for: card, in: targets)
+        let instructions = PromptBuilder.variationsInstructions(prompt: card.prompt, target: target, count: count, wild: wild, tasteful: settings.tasteful)
+        let reply = try await firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
+        guard let object = PromptResponseParser.jsonObject(in: reply),
+              let items = object["variations"] as? [[String: Any]] else { throw ProviderError.unreadableResponse }
+        let list = items.compactMap { item -> Variation? in
+            guard let prompt = (item["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else { return nil }
+            return Variation(title: (item["title"] as? String) ?? "Variation", prompt: prompt)
+        }
+        guard !list.isEmpty else { throw ProviderError.unreadableResponse }
+        return list
+    }
+
+    /// Uses a variation as the card's prompt (a new timeline version; the old one stays in History).
+    func useVariation(_ variation: Variation, on cardID: PromptResult.ID, wild: Bool) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        let old = results[i]
+        results[i].update(prompt: variation.prompt, negativePrompt: old.negativePrompt, mods: old.appliedMods,
+                          cause: (wild ? "Wild variation: " : "Variation: ") + variation.title, provider: nil)
+    }
+
     // MARK: Organize view
 
     /// Cards whose prompt is being sorted into sections right now.
