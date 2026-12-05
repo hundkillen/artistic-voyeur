@@ -91,6 +91,7 @@ struct WorkspaceView: View {
                 Label("Open Image", systemImage: "photo.badge.plus")
             }
             .help("Open an image (⌘O)")
+            .disabled(controller.isBusy)
 
             Button {
                 controller.pasteFromClipboard()
@@ -98,6 +99,7 @@ struct WorkspaceView: View {
                 Label("Paste Image", systemImage: "doc.on.clipboard")
             }
             .help("Paste an image from the clipboard (⌘V)")
+            .disabled(controller.isBusy)
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -137,6 +139,7 @@ struct WorkspaceView: View {
 
         ToolbarItem(placement: .navigation) {
             NewSessionMenu()
+                .disabled(controller.isBusy)
         }
 
         ToolbarItem(placement: .navigation) {

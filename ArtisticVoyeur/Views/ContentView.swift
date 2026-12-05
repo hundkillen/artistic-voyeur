@@ -17,8 +17,8 @@ struct ContentView: View {
         } detail: {
             WorkspaceView()
         }
-        // While the AI works, the window greys out and nothing can be clicked (Stop stays available).
-        .disabled(controller.isBusy)
+        // While the AI works, the window greys out and the overlay swallows clicks and scrolling
+        // (Stop stays available). Not using .disabled here: re-enabling it can leave scroll views stuck.
         .overlay {
             if controller.isBusy {
                 BusyOverlay()
@@ -97,6 +97,7 @@ private struct BusyOverlay: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {}   // swallow clicks
+                .gesture(DragGesture(minimumDistance: 0))
 
             VStack(spacing: 14) {
                 ProgressView()
