@@ -40,6 +40,10 @@ struct AnthropicProvider: VisionProvider {
         request.httpBody = try HTTP.json(body)
         let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
 
+        if let usage = json["usage"] as? [String: Any] {
+            let input = usage["input_tokens"] as? Int ?? 0, output = usage["output_tokens"] as? Int ?? 0
+            await UsageLog.shared.recordText(provider: kind, input: input, output: output)
+        }
         let stopReason = json["stop_reason"] as? String
         if stopReason == "refusal" { throw ProviderError.refusal(kind) }
 

@@ -92,6 +92,9 @@ struct ResultCardView: View {
     private enum Field { case prompt, negative }
     @State private var showingMakeMod = false
     @State private var showingCamera = false
+    @State private var isAddingResult = false
+    @State private var comparing: GeneratedImage.ID?
+    @State private var isResultDropTarget = false
     @FocusState private var focus: Field?
 
     private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
@@ -102,6 +105,8 @@ struct ResultCardView: View {
                 Text(result.targetName)
                     .font(.headline)
                 Spacer(minLength: 8)
+                ImageActionsMenu(card: result) { isAddingResult = true }
+                    .disabled(controller.isBusy)
                 TranslateMenu(title: "Translate this prompt to…", iconOnly: true,
                               note: "Most image generators work best with English prompts.") { language in
                     controller.translatePrompts([result.id], to: language, targets: targets.targets, settings: settings)
@@ -125,6 +130,8 @@ struct ResultCardView: View {
                 .focused($focus, equals: .prompt)
                 .padding(12)
                 .background(.background.opacity(0.55), in: .rect(cornerRadius: 12))
+
+            ResultImagesStrip(card: result) { comparing = $0 }
 
             if result.negativePrompt != nil {
                 HStack(alignment: .firstTextBaseline) {
@@ -180,6 +187,29 @@ struct ResultCardView: View {
         .disabled(isApplying)
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
+        .sheet(item: Binding(get: { comparing.map(CompareItem.init) }, set: { comparing = $0?.id })) { item in
+            CompareSheet(cardID: result.id, generatedID: item.id)
+        }
+        .fileImporter(isPresented: $isAddingResult, allowedContentTypes: [.image]) { picked in
+            if case .success(let url) = picked { controller.addResultImage(.file(url), to: result.id) }
+        }
+        // Drop an image you made (e.g. on grok.com) on the card to compare it with the original.
+        .onDrop(of: ImageImporter.dropTypes, isTargeted: $isResultDropTarget) { providers in
+            Task {
+                if let source = await ImageImporter.source(from: providers) { controller.addResultImage(source, to: result.id) }
+            }
+            return true
+        }
+        .overlay {
+            if isResultDropTarget {
+                RoundedRectangle(cornerRadius: 22).strokeBorder(Color.accentColor, lineWidth: 2.5)
+                    .overlay { Label("Drop a result to compare", systemImage: "photo.badge.arrow.down").font(.headline).padding(10).glassEffect(.regular, in: .capsule) }
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: controller.lastGenerated?.image) { _, new in
+            if let new, controller.lastGenerated?.card == result.id { comparing = new }
+        }
         .onChange(of: focus) { old, new in
             if old != nil, new == nil { result.commitManualEdit() }
         }
@@ -431,3 +461,5 @@ struct PromptRatingBar: View {
         value >= 8 ? .green : value >= 5 ? .accentColor : .orange
     }
 }
+
+private struct CompareItem: Identifiable { let id: GeneratedImage.ID }

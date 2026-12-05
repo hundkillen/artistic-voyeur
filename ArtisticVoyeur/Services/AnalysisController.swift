@@ -61,6 +61,8 @@ final class AnalysisController {
         case card(String)
         /// "Surprise Me" is inventing new prompts.
         case surprise(Int)
+        /// Generating an image, or another long job with its own label.
+        case working(String)
     }
 
     /// Which part of the workspace an error belongs to.
@@ -169,6 +171,7 @@ final class AnalysisController {
         case .chat?: return "Tom is thinking\(who)…"
         case .card(let label)?: return label
         case .surprise(let count)?: return "Dreaming up \(count == 1 ? "a surprise" : "\(count) surprises")\(who)…"
+        case .working(let label)?: return label + who + "…"
         case nil: return ""
         }
     }
@@ -690,6 +693,157 @@ final class AnalysisController {
                 if !Task.isCancelled { self.error = PresentedError(error) }
             }
         }
+    }
+
+    /// Runs a job that manages its own providers (image generation, batches), with the busy overlay and Stop.
+    private func runJob(_ job: Job, operation: @escaping @MainActor () async throws -> Void) {
+        guard !isBusy else { return }
+        error = nil
+        errorSource = .main
+        declinedDuringRun = []
+        self.job = job
+        let run = UUID()
+        currentRun = run
+        task = Task {
+            defer { if currentRun == run { finishRun() } }
+            do { try await operation() }
+            catch is CancellationError {}
+            catch { if !Task.isCancelled { self.error = PresentedError(error) } }
+        }
+    }
+
+    /// Makes sure the current session has a History entry (so files can be stored with it).
+    private func ensureEntry() -> UUID? {
+        if let id = currentEntryID { return id }
+        guard hasWork, !results.isEmpty else { return nil }
+        currentEntryID = UUID()
+        entryCreatedAt = Date()
+        saveNow()
+        return currentEntryID
+    }
+
+    // MARK: Image generation
+
+    /// Generates an image from a card's prompt and keeps it with the card (and History).
+    func generateImage(for cardID: PromptResult.ID, settings: SettingsStore) {
+        guard let card = results.first(where: { $0.id == cardID }) else { return }
+        let generators: [ImageGenerator]
+        do { generators = try settings.imageGenerators() } catch {
+            self.error = PresentedError(title: "Add an xAI or OpenAI key to generate images",
+                                        suggestion: "Image generation uses Grok Imagine (xAI) or GPT Image (OpenAI). Add a key in Settings → Providers.",
+                                        pointsToSettings: true)
+            return
+        }
+        guard let entryID = ensureEntry() else { return }
+        let prompt = card.prompt
+        let aspect = image?.aspectRatio
+        runJob(.working("Generating an image")) { [weak self] in
+            var declined: [AIProviderKind] = []
+            for generator in generators {
+                self?.workingWith = generator.kind
+                do {
+                    let data = try await generator.generate(prompt: prompt, aspect: aspect)
+                    try Task.checkCancellation()
+                    guard let self, let i = self.results.firstIndex(where: { $0.id == cardID }) else { return }
+                    let generated = GeneratedImage(provider: generator.kind, model: generator.model, prompt: prompt,
+                                                   fileName: "gen-\(UUID().uuidString).png")
+                    self.history.saveGenerated(data, entry: entryID, fileName: generated.fileName)
+                    self.results[i].generations = (self.results[i].generations ?? []) + [generated]
+                    self.lastGenerated = (cardID, generated.id)
+                    return
+                } catch ProviderError.refusal(let kind) {
+                    declined.append(kind)
+                    self?.declinedDuringRun = declined
+                }
+            }
+            throw ProviderError.refusal(declined.first ?? settings.imageProvider)
+        }
+    }
+
+    /// The image just generated, so the view can open it for comparison.
+    var lastGenerated: (card: PromptResult.ID, image: GeneratedImage.ID)?
+
+    func generatedImage(_ generated: GeneratedImage) -> NSImage? {
+        guard let entry = currentEntryID else { return nil }
+        return history.generatedImage(entry: entry, fileName: generated.fileName)
+    }
+
+    func generatedURL(_ generated: GeneratedImage) -> URL? {
+        currentEntryID.map { history.generatedURL(entry: $0, fileName: generated.fileName) }
+    }
+
+    /// Adds a result image you made elsewhere (e.g. on grok.com) to a card, for comparing.
+    func addResultImage(_ source: ImageImporter.Source, to cardID: PromptResult.ID) {
+        guard let entryID = ensureEntry(), let card = results.first(where: { $0.id == cardID }) else { return }
+        let prompt = card.prompt
+        Task {
+            let data: Data?
+            switch source {
+            case .file(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                data = try? Data(contentsOf: url)
+            case .data(let d, _):
+                data = d
+            }
+            guard let data, (try? ImageProcessor.load(data: data, name: nil)) != nil,
+                  let i = results.firstIndex(where: { $0.id == cardID }) else {
+                error = PresentedError(ImageLoadError.unreadable)
+                return
+            }
+            let added = GeneratedImage(provider: nil, model: "Added by you", prompt: prompt, fileName: "result-\(UUID().uuidString).img")
+            history.saveGenerated(data, entry: entryID, fileName: added.fileName)
+            results[i].generations = (results[i].generations ?? []) + [added]
+            lastGenerated = (cardID, added.id)
+        }
+    }
+
+    func deleteGenerated(_ generatedID: GeneratedImage.ID, from cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }),
+              let g = results[i].generations?.first(where: { $0.id == generatedID }) else { return }
+        if let entry = currentEntryID { history.deleteGenerated(entry: entry, fileName: g.fileName) }
+        results[i].generations?.removeAll { $0.id == generatedID }
+    }
+
+    func rateGenerated(_ generatedID: GeneratedImage.ID, on cardID: PromptResult.ID, rating: Int?) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }),
+              let g = results[i].generations?.firstIndex(where: { $0.id == generatedID }) else { return }
+        results[i].generations?[g].rating = rating
+    }
+
+    // MARK: Compare + "Make it more like"
+
+    struct Comparison: Sendable {
+        var differences: [String]
+        var prompt: String
+        var negativePrompt: String?
+    }
+
+    /// Compares a generated image with the original and proposes a better prompt.
+    func compare(_ generated: GeneratedImage, cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore) async throws -> Comparison {
+        guard let original = image, let card = results.first(where: { $0.id == cardID }),
+              let url = generatedURL(generated), let data = try? Data(contentsOf: url) else { throw ProviderError.unreadableResponse }
+        let generatedImage = try ImageProcessor.load(data: data, name: "generated")
+        let target = Self.target(for: card, in: targets)
+        let instructions = PromptBuilder.compareInstructions(prompt: card.prompt, negative: card.negativePrompt, target: target, tasteful: settings.tasteful)
+        let reply = try await firstAnswer(settings: settings) {
+            try await $0.analyze(images: [ImagePart(caption: "Image 1: the ORIGINAL", image: original.encoded),
+                                          ImagePart(caption: "Image 2: the GENERATED attempt", image: generatedImage.encoded)],
+                                 instructions: instructions)
+        }
+        guard let object = PromptResponseParser.jsonObject(in: reply),
+              let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+        else { throw ProviderError.unreadableResponse }
+        let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return Comparison(differences: PromptResponseParser.stringArray(object["differences"]), prompt: prompt, negativePrompt: negative)
+    }
+
+    /// Applies a comparison's improved prompt as a new version.
+    func applyFix(_ comparison: Comparison, to cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        let old = results[i]
+        results[i].update(prompt: comparison.prompt, negativePrompt: comparison.negativePrompt ?? old.negativePrompt,
+                          mods: old.appliedMods, cause: "Closer to original", provider: nil)
     }
 
     /// For small one-off requests (previews, drafts): first provider in the chain that doesn't decline.

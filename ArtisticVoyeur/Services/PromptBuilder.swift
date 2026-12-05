@@ -728,4 +728,27 @@ enum PromptBuilder {
         \(jsonFormat)
         """
     }
+
+    // MARK: Compare
+
+    /// Compares a generated attempt with the original and writes a better prompt.
+    static func compareInstructions(prompt: String, negative: String?, target: GeneratorTarget, tasteful: Bool) -> String {
+        """
+        Image 1 is the ORIGINAL. Image 2 was generated from the prompt below, trying to recreate it. Compare them \
+        carefully: subject and appearance, pose, composition and framing, camera angle and lens, lighting, color \
+        palette, mood, style and medium, background, details and any text.
+
+        Prompt used (for \(target.name)):
+        \(prompt)
+        \((negative?.isEmpty == false) ? "Negative prompt used: " + negative! : "")
+
+        Then rewrite the prompt so the next attempt matches the original more closely: fix every important \
+        difference, keep what already matches, and follow this target's style rules exactly:
+        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Reply with ONLY a JSON object, no markdown:
+        {"differences": ["<short difference, most important first>", ...], "prompt": "<improved prompt>", \
+        "negative_prompt": "<improved negative prompt or null>"}
+        """
+    }
 }

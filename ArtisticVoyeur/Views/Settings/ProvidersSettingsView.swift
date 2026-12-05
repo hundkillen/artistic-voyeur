@@ -23,6 +23,8 @@ struct ProvidersSettingsView: View {
 
             FallbackSection()
 
+            ImageGenerationSection()
+
             ForEach(AIProviderKind.allCases) { kind in
                 ProviderSection(kind: kind)
             }
@@ -180,6 +182,43 @@ private struct ProviderSection: View {
                 let presented = PresentedError(error)
                 test = .failure(presented.message.map { "\(presented.title): \($0)" } ?? presented.title)
             }
+        }
+    }
+}
+
+/// Optional in-app image generation: provider, model, quality and your price per image.
+private struct ImageGenerationSection: View {
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        let kind = settings.imageProvider
+        let qualities = kind == .openAI ? ["low", "medium", "high"] : ["low", "medium"]
+
+        Section {
+            Picker("Generate images with", selection: $settings.imageProvider) {
+                ForEach(ImageGenerator.supported) { Text($0.displayName).tag($0) }
+            }
+            TextField("Image model", text: Binding(
+                get: { settings.imageModelOverride(for: kind) },
+                set: { settings.setImageModelOverride($0, for: kind) }
+            ), prompt: Text(ImageGenerator.defaultModel(kind)))
+            Picker("Quality", selection: $settings.imageQuality) {
+                ForEach(qualities, id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            TextField("Price per image (USD)", value: Binding(
+                get: { settings.price("\(kind.rawValue).image") },
+                set: { settings.prices["\(kind.rawValue).image"] = $0 }
+            ), format: .number.precision(.fractionLength(0...3)), prompt: Text("Unknown"))
+        } header: {
+            Text("Image generation (optional)")
+        } footer: {
+            Text("Uses that provider's API key and is billed per image. The free route is the card's image menu → Open in Grok or ChatGPT, which copies the prompt for your subscription. xAI lists $0.04 per image; check your provider's pricing page and enter what you pay.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .onChange(of: kind) {
+            if !qualities.contains(settings.imageQuality) { settings.imageQuality = "low" }
         }
     }
 }

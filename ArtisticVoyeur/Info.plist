@@ -37,5 +37,7 @@
 	<string>1</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.graphics-design</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Artistic Voyeur switches to your open Grok or ChatGPT tab instead of opening a new one each time. It never reads or changes the page.</string>
 </dict>
 </plist>

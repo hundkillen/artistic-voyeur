@@ -78,6 +78,29 @@ final class HistoryStore {
         return result
     }
 
+    func generatedURL(entry: UUID, fileName: String) -> URL { folder(for: entry).appending(path: fileName) }
+
+    @discardableResult
+    func saveGenerated(_ data: Data, entry: UUID, fileName: String) -> Bool {
+        try? FileManager.default.createDirectory(at: folder(for: entry), withIntermediateDirectories: true)
+        return (try? data.write(to: generatedURL(entry: entry, fileName: fileName), options: .atomic)) != nil
+    }
+
+    @ObservationIgnored private var generatedCache: [String: NSImage] = [:]
+
+    func generatedImage(entry: UUID, fileName: String) -> NSImage? {
+        let key = "\(entry)/\(fileName)"
+        if let cached = generatedCache[key] { return cached }
+        let image = NSImage(contentsOf: generatedURL(entry: entry, fileName: fileName))
+        generatedCache[key] = image
+        return image
+    }
+
+    func deleteGenerated(entry: UUID, fileName: String) {
+        try? FileManager.default.removeItem(at: generatedURL(entry: entry, fileName: fileName))
+        generatedCache["\(entry)/\(fileName)"] = nil
+    }
+
     func hasThumbnail(_ id: UUID) -> Bool {
         FileManager.default.fileExists(atPath: folder(for: id).appending(path: "thumb.jpg").path)
     }

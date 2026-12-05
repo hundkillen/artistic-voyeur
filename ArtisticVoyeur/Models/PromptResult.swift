@@ -1,5 +1,17 @@
 import Foundation
 
+/// An image generated from a card's prompt (file stored next to the History entry).
+struct GeneratedImage: Identifiable, Hashable, Codable, Sendable {
+    var id: UUID = UUID()
+    var date: Date = Date()
+    /// nil for a result you added yourself (e.g. made on grok.com).
+    var provider: AIProviderKind?
+    var model: String
+    var prompt: String
+    var fileName: String
+    var rating: Int?
+}
+
 /// One saved state of a card's prompt. Step 3 turns these into the full, persisted timeline.
 struct PromptVersion: Identifiable, Hashable, Codable, Sendable {
     var id: UUID = UUID()
@@ -24,6 +36,9 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var versionIndex: Int = 0
     /// Your score, 1–10 (nil = not rated). Used to learn your taste for "Surprise Me".
     var rating: Int?
+    /// Result images for this card (generated in the app or added by you), newest last.
+    /// Optional so older History entries still load.
+    var generations: [GeneratedImage]?
 
     init(targetName: String, prompt: String, negativePrompt: String? = nil) {
         self.targetName = targetName

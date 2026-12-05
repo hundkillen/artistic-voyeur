@@ -106,6 +106,50 @@ final class SettingsStore {
         return name.isEmpty ? "Tom" : name
     }
 
+    /// Which service generates images, and its model IDs.
+    var imageProvider: AIProviderKind {
+        didSet { defaults.set(imageProvider.rawValue, forKey: "imageProvider") }
+    }
+
+    private var imageModels: [String: String] {
+        didSet { defaults.set(imageModels, forKey: "imageModels") }
+    }
+
+    func imageModel(for kind: AIProviderKind) -> String {
+        let custom = imageModels[kind.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return custom.isEmpty ? ImageGenerator.defaultModel(kind) : custom
+    }
+
+    func imageModelOverride(for kind: AIProviderKind) -> String { imageModels[kind.rawValue] ?? "" }
+    func setImageModelOverride(_ value: String, for kind: AIProviderKind) { imageModels[kind.rawValue] = value }
+
+    /// Image generators to try, in order: the chosen one, then the other if it has a key.
+    func imageGenerators() throws -> [ImageGenerator] {
+        let order = [imageProvider] + ImageGenerator.supported.filter { $0 != imageProvider }
+        let keyed = order.filter { ImageGenerator.supported.contains($0) && KeychainService.hasKey(for: $0) }
+        guard !keyed.isEmpty else {
+            throw ProviderError.missingKey(ImageGenerator.supported.contains(imageProvider) ? imageProvider : .xAI)
+        }
+        return keyed.compactMap { kind in
+            KeychainService.apiKey(for: kind).map { ImageGenerator(kind: kind, apiKey: $0, model: imageModel(for: kind), quality: imageQuality) }
+        }
+    }
+
+    /// Image quality for in-app generation; "low" is the cheapest.
+    var imageQuality: String {
+        didSet { defaults.set(imageQuality, forKey: "imageQuality") }
+    }
+
+    /// Estimated price of one in-app image with the chosen provider, if known.
+    var imagePriceEstimate: Double? { price("\(imageProvider.rawValue).image") }
+
+    /// Prices for the cost estimate (USD). nil = unknown.
+    var prices: [String: Double] {
+        didSet { defaults.set(prices, forKey: "prices") }
+    }
+
+    func price(_ key: String) -> Double? { prices[key] }
+
     /// Whether the History sidebar is visible. Hidden by default; remembered.
     var showHistory: Bool {
         didSet { defaults.set(showHistory, forKey: "showHistory") }
@@ -131,6 +175,11 @@ final class SettingsStore {
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
         showHistory = defaults.bool(forKey: "showHistory")
+        imageProvider = AIProviderKind(rawValue: defaults.string(forKey: "imageProvider") ?? "") ?? .xAI
+        imageModels = defaults.dictionary(forKey: "imageModels") as? [String: String] ?? [:]
+        // xAI lists $0.04 per generated image (docs.x.ai, image generation). Other prices: set them yourself.
+        prices = defaults.dictionary(forKey: "prices") as? [String: Double] ?? ["xAI.image": 0.04]
+        imageQuality = defaults.string(forKey: "imageQuality") ?? "low"
         privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
         lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance

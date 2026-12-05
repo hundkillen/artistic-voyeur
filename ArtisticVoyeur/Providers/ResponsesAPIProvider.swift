@@ -39,6 +39,10 @@ struct ResponsesAPIProvider: VisionProvider {
             throw ProviderError.server(kind, 200, message)
         }
 
+        if let usage = json["usage"] as? [String: Any] {
+            let input = usage["input_tokens"] as? Int ?? 0, output = usage["output_tokens"] as? Int ?? 0
+            await UsageLog.shared.recordText(provider: kind, input: input, output: output)
+        }
         var texts: [String] = []
         var refused = false
         for item in json["output"] as? [[String: Any]] ?? [] where item["type"] as? String == "message" {
