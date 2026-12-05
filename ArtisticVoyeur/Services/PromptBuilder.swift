@@ -117,6 +117,8 @@ enum PromptBuilder {
         Modifier rules:
         \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))
 
+        \(mod.strengthInstruction)
+
         How to apply it:
         - Weave the modifier in naturally. Do not just append words to the end.
         - Remove or replace anything that conflicts with the modifier (for example, color words under a black \
@@ -619,7 +621,7 @@ enum PromptBuilder {
             return block
         }.joined(separator: "\n\n")
         let modList = mods.enumerated().map { i, mod in
-            "\(i + 1). \(mod.name): \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
+            "\(i + 1). \(mod.name) [\(mod.strengthInstruction)]: \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
         }.joined(separator: "\n")
 
         return """

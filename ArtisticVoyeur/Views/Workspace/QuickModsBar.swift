@@ -347,6 +347,12 @@ struct ModChip: View {
                 ModIcon(mod: mod)
                     .foregroundStyle(mod.color)
                 Text(mod.name)
+                if !mod.strengthMark.isEmpty {
+                    Text(mod.strengthMark)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(mod.color)
+                        .accessibilityLabel("Strength \(QuickMod.strengthName(mod.strength))")
+                }
                 if let position = mods.stack.firstIndex(of: mod.id) {
                     Text("\(position + 1)")
                         .font(.caption2.weight(.bold))
@@ -391,6 +397,7 @@ struct ModChip: View {
                 withAnimation(.snappy) { mods.toggleInStack(mod.id) }
             }
             Divider()
+            StrengthMenu(modID: mod.id, strength: mod.strength)
             RatingMenu(modID: mod.id, rating: mod.rating)
             Menu("Add to Tab") {
                 if mods.tabs.isEmpty {
@@ -597,5 +604,21 @@ private struct StackChip: View {
             withAnimation(.snappy) { mods.moveInStack(id, before: mod.id) }
             return true
         } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// "Strength ▸" submenu: how hard a mod is applied, 1 to 5.
+struct StrengthMenu: View {
+    let modID: QuickMod.ID
+    let strength: Int
+    @Environment(ModStore.self) private var mods
+
+    var body: some View {
+        Picker("Strength", selection: Binding(get: { strength }, set: { mods.setStrength($0, for: modID) })) {
+            ForEach(1...5, id: \.self) { value in
+                Text("\(value) · \(QuickMod.strengthName(value))").tag(value)
+            }
+        }
+        .pickerStyle(.menu)
     }
 }

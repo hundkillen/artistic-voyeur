@@ -206,6 +206,11 @@ final class ModStore {
         search(query, in: selectedTabID).count - visibleMods(query: query).count
     }
 
+    func setStrength(_ strength: Int, for id: QuickMod.ID) {
+        guard let i = index(of: id) else { return }
+        mods[i].strength = min(max(strength, 1), 5)
+    }
+
     func setRating(_ rating: Int, for id: QuickMod.ID) {
         guard let i = index(of: id) else { return }
         mods[i].rating = min(max(rating, 0), 5)

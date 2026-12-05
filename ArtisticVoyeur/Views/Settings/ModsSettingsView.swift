@@ -321,6 +321,19 @@ struct ModEditorForm: View {
                     .background(.background, in: .rect(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5) }
             }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Strength")
+                    .font(.headline)
+                Picker("Strength", selection: $mod.strength) {
+                    ForEach(1...5, id: \.self) { Text(QuickMod.strengthName($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text("How hard the rules are applied. Also in the mod's right-click menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

@@ -18,6 +18,8 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     /// How often the mod was applied, and when last.
     var useCount: Int = 0
     var lastUsed: Date?
+    /// How hard the mod is applied, 1 (a hint) to 5 (all the way). 3 = as written.
+    var strength: Int = 3
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -44,6 +46,43 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         rating = min(max(try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0, 0), 5)
         useCount = try c.decodeIfPresent(Int.self, forKey: .useCount) ?? 0
         lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
+        strength = min(max(try c.decodeIfPresent(Int.self, forKey: .strength) ?? 3, 1), 5)
+    }
+}
+
+// MARK: Strength
+
+extension QuickMod {
+    static func strengthName(_ value: Int) -> String {
+        switch value {
+        case 1: "Hint"
+        case 2: "Light"
+        case 4: "Strong"
+        case 5: "Max"
+        default: "Normal"
+        }
+    }
+
+    /// Tiny marker for the chip ("−−" … "++"); empty at normal strength.
+    var strengthMark: String {
+        switch strength {
+        case 1: "−−"
+        case 2: "−"
+        case 4: "+"
+        case 5: "++"
+        default: ""
+        }
+    }
+
+    /// How the AI should dose the mod.
+    var strengthInstruction: String {
+        switch strength {
+        case 1: "Strength 1 of 5 (hint): apply it very lightly, a subtle touch; change as little as possible."
+        case 2: "Strength 2 of 5 (light): apply it gently; keep most of the original character."
+        case 4: "Strength 4 of 5 (strong): apply it strongly and clearly; let it dominate where it applies."
+        case 5: "Strength 5 of 5 (max): apply it to the fullest, as intensely and completely as possible."
+        default: "Strength 3 of 5 (normal): apply it as written."
+        }
     }
 }
 

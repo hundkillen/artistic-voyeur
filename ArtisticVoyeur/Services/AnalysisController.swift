@@ -494,7 +494,7 @@ final class AnalysisController {
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
             guard let self else { return }
-            let cause = "Mod: \(mod.name)" + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")
+            let cause = "Mod: \(mod.name)" + (mod.strength == 3 ? "" : " (\(QuickMod.strengthName(mod.strength)))") + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")
             for new in parsed {
                 guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName })
                 else { continue }
