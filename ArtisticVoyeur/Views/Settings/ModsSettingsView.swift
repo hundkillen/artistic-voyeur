@@ -9,6 +9,8 @@ struct ModsSettingsView: View {
     @State private var confirmingDelete = false
     @State private var confirmingRestore = false
     @State private var showingDraft = false
+    @State private var renaming: QuickMod.ID?
+    @State private var renameText = ""
 
     var body: some View {
         @Bindable var store = store
@@ -53,6 +55,7 @@ struct ModsSettingsView: View {
                         }
                         .tag(mod.id)
                         .contextMenu {
+                            Button("Rename…") { renameText = mod.name; renaming = mod.id }
                             Button("Duplicate") { selection = store.duplicate(mod).id }
                             Button("Delete…", role: .destructive) {
                                 selection = mod.id
@@ -180,6 +183,11 @@ struct ModsSettingsView: View {
         } message: {
             Text("Missing starter mods are added back and edited ones are reset. Your own mods stay.")
         }
+        .alert("Rename mod", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") { if let id = renaming { store.rename(id, to: renameText) }; renaming = nil }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
         .sheet(isPresented: $showingDraft) {
             ModDraftSheet { added in
                 if let filterTab { store.add(added.id, to: filterTab) }
@@ -216,10 +224,10 @@ struct ModEditorForm: View {
                 VStack(alignment: .leading, spacing: 6) {
                     TextField("Name", text: $mod.name, prompt: Text("Mod name"))
                         .font(.title3.weight(.semibold))
-                        .textFieldStyle(.plain)
+                        .textFieldStyle(.roundedBorder)
+                        .help("Click to rename the mod")
                     TextField("Short description", text: $mod.summary, prompt: Text("Short description (shown on hover)"))
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(.secondary)
+                        .textFieldStyle(.roundedBorder)
                     HStack(spacing: 8) {
                         StarRating(rating: mod.rating, size: 15) { mod.rating = $0 }
                         if mod.useCount > 0 {

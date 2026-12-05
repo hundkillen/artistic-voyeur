@@ -237,6 +237,12 @@ final class ModStore {
         return copy
     }
 
+    func rename(_ id: QuickMod.ID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let i = index(of: id), mods[i].name != trimmed else { return }
+        mods[i].name = mods.contains(where: { $0.id != id && $0.name == trimmed }) ? uniqueName(trimmed) : trimmed
+    }
+
     func remove(id: QuickMod.ID) {
         mods.removeAll { $0.id == id }
         for i in tabs.indices { tabs[i].modIDs.removeAll { $0 == id } }

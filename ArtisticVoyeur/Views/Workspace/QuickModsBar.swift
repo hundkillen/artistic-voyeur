@@ -327,6 +327,9 @@ struct ModChip: View {
     var onEdit: () -> Void
     @Environment(ModStore.self) private var mods
 
+    @State private var isRenaming = false
+    @State private var renameText = ""
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -366,6 +369,11 @@ struct ModChip: View {
                 .background(mod.color.opacity(0.3), in: .capsule)
         }
         .help(mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary)
+        .alert("Rename mod", isPresented: $isRenaming) {
+            TextField("Name", text: $renameText)
+            Button("Rename") { mods.rename(mod.id, to: renameText) }
+            Button("Cancel", role: .cancel) {}
+        }
         .contextMenu {
             Button("Apply to All Prompts", action: action)
             Button(mods.stack.contains(mod.id) ? "Remove from Stack" : "Add to Stack") {
@@ -390,6 +398,7 @@ struct ModChip: View {
                 }
             }
             Divider()
+            Button("Rename…") { renameText = mod.name; isRenaming = true }
             Button("Edit Mod…", action: onEdit)
         }
     }
