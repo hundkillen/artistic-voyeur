@@ -18,6 +18,23 @@ struct CoverStroke: Identifiable, Codable, Hashable, Sendable {
 struct PoseData: Codable, Hashable, Sendable {
     var joints: [String: CGPoint]
     var description: String
+    /// The pose as first detected (or added), kept once you start editing so you can go back.
+    var original: [String: CGPoint]?
+
+    var isEdited: Bool { original != nil && original != joints }
+
+    /// "leftElbow" → "Left elbow".
+    static func displayName(_ joint: String) -> String {
+        var words: [String] = []
+        var current = ""
+        for ch in joint {
+            if ch.isUppercase, !current.isEmpty { words.append(current); current = "" }
+            current.append(ch)
+        }
+        if !current.isEmpty { words.append(current) }
+        let text = words.joined(separator: " ").lowercased()
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
 }
 
 /// Whether a limb points toward or away from the camera (depth that a 2D pose can't see).

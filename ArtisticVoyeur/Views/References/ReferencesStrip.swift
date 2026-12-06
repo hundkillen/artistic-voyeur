@@ -216,6 +216,8 @@ private struct AddReferenceTile: View {
 struct PoseOverlay: View {
     let pose: PoseData
     var handleSize: CGFloat = 6
+    /// Joint under the pointer (or being dragged): drawn larger.
+    var highlighted: String? = nil
 
     var body: some View {
         Canvas { context, size in
@@ -231,10 +233,15 @@ struct PoseOverlay: View {
             }
             for name in pose.joints.keys {
                 guard let p = point(name) else { continue }
-                let r = handleSize / 2
-                context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: handleSize, height: handleSize)), with: .color(.white))
+                let size = name == highlighted ? handleSize * 1.7 : handleSize
+                let r = size / 2
+                let rect = CGRect(x: p.x - r, y: p.y - r, width: size, height: size)
+                if name == highlighted {
+                    context.fill(Path(ellipseIn: rect.insetBy(dx: -5, dy: -5)), with: .color(Color.accentColor.opacity(0.3)))
+                }
+                context.fill(Path(ellipseIn: rect), with: .color(.white))
                 if handleSize > 6 {
-                    context.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: handleSize, height: handleSize)), with: .color(.accentColor), lineWidth: 2)
+                    context.stroke(Path(ellipseIn: rect), with: .color(.accentColor), lineWidth: 2)
                 }
             }
         }

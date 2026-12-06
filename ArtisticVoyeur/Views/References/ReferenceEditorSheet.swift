@@ -40,6 +40,8 @@ struct ReferenceEditorSheet: View {
     /// The joint being dragged in the Pose tool.
     @State private var dragJoint: String?
     @State private var poseUndo: [PoseData] = []
+    /// The joint under the pointer in the Pose tool, with where to show its name.
+    @State private var hoverJoint: (name: String, at: CGPoint)?
 
     private var index: Int? { controller.references.firstIndex { $0.id == referenceID } }
 
@@ -123,15 +125,55 @@ struct ReferenceEditorSheet: View {
 
                 if tool == .pose, let pose = reference.pose {
                     ZStack {
-                        PoseOverlay(pose: pose, handleSize: 12)
+                        PoseOverlay(pose: pose, handleSize: 12, highlighted: dragJoint ?? hoverJoint?.name)
                         LimbDepthMarkers(pose: pose, perspective: reference.perspective)
                     }
                     .frame(width: fitted.width, height: fitted.height)
                     .offset(x: fitted.minX, y: fitted.minY)
+
+                    if let hover = hoverJoint, dragJoint == nil {
+                        Text(PoseData.displayName(hover.name))
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .glassEffect(.regular, in: .capsule)
+                            .fixedSize()
+                            .position(x: hover.at.x, y: hover.at.y - 22)
+                            .allowsHitTesting(false)
+                    }
+
+                    if pose.isEdited {
+                        HStack(spacing: 8) {
+                            Label("Edited", systemImage: "hand.draw")
+                                .font(.caption.weight(.semibold))
+                            Button("Revert to Detected") { revertPose() }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .glassEffect(.regular, in: .capsule)
+                        .padding(10)
+                    }
                 }
             }
             .contentShape(Rectangle())
             .gesture(drawGesture(fitted: fitted))
+            .onContinuousHover { phase in
+                guard tool == .pose, case .active(let location) = phase, let pose = reference.pose else {
+                    if hoverJoint != nil { hoverJoint = nil }
+                    return
+                }
+                let nearest = pose.joints.map { (name: $0.key, at: CGPoint(x: fitted.minX + $0.value.x * fitted.width, y: fitted.minY + $0.value.y * fitted.height)) }
+                    .min { hypot($0.at.x - location.x, $0.at.y - location.y) < hypot($1.at.x - location.x, $1.at.y - location.y) }
+                if let nearest, hypot(nearest.at.x - location.x, nearest.at.y - location.y) < 20 {
+                    if hoverJoint?.name != nearest.name || hoverJoint?.at != nearest.at { hoverJoint = nearest }
+                    NSCursor.openHand.set()
+                } else if hoverJoint != nil {
+                    hoverJoint = nil
+                    NSCursor.arrow.set()
+                }
+            }
         }
         .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12))
         .clipShape(.rect(cornerRadius: 12))
@@ -162,7 +204,10 @@ struct ReferenceEditorSheet: View {
                         }.flatMap { j in
                             hypot(fitted.minX + j.value.x * fitted.width - start.x, fitted.minY + j.value.y * fitted.height - start.y) < 20 ? j.key : nil
                         }
-                        if dragJoint != nil { poseUndo.append(pose) }
+                        if dragJoint != nil {
+                            poseUndo.append(pose)
+                            if pose.original == nil { pose.original = pose.joints }
+                        }
                     }
                     if let joint = dragJoint {
                         pose.joints[joint] = point
@@ -202,6 +247,15 @@ struct ReferenceEditorSheet: View {
                 dragRect = nil
                 currentStroke = []
             }
+    }
+
+    private func revertPose() {
+        guard let index, var pose = controller.references[index].pose, let original = pose.original else { return }
+        poseUndo.append(pose)
+        let ref = controller.references[index]
+        pose.joints = original
+        pose.description = ReferenceVision.describe(original, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
+        controller.references[index].pose = pose
     }
 
     private func normalized(_ point: CGPoint, in fitted: CGRect) -> CGPoint {
@@ -282,8 +336,11 @@ struct ReferenceEditorSheet: View {
                 .disabled(poseUndo.isEmpty)
                 Button(reference.pose == nil ? "Add Default Figure" : "Reset to Default Figure") {
                     if let index {
-                        if let p = controller.references[index].pose { poseUndo.append(p) }
-                        controller.references[index].pose = ReferenceVision.defaultFigure(aspect: Double(reference.pixelWidth) / Double(max(reference.pixelHeight, 1)))
+                        let old = controller.references[index].pose
+                        if let old { poseUndo.append(old) }
+                        var figure = ReferenceVision.defaultFigure(aspect: Double(reference.pixelWidth) / Double(max(reference.pixelHeight, 1)))
+                        figure.original = old?.original ?? old?.joints
+                        controller.references[index].pose = figure
                     }
                 }
                 .help("A neutral standing figure you can drag into shape")
