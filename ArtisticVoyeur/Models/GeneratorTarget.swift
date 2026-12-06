@@ -10,6 +10,8 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
     var styleRules: String
     /// Whether the model should also write a separate negative prompt.
     var usesNegativePrompt: Bool = false
+    /// Soft length limit in words (nil = use the known default for this generator, 0 = no limit).
+    var wordLimit: Int?
 
     init(id: UUID = UUID(), name: String, isEnabled: Bool = true, styleRules: String, usesNegativePrompt: Bool = false) {
         self.id = id
@@ -27,10 +29,26 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
         isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         styleRules = try c.decodeIfPresent(String.self, forKey: .styleRules) ?? ""
         usesNegativePrompt = try c.decodeIfPresent(Bool.self, forKey: .usesNegativePrompt) ?? false
+        wordLimit = try c.decodeIfPresent(Int.self, forKey: .wordLimit)
     }
 }
 
 extension GeneratorTarget {
+    /// Rough word budgets where a generator's text encoder cuts off: Stable Diffusion's CLIP reads 77 tokens
+    /// (about 60 words) per chunk; Flux's T5 encoder reads up to 512 tokens (about 350 words).
+    static func knownWordLimit(for name: String) -> Int? {
+        let n = name.lowercased()
+        if n.contains("stable diffusion") || n.contains("sdxl") { return 60 }
+        if n.contains("flux") { return 350 }
+        return nil
+    }
+
+    /// The limit to warn about, if any.
+    var effectiveWordLimit: Int? {
+        if let wordLimit { return wordLimit > 0 ? wordLimit : nil }
+        return Self.knownWordLimit(for: name)
+    }
+
     static var defaults: [GeneratorTarget] {
         [
             GeneratorTarget(

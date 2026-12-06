@@ -211,7 +211,19 @@ struct ResultCardView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text("\(wordCount) words")
+                    if let limit = wordLimit, wordCount > limit {
+                        Button {
+                            controller.shorten(result.id, targets: targets.targets, settings: settings)
+                        } label: {
+                            Label("\(wordCount)/\(limit) words · Shorten", systemImage: "exclamationmark.triangle.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.orange)
+                        .disabled(controller.isBusy)
+                        .help("\(result.targetName) reads about \(limit) words; the rest may be ignored. Click to shorten (keeps the old version).")
+                    } else {
+                        Text("\(wordCount) words")
+                    }
                     if let cause = result.hasUncommittedEdit ? "Edited" : result.currentCause {
                         Text("·")
                         Text(cause).truncationMode(.tail)
@@ -383,6 +395,10 @@ struct ResultCardView: View {
 
     private var negativeBinding: Binding<String> {
         Binding(get: { result.negativePrompt ?? "" }, set: { result.negativePrompt = $0 })
+    }
+
+    private var wordLimit: Int? {
+        targets.targets.first { $0.name == result.targetName }?.effectiveWordLimit
     }
 
     private var wordCount: Int {

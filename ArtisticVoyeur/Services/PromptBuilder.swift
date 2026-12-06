@@ -847,4 +847,20 @@ enum PromptBuilder {
         \(jsonFormat)
         """
     }
+
+    /// Shortens a prompt to fit a word budget, keeping what matters most for the image.
+    static func shortenInstructions(prompt: String, target: GeneratorTarget, limit: Int, tasteful: Bool) -> String {
+        """
+        Shorten this image prompt for \(target.name) to at most \(limit) words (aim for about \(max(10, limit - limit / 10))). \
+        Keep the most important visual information first: subject and look, action/pose, composition and camera, \
+        lighting, palette and style. Cut filler, repetition and minor details, merge phrases, keep any parameters \
+        (such as --ar) and weights. Follow the target's style rules:
+        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompt:
+        \(prompt)
+
+        Reply with ONLY a JSON object, no markdown: {"prompt": "<shortened prompt>"}
+        """
+    }
 }

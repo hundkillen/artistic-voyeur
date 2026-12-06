@@ -108,6 +108,18 @@ private struct TargetEditor: View {
                 TextField("Name", text: $target.name)
                 Toggle("Include in analysis", isOn: $target.isEnabled)
                 Toggle("Also write a negative prompt", isOn: $target.usesNegativePrompt)
+                LabeledContent("Length limit") {
+                    HStack(spacing: 6) {
+                        TextField("Words", value: Binding(
+                            get: { target.effectiveWordLimit },
+                            set: { target.wordLimit = $0 ?? 0 }
+                        ), format: .number, prompt: Text("None"))
+                        .frame(width: 70)
+                        .multilineTextAlignment(.trailing)
+                        Text("words").foregroundStyle(.secondary)
+                    }
+                }
+                .help("Cards warn when a prompt runs longer and offer Shorten. Leave empty for no limit.")
             }
 
             Section {

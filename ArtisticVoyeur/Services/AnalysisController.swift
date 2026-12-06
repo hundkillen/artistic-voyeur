@@ -917,6 +917,30 @@ final class AnalysisController {
                           cause: "Negatives: " + preset.name, provider: nil)
     }
 
+    // MARK: Length guard
+
+    /// Rewrites a card's prompt to fit its target's word limit (a new version).
+    func shorten(_ cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        guard !isBusy, let index = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[index].commitManualEdit()
+        let card = results[index]
+        let target = Self.target(for: card, in: targets)
+        guard let limit = target.effectiveWordLimit else { return }
+        let instructions = PromptBuilder.shortenInstructions(prompt: card.prompt, target: target, limit: limit, tasteful: settings.tasteful)
+        lastAction = .custom { [weak self] in self?.shorten(cardID, targets: targets, settings: settings, provider: $0) }
+        perform(.mod(name: "Shorten", cardIDs: [cardID]), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            guard let object = PromptResponseParser.jsonObject(in: reply),
+                  let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+            else { throw ProviderError.unreadableResponse }
+            guard let self, let i = self.results.firstIndex(where: { $0.id == cardID }) else { return }
+            let old = self.results[i]
+            self.results[i].update(prompt: prompt, negativePrompt: old.negativePrompt, mods: old.appliedMods,
+                                   cause: "Shortened to \(limit) words", provider: provider.kind)
+        }
+    }
+
     // MARK: Variations
 
     struct Variation: Identifiable, Hashable {
