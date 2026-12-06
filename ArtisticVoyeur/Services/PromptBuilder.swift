@@ -110,7 +110,9 @@ enum PromptBuilder {
     faces the lens and the sole is hidden underneath, toes pointing toward the camera and down", or "the sole \
     faces the camera, toes pointing up"; for a hand, the palm or the back. Check this against any photo you \
     have and write it early in every prompt, because image generators otherwise guess and often get it \
-    backwards (a foot "reaching toward the camera" is usually drawn sole-first unless the hidden side is named). Ignore the map's grey colours, smoothness and mannequin-like look: never describe the subject \
+    backwards (a foot "reaching toward the camera" is usually drawn sole-first unless the hidden side is named). \
+    When a target writes a negative prompt, add the hidden side there too (e.g. "visible soles" when the tops \
+    of the feet face the camera, "visible palms" when the backs of the hands do). Ignore the map's grey colours, smoothness and mannequin-like look: never describe the subject \
     as a mannequin, grey, smooth or featureless, and never mention a depth map.
     """
 
