@@ -76,6 +76,9 @@ struct QuickModsBar: View {
                                 }
                             } onEdit: {
                                 edit(mod.id)
+                            } onChoice: { choice in
+                                mods.recordUse(mod.id)
+                                controller.apply(mod.with(choice: choice), targets: targets.targets, settings: settings)
                             }
                             .disabled(controller.isBusy)
                         }
@@ -336,17 +339,30 @@ struct ModChip: View {
     let mod: QuickMod
     var action: () -> Void
     var onEdit: () -> Void
+    /// For "Always ask" mods: the picked variant (nil = let the AI choose).
+    var onChoice: ((String?) -> Void)?
     @Environment(ModStore.self) private var mods
 
     @State private var isRenaming = false
+    @State private var showingChoices = false
     @State private var renameText = ""
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            let queues = mods.stackMode || NSEvent.modifierFlags.contains(.command)
+            if onChoice != nil, mod.asksFirst, !queues { showingChoices = true } else { action() }
+        } label: {
             HStack(spacing: 6) {
                 ModIcon(mod: mod)
                     .foregroundStyle(mod.color)
                 Text(mod.name)
+                if mod.hasOptions {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .help(mod.lastChoice.map { "Variants · last: \($0)" } ?? "Has variants to choose from")
+                        .accessibilityLabel("Has variants")
+                }
                 if !mod.strengthMark.isEmpty {
                     Text(mod.strengthMark)
                         .font(.caption.weight(.bold))
@@ -393,6 +409,20 @@ struct ModChip: View {
                 .background(mod.color.opacity(0.3), in: .capsule)
         }
         .help(mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary)
+        .popover(isPresented: $showingChoices, arrowEdge: .bottom) {
+            ModChoicePicker(
+                title: "Which \(mod.name)?",
+                options: mod.options,
+                allowsCustom: mod.allowCustomOption,
+                lastChoice: mod.lastChoice,
+                onPick: { choice in
+                    showingChoices = false
+                    if let choice { mods.setLastChoice(choice, for: mod.id) }
+                    onChoice?(choice)
+                },
+                onCancel: { showingChoices = false }
+            )
+        }
         .alert("Rename mod", isPresented: $isRenaming) {
             TextField("Name", text: $renameText)
             Button("Rename") { mods.rename(mod.id, to: renameText) }
@@ -544,7 +574,7 @@ struct ModStackTray: View {
                 Button {
                     let stack = mods.stackedMods
                     for mod in stack { mods.recordUse(mod.id) }
-                    controller.applyStack(stack, targets: targets.targets, settings: settings)
+                    controller.applyStackAsking(stack, targets: targets.targets, settings: settings)
                 } label: {
                     Label("Apply Stack", systemImage: "wand.and.stars")
                 }

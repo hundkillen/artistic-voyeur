@@ -105,7 +105,8 @@ enum PromptBuilder {
     static func modRewriteInstructions(
         prompts: [(result: PromptResult, target: GeneratorTarget)],
         mod: QuickMod,
-        tasteful: Bool
+        tasteful: Bool,
+        ask: ModAsk = .init()
     ) -> String {
         let list = prompts.enumerated().map { index, item in
             var block = """
@@ -127,8 +128,11 @@ enum PromptBuilder {
 
         Modifier rules:
         \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))
-
+        \(variantsLine(mod, canAsk: ask.allowQuestion))
         \(mod.strengthInstruction)
+
+        \(namedStyleRule)
+        \(ask.text)
 
         How to apply it:
         - Weave the modifier in naturally. Do not just append words to the end.
@@ -150,6 +154,46 @@ enum PromptBuilder {
         """
     }
 
+    /// Whether a mod run may ask the user one question, and the answer once it has.
+    struct ModAsk {
+        var allowQuestion = false
+        var question: String?
+        /// nil with a question = "you decide".
+        var answer: String?
+
+        var text: String {
+            if let question {
+                let reply = answer.map { "\"\($0)\"" } ?? "you decide, pick what fits best"
+                return "You asked the user: \"\(question)\". They answered: \(reply). Use that answer and do not ask again.\n"
+            }
+            guard allowQuestion else { return "" }
+            return """
+            Before rewriting, decide whether you must ask the user ONE question first. Ask only if the answer \
+            genuinely changes the result and cannot reasonably be inferred from the prompts or the rules (for example \
+            which variant of the modifier to use, or which of several people it should apply to). Most of the time, \
+            do not ask. To ask, reply with ONLY this JSON object instead of the prompts, nothing else:
+            {"question": "<short question>", "options": ["<short option>", ...]} with 2 to 8 options.
+
+            """
+        }
+    }
+
+    /// Lists a mod's variants; without a chosen one (and no question allowed), the AI picks.
+    static func variantsLine(_ mod: QuickMod, canAsk: Bool) -> String {
+        guard mod.hasOptions else { return "" }
+        let list = mod.options.joined(separator: "; ")
+        return canAsk
+            ? "Variants of this modifier: \(list)."
+            : "Variants of this modifier: \(list). Pick the one that fits each prompt best."
+    }
+
+    /// Generators often ignore or refuse trademarked names, so describe the look too.
+    static let namedStyleRule = """
+    If a rule or variant names a known character, cartoon, franchise or artist's style, describe its look by visual \
+    traits (shapes, proportions, linework, colors, rendering) alongside the name, because some image generators \
+    ignore or refuse trademarked names.
+    """
+
     /// Text-only instructions that draft a new mod from a plain-language idea.
     static func modDraftInstructions(idea: String) -> String {
         """
@@ -169,9 +213,13 @@ enum PromptBuilder {
         - category: one word such as Look, Light, Color, Style, Setting, Mood or Subject.
         - rules: detailed, specific instructions (3 to 6 sentences) for rewriting a prompt: what to add, what \
         to replace or remove because it conflicts, concrete visual vocabulary to use, and what to keep unchanged.
+        - options: ONLY if this modifier naturally comes in variants the user would want to pick between each \
+        time (for example character or cartoon styles, film stocks, eras, art movements, lens types), a list of \
+        4 to 8 well-known variants, short names; the rules must then work for whichever variant is picked. \
+        Otherwise an empty list.
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences, no commentary:
-        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
         """
     }
 
@@ -622,8 +670,10 @@ enum PromptBuilder {
     // MARK: Mod stacks
 
     /// Applies several mods in order in one rewrite. Later mods win when they conflict.
-    static func modStackInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], mods: [QuickMod], tasteful: Bool) -> String {
-        guard mods.count > 1 else { return modRewriteInstructions(prompts: prompts, mod: mods[0], tasteful: tasteful) }
+    static func modStackInstructions(
+        prompts: [(result: PromptResult, target: GeneratorTarget)], mods: [QuickMod], tasteful: Bool, ask: ModAsk = .init()
+    ) -> String {
+        guard mods.count > 1 else { return modRewriteInstructions(prompts: prompts, mod: mods[0], tasteful: tasteful, ask: ask) }
         let list = prompts.enumerated().map { index, item in
             var block = """
             \(index + 1). Target name: "\(item.target.name)"
@@ -635,6 +685,7 @@ enum PromptBuilder {
         }.joined(separator: "\n\n")
         let modList = mods.enumerated().map { i, mod in
             "\(i + 1). \(mod.name) [\(mod.strengthInstruction)]: \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
+                + (mod.hasOptions ? " " + variantsLine(mod, canAsk: ask.allowQuestion) : "")
         }.joined(separator: "\n")
 
         return """
@@ -647,11 +698,13 @@ enum PromptBuilder {
         - Apply them in order. When two modifiers conflict, the later one wins for that aspect, but keep everything \
         from earlier modifiers that doesn't conflict.
         - Weave the result in naturally; don't just append words. Remove anything that conflicts with the final result.
+        - \(namedStyleRule)
         - Keep the subject, pose, composition, details and level of detail.
         - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
         unless a mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists.
+        \(ask.text)
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
         Prompts:
 
@@ -702,9 +755,13 @@ enum PromptBuilder {
         - category: one word such as Look, Light, Color, Style, Setting, Mood.
         - rules: detailed, specific instructions (3 to 6 sentences) for rewriting a prompt to get this look: the \
         concrete visual vocabulary to add, what to replace or remove because it conflicts, and what to keep.
+        - options: ONLY if this modifier naturally comes in variants the user would want to pick between each \
+        time (for example character or cartoon styles, film stocks, eras, art movements, lens types), a list of \
+        4 to 8 well-known variants, short names; the rules must then work for whichever variant is picked. \
+        Otherwise an empty list.
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
-        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "..."}
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
         """
     }
 

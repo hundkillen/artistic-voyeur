@@ -22,6 +22,14 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var strength: Int = 3
     /// The mod's own speed; nil follows the speed picked under Analyze.
     var speed: ResponseSpeed?
+    /// Variants to pick from each time (e.g. cartoon styles). Empty = an ordinary mod.
+    var options: [String] = []
+    /// Offer a free-text field next to the options.
+    var allowCustomOption = true
+    /// When to ask which variant (or anything else the AI needs to know).
+    var askMode: ModAskMode = .auto
+    /// The variant picked last time, offered first.
+    var lastChoice: String?
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -50,6 +58,50 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
         strength = min(max(try c.decodeIfPresent(Int.self, forKey: .strength) ?? 3, 1), 5)
         speed = try? c.decodeIfPresent(ResponseSpeed.self, forKey: .speed)
+        options = (try? c.decodeIfPresent([String].self, forKey: .options)) ?? []
+        allowCustomOption = (try? c.decodeIfPresent(Bool.self, forKey: .allowCustomOption)) ?? true
+        askMode = (try? c.decodeIfPresent(ModAskMode.self, forKey: .askMode)) ?? .auto
+        lastChoice = try? c.decodeIfPresent(String.self, forKey: .lastChoice)
+    }
+}
+
+// MARK: Choices
+
+/// When a mod asks which variant to use.
+enum ModAskMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Always ask before applying (needs options).
+    case always
+    /// The AI asks only when the answer really changes the result and can't be inferred.
+    case auto
+    /// Never ask; the AI picks.
+    case never
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .always: "Always"
+        case .auto: "When Needed"
+        case .never: "Never"
+        }
+    }
+}
+
+extension QuickMod {
+    var hasOptions: Bool { !options.isEmpty }
+
+    /// Asks before applying: an "Always" mod with options.
+    var asksFirst: Bool { askMode == .always && (hasOptions || allowCustomOption) }
+
+    /// A copy with the variant decided: `choice` nil means "let the AI choose". It won't ask again.
+    func with(choice: String?) -> QuickMod {
+        var copy = self
+        copy.askMode = .never
+        if let choice = choice?.trimmingCharacters(in: .whitespacesAndNewlines), !choice.isEmpty {
+            copy.rules += "\n\nSelected variant: \(choice). Apply the rules using exactly this variant."
+            copy.options = []
+            copy.name = "\(name) (\(choice))"
+        }
+        return copy
     }
 }
 

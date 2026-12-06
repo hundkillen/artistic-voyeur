@@ -349,6 +349,8 @@ struct ModEditorForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            ModChoicesEditor(mod: $mod)
         }
     }
 }
@@ -460,5 +462,90 @@ struct StarRating: View {
             @unknown default: break
             }
         }
+    }
+}
+
+/// The "Choices" part of the mod editor: variants to pick from, an own field, and when to ask.
+private struct ModChoicesEditor: View {
+    @Binding var mod: QuickMod
+    @State private var expanded = false
+    @State private var newOption = ""
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Variants you pick from when the mod runs, e.g. cartoon styles or film stocks.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ForEach(Array(mod.options.enumerated()), id: \.offset) { index, _ in
+                    HStack(spacing: 8) {
+                        TextField("Option", text: Binding(
+                            get: { mod.options.indices.contains(index) ? mod.options[index] : "" },
+                            set: { if mod.options.indices.contains(index) { mod.options[index] = $0 } }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                        Button {
+                            mod.options.remove(at: index)
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove this option")
+                        .accessibilityLabel("Remove \(mod.options.indices.contains(index) ? mod.options[index] : "option")")
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    TextField("New option", text: $newOption, prompt: Text("Add an option"))
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addOption)
+                    Button("Add", action: addOption)
+                        .buttonStyle(.glass)
+                        .disabled(newOption.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+
+                Toggle("Own field (type a variant that isn't listed)", isOn: $mod.allowCustomOption)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("Ask", selection: $mod.askMode) {
+                        ForEach(ModAskMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(askNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            HStack(spacing: 6) {
+                Text("Choices").font(.headline)
+                if mod.hasOptions {
+                    Text("\(mod.options.count)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: .capsule)
+                }
+            }
+        }
+        .onAppear { expanded = mod.hasOptions }
+    }
+
+    private var askNote: String {
+        switch mod.askMode {
+        case .always: "Asks which variant every time you click the mod."
+        case .auto: "The AI asks only when the answer really changes the result and can't be guessed."
+        case .never: "Never asks; the AI picks the variant that fits each prompt."
+        }
+    }
+
+    private func addOption() {
+        let text = newOption.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !mod.options.contains(text) else { return }
+        mod.options.append(text)
+        newOption = ""
     }
 }

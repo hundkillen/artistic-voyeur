@@ -168,6 +168,21 @@ final class AnalysisController {
     /// The "Analyze Folder" sheet.
     var isBatchPresented = false
 
+    /// A question before or during a mod run ("Which style?"). Answering resumes the run.
+    struct ModQuestion: Identifiable {
+        let id = UUID()
+        var modID: QuickMod.ID?
+        var modName: String
+        var question: String
+        var options: [String]
+        var allowsCustom: Bool
+        var lastChoice: String?
+        /// Called with the answer; nil means "let the AI choose".
+        var resume: @MainActor (String?) -> Void
+    }
+
+    var pendingModQuestion: ModQuestion?
+
     init(history: HistoryStore) {
         self.history = history
     }
@@ -500,22 +515,81 @@ final class AnalysisController {
     // MARK: Quick mods
 
     /// Rewrites prompts so the mod fits naturally. `cardIDs` nil means every card.
+    /// Applies a mod, first asking which variant when it's an "Always ask" mod.
+    func applyAsking(
+        _ mod: QuickMod, to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget], settings: SettingsStore
+    ) {
+        guard mod.asksFirst else { apply(mod, to: cardIDs, targets: targets, settings: settings); return }
+        pendingModQuestion = ModQuestion(
+            modID: mod.id, modName: mod.name, question: "Which \(mod.name)?", options: mod.options,
+            allowsCustom: mod.allowCustomOption, lastChoice: mod.lastChoice
+        ) { [weak self] answer in
+            self?.apply(mod.with(choice: answer), to: cardIDs, targets: targets, settings: settings)
+        }
+    }
+
+    /// Applies a stack, asking first (in order) for every "Always ask" mod in it.
+    func applyStackAsking(
+        _ stack: [QuickMod], to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget], settings: SettingsStore
+    ) {
+        guard let i = stack.firstIndex(where: \.asksFirst) else {
+            applyStack(stack, to: cardIDs, targets: targets, settings: settings)
+            return
+        }
+        let mod = stack[i]
+        pendingModQuestion = ModQuestion(
+            modID: mod.id, modName: mod.name, question: "Which \(mod.name)?", options: mod.options,
+            allowsCustom: mod.allowCustomOption, lastChoice: mod.lastChoice
+        ) { [weak self] answer in
+            var next = stack
+            next[i] = mod.with(choice: answer)
+            self?.applyStackAsking(next, to: cardIDs, targets: targets, settings: settings)
+        }
+    }
+
+    /// Turns the AI's question into a picker; the answer re-runs the same job (no more questions).
+    private func ask(
+        _ question: (question: String, options: [String]), mods: [QuickMod],
+        rerun: @escaping @MainActor (PromptBuilder.ModAsk) -> Void
+    ) {
+        var options = question.options
+        if question.options.isEmpty || mods.count == 1 {
+            for option in mods.flatMap(\.options) where !options.contains(where: { $0.caseInsensitiveCompare(option) == .orderedSame }) {
+                options.append(option)
+            }
+        }
+        let single = mods.count == 1 ? mods[0] : nil
+        pendingModQuestion = ModQuestion(
+            modID: single?.id, modName: mods.map(\.name).joined(separator: " → "), question: question.question,
+            options: options, allowsCustom: true, lastChoice: single?.lastChoice
+        ) { answer in
+            rerun(PromptBuilder.ModAsk(question: question.question, answer: answer))
+        }
+    }
+
     func apply(
         _ mod: QuickMod, to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
-        settings: SettingsStore, provider override: AIProviderKind? = nil
+        settings: SettingsStore, provider override: AIProviderKind? = nil, ask answered: PromptBuilder.ModAsk? = nil
     ) {
         guard !isBusy else { return }
         for i in results.indices { results[i].commitManualEdit() }
         let cards = results.filter { cardIDs?.contains($0.id) ?? true }
         guard !cards.isEmpty else { return }
         let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
-        let instructions = PromptBuilder.modRewriteInstructions(prompts: pairs, mod: mod, tasteful: settings.tasteful)
+        let askContext = answered ?? PromptBuilder.ModAsk(allowQuestion: mod.askMode == .auto)
+        let instructions = PromptBuilder.modRewriteInstructions(prompts: pairs, mod: mod, tasteful: settings.tasteful, ask: askContext)
         let ids = Set(cards.map(\.id))
         lastAction = .applyMod(mod, cardIDs, targets)
 
         perform(.mod(name: mod.name, cardIDs: ids), override: override, settings: settings, speed: mod.speed) { [weak self] provider, declined in
             let reply = try await provider.complete(instructions: instructions)
             try Task.checkCancellation()
+            if askContext.allowQuestion, let question = PromptResponseParser.modQuestion(in: reply) {
+                self?.ask(question, mods: [mod]) { [weak self] answer in
+                    self?.apply(mod, to: cardIDs, targets: targets, settings: settings, provider: override, ask: answer)
+                }
+                return
+            }
             let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
             guard let self else { return }
             let cause = "Mod: \(mod.name)" + (mod.strength == 3 ? "" : " (\(QuickMod.strengthName(mod.strength)))") + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")
@@ -537,15 +611,16 @@ final class AnalysisController {
     /// Applies several mods in order in one call: one timeline step "Mods: A → B → C".
     func applyStack(
         _ stack: [QuickMod], to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget],
-        settings: SettingsStore, provider override: AIProviderKind? = nil
+        settings: SettingsStore, provider override: AIProviderKind? = nil, ask answered: PromptBuilder.ModAsk? = nil
     ) {
         guard !isBusy, !stack.isEmpty else { return }
-        if stack.count == 1 { apply(stack[0], to: cardIDs, targets: targets, settings: settings, provider: override); return }
+        if stack.count == 1 { apply(stack[0], to: cardIDs, targets: targets, settings: settings, provider: override, ask: answered); return }
         for i in results.indices { results[i].commitManualEdit() }
         let cards = results.filter { cardIDs?.contains($0.id) ?? true }
         guard !cards.isEmpty else { return }
         let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
-        let instructions = PromptBuilder.modStackInstructions(prompts: pairs, mods: stack, tasteful: settings.tasteful)
+        let askContext = answered ?? PromptBuilder.ModAsk(allowQuestion: stack.contains { $0.askMode == .auto })
+        let instructions = PromptBuilder.modStackInstructions(prompts: pairs, mods: stack, tasteful: settings.tasteful, ask: askContext)
         let ids = Set(cards.map(\.id))
         let names = stack.map(\.name)
         lastAction = .custom { [weak self] in self?.applyStack(stack, to: cardIDs, targets: targets, settings: settings, provider: $0) }
@@ -555,6 +630,12 @@ final class AnalysisController {
         perform(.mod(name: names.joined(separator: " → "), cardIDs: ids), override: override, settings: settings, speed: stackSpeed) { [weak self] provider, declined in
             let reply = try await provider.complete(instructions: instructions)
             try Task.checkCancellation()
+            if askContext.allowQuestion, let question = PromptResponseParser.modQuestion(in: reply) {
+                self?.ask(question, mods: stack) { [weak self] answer in
+                    self?.applyStack(stack, to: cardIDs, targets: targets, settings: settings, provider: override, ask: answer)
+                }
+                return
+            }
             let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
             guard let self else { return }
             let cause = "Mods: " + names.joined(separator: " → ") + (declined.isEmpty ? "" : " (\(self.names(declined)) declined)")

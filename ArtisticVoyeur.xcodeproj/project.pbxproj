@@ -27,6 +27,7 @@
 		3529C684A335199D6BE89E3E /* PasteImageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C629050450BEC7306C0983 /* PasteImageMonitor.swift */; };
 		3602C62F647EDE95D0D95C44 /* AnimateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F2DA4A8D0FFF2ACDD6329E /* AnimateSheet.swift */; };
 		3D63B6AB4ECF8DFB26A5A200 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A798C92CB93B57505E253B /* SettingsStore.swift */; };
+		40A0EEE52C1B849D39864663 /* ModChoicePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F08C490AF1A2CCC75201A4 /* ModChoicePicker.swift */; };
 		413DDB20E56B46628ADEC899 /* ArtisticVoyeurApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DF802DEA6636D386896A1C /* ArtisticVoyeurApp.swift */; };
 		4488DE67C8EBAD58E5B3F79E /* LoadedWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E0CB2E971ED0DDF8CCB6DD2 /* LoadedWorkspaceView.swift */; };
 		565371CC44D6B0E6FF87C7DF /* TargetChipsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F33EA87662CDA091101BA97 /* TargetChipsView.swift */; };
@@ -98,6 +99,7 @@
 
 /* Begin PBXFileReference section */
 		02DC936E0C61693E2541658A /* AppIcon.icon */ = {isa = PBXFileReference; path = AppIcon.icon; sourceTree = "<group>"; };
+		04F08C490AF1A2CCC75201A4 /* ModChoicePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModChoicePicker.swift; sourceTree = "<group>"; };
 		0DBED0C048AF46D8543A984D /* ResultsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultsSection.swift; sourceTree = "<group>"; };
 		0DC446120CB738CD99037985 /* NegativeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NegativeStore.swift; sourceTree = "<group>"; };
 		0E56B521FB996A4C382777F3 /* ErrorBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorBanner.swift; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 				7FC65039F1A71A5749B27031 /* DropZoneView.swift */,
 				3E0CB2E971ED0DDF8CCB6DD2 /* LoadedWorkspaceView.swift */,
 				FAFC80DF42E51853346BF16B /* MidjourneySheet.swift */,
+				04F08C490AF1A2CCC75201A4 /* ModChoicePicker.swift */,
 				82E00E1C3E000364787CBE14 /* OrganizedPromptView.swift */,
 				64B99CB44D99E83E588114FD /* QuickModsBar.swift */,
 				339A18EEE1B506A933511680 /* ResultImages.swift */,
@@ -520,6 +523,7 @@
 				4488DE67C8EBAD58E5B3F79E /* LoadedWorkspaceView.swift in Sources */,
 				93E24D552719628E3C549A0D /* MidjourneyCommand.swift in Sources */,
 				1F2584EDBE35491D6793FAE7 /* MidjourneySheet.swift in Sources */,
+				40A0EEE52C1B849D39864663 /* ModChoicePicker.swift in Sources */,
 				27721B300615B7042D5D8B1F /* ModDraftSheet.swift in Sources */,
 				6BFF93B385361C49A2DEFBAE /* ModFromPromptSheet.swift in Sources */,
 				9897EA395B70A24D07BB5BAC /* ModStore.swift in Sources */,

@@ -95,7 +95,7 @@ enum PromptResponseParser {
             let object = (json as? [String: Any]) ?? (json as? [[String: Any]])?.first ?? [:]
             guard let rules = string(object, ["rules", "instructions"]), !rules.isEmpty else { continue }
             let color = string(object, ["color", "colour"])?.lowercased() ?? "purple"
-            return QuickMod(
+            var mod = QuickMod(
                 name: string(object, ["name", "title"]).flatMap { $0.isEmpty ? nil : $0 } ?? "New Mod",
                 icon: string(object, ["icon", "symbol", "emoji"]).flatMap { $0.isEmpty ? nil : $0 } ?? "wand.and.stars",
                 colorName: QuickMod.colorChoices.contains { $0.name == color } ? color : "purple",
@@ -103,8 +103,35 @@ enum PromptResponseParser {
                 summary: string(object, ["summary", "description"]) ?? "",
                 category: string(object, ["category"]) ?? ""
             )
+            // Variants to pick from: a mod with options asks each time.
+            mod.options = options(in: object["options"] ?? object["variants"])
+            if mod.hasOptions { mod.askMode = .always }
+            return mod
         }
         throw ProviderError.unreadableResponse
+    }
+
+    // MARK: Mod questions
+
+    /// A mod run that asks first: {"question": "...", "options": [...]}. Nil for a normal reply (prompts).
+    static func modQuestion(in text: String) -> (question: String, options: [String])? {
+        let cleaned = stripFences(text)
+        guard !cleaned.hasPrefix("["), let object = jsonObject(in: cleaned),
+              let question = (object["question"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !question.isEmpty, object["prompt"] == nil
+        else { return nil }
+        return (question, options(in: object["options"]))
+    }
+
+    /// Short, unique, non-empty option strings (at most 12).
+    static func options(in value: Any?) -> [String] {
+        var seen = Set<String>()
+        return ((value as? [Any]) ?? []).compactMap { item -> String? in
+            let text = ((item as? String) ?? (item as? [String: Any])?["label"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= 80, seen.insert(text.lowercased()).inserted else { return nil }
+            return text
+        }.prefix(12).map { $0 }
     }
 
     // MARK: Helpers

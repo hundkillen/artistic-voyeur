@@ -375,7 +375,7 @@ struct ResultCardView: View {
             Divider()
             if !mods.stack.isEmpty {
                 Button("Apply Stack (\(mods.stackedMods.map(\.name).joined(separator: " → ")))") {
-                    controller.applyStack(mods.stackedMods, to: [result.id], targets: targets.targets, settings: settings)
+                    controller.applyStackAsking(mods.stackedMods, to: [result.id], targets: targets.targets, settings: settings)
                 }
                 Divider()
             }
@@ -404,7 +404,7 @@ struct ResultCardView: View {
     private func modButton(_ mod: QuickMod) -> some View {
         Button {
             mods.recordUse(mod.id)
-            controller.apply(mod, to: [result.id], targets: targets.targets, settings: settings)
+            controller.applyAsking(mod, to: [result.id], targets: targets.targets, settings: settings)
         } label: {
             Label {
                 Text(mod.rating > 0 ? "\(mod.name)  " + String(repeating: "★", count: mod.rating) : mod.name)
