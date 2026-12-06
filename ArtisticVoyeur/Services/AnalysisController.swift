@@ -63,6 +63,18 @@ final class AnalysisController {
         case surprise(Int)
         /// Generating an image, or another long job with its own label.
         case working(String)
+
+        /// Name used in Settings → Usage → Speed.
+        var timingLabel: String {
+            switch self {
+            case .analysis: "Analysis"
+            case .mod(let name, _): "Mod: \(name)"
+            case .chat: "Chat"
+            case .card(let label): "Card: \(label)"
+            case .surprise: "Surprise Me"
+            case .working(let label): label
+            }
+        }
     }
 
     /// Which part of the workspace an error belongs to.
@@ -680,8 +692,10 @@ final class AnalysisController {
 
         let run = UUID()
         currentRun = run
+        let started = ContinuousClock.now
         task = Task {
             defer {
+                UsageLog.shared.finishRun(run, totalSeconds: Self.seconds(since: started))
                 if currentRun == run { finishRun() }
             }
             do {
@@ -689,7 +703,11 @@ final class AnalysisController {
                 for provider in providers {
                     workingWith = provider.kind
                     do {
-                        try await operation(provider, declined)
+                        try await CallContext.$label.withValue(job.timingLabel) {
+                            try await CallContext.$runID.withValue(run) {
+                                try await operation(provider, declined)
+                            }
+                        }
                         return
                     } catch ProviderError.refusal(let kind) {
                         declined.append(kind)
@@ -716,9 +734,17 @@ final class AnalysisController {
         self.job = job
         let run = UUID()
         currentRun = run
+        let started = ContinuousClock.now
         task = Task {
-            defer { if currentRun == run { finishRun() } }
-            do { try await operation() }
+            defer {
+                UsageLog.shared.finishRun(run, totalSeconds: Self.seconds(since: started))
+                if currentRun == run { finishRun() }
+            }
+            do {
+                try await CallContext.$label.withValue(job.timingLabel) {
+                    try await CallContext.$runID.withValue(run) { try await operation() }
+                }
+            }
             catch is CancellationError {}
             catch { if !Task.isCancelled { self.error = PresentedError(error) } }
         }
@@ -1056,8 +1082,10 @@ final class AnalysisController {
         Task {
             defer { organizing.remove(cardID) }
             do {
-                let answer = try await firstAnswer(settings: settings) {
-                    try await $0.complete(instructions: PromptBuilder.organizeInstructions(prompt: prompt))
+                let answer = try await CallContext.$label.withValue("Organize") {
+                    try await firstAnswer(settings: settings) {
+                        try await $0.complete(instructions: PromptBuilder.organizeInstructions(prompt: prompt))
+                    }
                 }
                 guard let object = PromptResponseParser.jsonObject(in: answer),
                       let items = object["phrases"] as? [[String: Any]] else { throw ProviderError.unreadableResponse }
@@ -1132,6 +1160,11 @@ final class AnalysisController {
     func cancelAnalysis() {
         task?.cancel()
         finishRun()
+    }
+
+    static func seconds(since start: ContinuousClock.Instant) -> Double {
+        let d = start.duration(to: .now).components
+        return Double(d.seconds) + Double(d.attoseconds) / 1e18
     }
 
     private func finishRun() {

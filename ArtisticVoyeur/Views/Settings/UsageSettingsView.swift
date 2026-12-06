@@ -103,6 +103,29 @@ struct UsageSettingsView: View {
             }
 
             Section {
+                if log.calls.isEmpty {
+                    Text("Analyze an image or apply a mod and each AI request shows up here with its timing.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(log.calls.prefix(15)) { call in
+                        SpeedRow(call: call)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Speed")
+                    Spacer()
+                    if !log.calls.isEmpty {
+                        Button("Copy") { copySpeedReport() }
+                            .buttonStyle(.borderless).font(.callout)
+                    }
+                }
+            } footer: {
+                Text("Wait is the time the provider took to answer. Total is the whole job, from click to result. Long waits usually come from long answers or hidden reasoning (shown as “thinking”).")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+
+            Section {
                 Button("Reset Usage…", role: .destructive) { confirmingReset = true }
             }
         }
@@ -112,6 +135,18 @@ struct UsageSettingsView: View {
         } message: {
             Text("Prices are kept. This can't be undone.")
         }
+    }
+
+    private func copySpeedReport() {
+        let lines = log.calls.map { call in
+            [call.date.formatted(date: .omitted, time: .standard), call.label, "\(call.provider) \(call.model)",
+             String(format: "wait %.1fs", call.seconds), call.totalSeconds.map { String(format: "total %.1fs", $0) } ?? "",
+             "upload \(call.uploadBytes / 1024)KB", "\(call.instructionChars) chars",
+             "in \(call.inputTokens)", "out \(call.outputTokens)", call.reasoningTokens.map { "thinking \($0)" } ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
 
     private func summary(_ day: UsageLog.Day) -> String {
@@ -133,5 +168,48 @@ struct UsageSettingsView: View {
             .multilineTextAlignment(.trailing)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// One timed AI request in the Speed list.
+private struct SpeedRow: View {
+    let call: UsageLog.Call
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: call.providerKind?.symbol ?? "sparkles")
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(call.label).lineLimit(1)
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(String(format: "%.1f s", call.seconds))
+                    .monospacedDigit()
+                    .fontWeight(.medium)
+                if let total = call.totalSeconds, total - call.seconds > 0.5 {
+                    Text(String(format: "total %.1f s", total))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
+        .help(call.date.formatted(date: .abbreviated, time: .standard))
+    }
+
+    private var details: String {
+        var parts = [call.model]
+        if call.uploadBytes > 50_000 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(call.uploadBytes), countStyle: .file)) }
+        parts.append("\(call.inputTokens.formatted(.number.notation(.compactName))) in")
+        parts.append("\(call.outputTokens.formatted(.number.notation(.compactName))) out")
+        if let reasoning = call.reasoningTokens, reasoning > 0 {
+            parts.append("\(reasoning.formatted(.number.notation(.compactName))) thinking")
+        }
+        return parts.joined(separator: " · ")
     }
 }
