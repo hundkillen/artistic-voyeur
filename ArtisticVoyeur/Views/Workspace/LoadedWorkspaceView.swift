@@ -281,13 +281,15 @@ private struct AnalyzePanel: View {
                     get: { settings.speed(for: settings.activeProvider) },
                     set: { settings.setSpeed($0, for: settings.activeProvider) }
                 )) {
-                    ForEach(ResponseSpeed.allCases) { Text($0.title).tag($0) }
+                    ForEach(ResponseSpeed.allCases) { speed in
+                        Text(speed.title).tag(speed).help(speed.hint(for: settings.activeProvider))
+                    }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
-                .help("Speed for \(settings.activeProvider.displayName): \(settings.effectiveModel(for: settings.activeProvider)). "
-                      + settings.speed(for: settings.activeProvider).hint(for: settings.activeProvider))
+                .help(ResponseSpeed.allCases.map { "\($0.title): \($0.hint(for: settings.activeProvider))" }.joined(separator: "\n")
+                      + "\nNow using \(settings.effectiveModel(for: settings.activeProvider)).")
             }
             .font(.callout)
 

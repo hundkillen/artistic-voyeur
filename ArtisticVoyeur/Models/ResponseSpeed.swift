@@ -20,11 +20,11 @@ enum ResponseSpeed: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .fastest:
             kind == .xAI
-                ? "Uses grok-4.3 with no thinking at all. Quickest answers, like Artistic Visionary."
-                : "Thinks as little as the model allows."
-        case .fast: "Thinks briefly. Quick, and good for most images and mods."
-        case .balanced: "Thinks a bit more. Slower, a little more careful."
-        case .thorough: "Thinks the most. Slowest; for tricky images."
+                ? "Uses grok-4.3 with no thinking. About 5–7 s on Grok; pose direction can miss."
+                : "Thinks as little as the model allows. Quickest; pose direction can miss."
+        case .fast: "Thinks briefly. About 5–7 s on Grok; pose direction can miss."
+        case .balanced: "Thinks a bit more. About 5 s on Grok, and gets the pose right. Recommended."
+        case .thorough: "Thinks the most. About 30 s on Grok; the most accurate pose and details."
         }
     }
 

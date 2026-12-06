@@ -223,6 +223,11 @@ final class SettingsStore {
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
         speeds = defaults.dictionary(forKey: "responseSpeeds") as? [String: String] ?? [:]
+        // Once: Balanced became the default after real timings (Dec 2026); reset the test choices to it.
+        if !defaults.bool(forKey: "speedDefaultBalanced") {
+            speeds = [:]
+            defaults.set(true, forKey: "speedDefaultBalanced")
+        }
         autoFallback = defaults.bool(forKey: "autoFallback")
         tasteful = defaults.bool(forKey: "tasteful")
         let saved = (defaults.stringArray(forKey: "fallbackOrder") ?? []).compactMap(AIProviderKind.init(rawValue:))
@@ -261,9 +266,9 @@ final class SettingsStore {
         modelOverrides[provider.rawValue] = value
     }
 
-    /// Speed per provider; Fast by default.
+    /// Speed per provider; Balanced by default.
     func speed(for kind: AIProviderKind) -> ResponseSpeed {
-        speeds[kind.rawValue].flatMap(ResponseSpeed.init(rawValue:)) ?? .fast
+        speeds[kind.rawValue].flatMap(ResponseSpeed.init(rawValue:)) ?? .balanced
     }
 
     func setSpeed(_ speed: ResponseSpeed, for kind: AIProviderKind) {
