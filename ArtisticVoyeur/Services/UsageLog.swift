@@ -26,14 +26,14 @@ final class UsageLog {
         days = AppFiles.load([Day].self, from: Self.fileName) ?? []
     }
 
-    private static let formatter: DateFormatter = {
+    nonisolated private static let formatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
 
-    static func dayKey(_ date: Date = Date()) -> String { formatter.string(from: date) }
+    nonisolated static func dayKey(_ date: Date = Date()) -> String { formatter.string(from: date) }
 
     private func update(_ provider: AIProviderKind, _ change: (inout Day) -> Void) {
         let key = Self.dayKey()
@@ -62,4 +62,9 @@ final class UsageLog {
     }
 
     func reset() { days = [] }
+
+    /// Day keys of the given month prefix ("2026-12") that have usage, sorted.
+    func dayKeys(in month: String) -> [String] {
+        Array(Set(days.map(\.date).filter { $0.hasPrefix(month) })).sorted()
+    }
 }

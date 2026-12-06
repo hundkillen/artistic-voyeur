@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsTab: String {
-    case general, providers, targets, mods, negatives, traits, referenceTags, analysisPrompt, cardPrompts
+    case general, providers, usage, targets, mods, negatives, traits, referenceTags, analysisPrompt, cardPrompts
     static let storageKey = "settingsTab"
 }
 
@@ -15,6 +15,9 @@ struct SettingsView: View {
             }
             Tab("Providers", systemImage: "key", value: SettingsTab.providers) {
                 ProvidersSettingsView()
+            }
+            Tab("Usage", systemImage: "chart.bar", value: SettingsTab.usage) {
+                UsageSettingsView()
             }
             Tab("Targets", systemImage: "scope", value: SettingsTab.targets) {
                 TargetsSettingsView()

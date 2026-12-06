@@ -150,6 +150,15 @@ final class SettingsStore {
 
     func price(_ key: String) -> Double? { prices[key] }
 
+    /// Estimated USD for a usage total (nil parts are skipped when a price is unknown).
+    func cost(of day: UsageLog.Day, provider: AIProviderKind) -> Double {
+        let p = provider.rawValue
+        let input = Double(day.inputTokens) / 1_000_000 * (price("\(p).input") ?? 0)
+        let output = Double(day.outputTokens) / 1_000_000 * (price("\(p).output") ?? 0)
+        let images = Double(day.images) * (price("\(p).image") ?? 0)
+        return input + output + images
+    }
+
     /// Whether the History sidebar is visible. Hidden by default; remembered.
     var showHistory: Bool {
         didSet { defaults.set(showHistory, forKey: "showHistory") }
@@ -183,7 +192,14 @@ final class SettingsStore {
         imageProvider = AIProviderKind(rawValue: defaults.string(forKey: "imageProvider") ?? "") ?? .xAI
         imageModels = defaults.dictionary(forKey: "imageModels") as? [String: String] ?? [:]
         // xAI lists $0.04 per generated image (docs.x.ai, image generation). Other prices: set them yourself.
-        prices = defaults.dictionary(forKey: "prices") as? [String: Double] ?? ["xAI.image": 0.04]
+        // Starting prices (USD; per image, or per 1M tokens) from public listings in Dec 2026. Editable in Settings → Usage.
+        let starting: [String: Double] = [
+            "xAI.image": 0.04,
+            "claude.input": 4, "claude.output": 20,
+            "openAI.input": 8, "openAI.output": 40,
+            "xAI.input": 2, "xAI.output": 6,
+        ]
+        prices = starting.merging(defaults.dictionary(forKey: "prices") as? [String: Double] ?? [:]) { _, saved in saved }
         imageQuality = defaults.string(forKey: "imageQuality") ?? "low"
         privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
         lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true

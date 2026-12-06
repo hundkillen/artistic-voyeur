@@ -48,6 +48,7 @@
 		814D87BA3D8296ED7A92A933 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 02DC936E0C61693E2541658A /* AppIcon.icon */; };
 		81724B7838FCA49D5480EA54 /* QuickModsBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B99CB44D99E83E588114FD /* QuickModsBar.swift */; };
 		81D24679C413DDC2701B80E5 /* TimelinePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22417CC1516D3B7ECFA70C82 /* TimelinePanel.swift */; };
+		876388FF08D98CBFA67448BF /* UsageSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C89F80A3762D425CD2390F /* UsageSettingsView.swift */; };
 		8CB016336A91C2F2E1F290FF /* ChatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1F4016DADB7236A768DD9A /* ChatPanel.swift */; };
 		8EDE65A425C9D354B4C7714A /* Languages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF97EA790F0CFE8665B0CD3 /* Languages.swift */; };
 		8EEF4466CDDC4F975F6B9FDE /* NegativesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C49111C46085BB81915B1361 /* NegativesSettingsView.swift */; };
@@ -152,6 +153,7 @@
 		A7653CDF14507F151F28E7F4 /* CharacterCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterCardView.swift; sourceTree = "<group>"; };
 		ACB6A13DB399CF62F557A878 /* UsageLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLog.swift; sourceTree = "<group>"; };
 		B056DB215003417F2AB0D28C /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
+		B5C89F80A3762D425CD2390F /* UsageSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageSettingsView.swift; sourceTree = "<group>"; };
 		B63DCD375B4DB38921B8E23B /* CharacterStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterStore.swift; sourceTree = "<group>"; };
 		BAB875ADD82B2848284DC2C1 /* ReferencePayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferencePayload.swift; sourceTree = "<group>"; };
 		C49111C46085BB81915B1361 /* NegativesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NegativesSettingsView.swift; sourceTree = "<group>"; };
@@ -372,6 +374,7 @@
 				6DCC5D9113448B43316A5364 /* ProvidersSettingsView.swift */,
 				F806FA42F2E2874FBDA7B18E /* SettingsView.swift */,
 				425799AD1AB5391D400193A2 /* TargetsSettingsView.swift */,
+				B5C89F80A3762D425CD2390F /* UsageSettingsView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -543,6 +546,7 @@
 				81D24679C413DDC2701B80E5 /* TimelinePanel.swift in Sources */,
 				CAD2A142B64C13FFE367AFC8 /* TraitStore.swift in Sources */,
 				A490B93F13D432F7DCE1D99E /* UsageLog.swift in Sources */,
+				876388FF08D98CBFA67448BF /* UsageSettingsView.swift in Sources */,
 				587DD01BE3E8840A10FEBF85 /* VariationsSheet.swift in Sources */,
 				06A25CD72DF3251E32916F48 /* VisionProvider.swift in Sources */,
 				F7858DF28A386C9C2D9CC1B8 /* WordDiff.swift in Sources */,
