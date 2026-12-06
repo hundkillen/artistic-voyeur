@@ -15,7 +15,7 @@ enum SettingsTransfer {
         "activeProvider", "modelOverrides", "autoFallback", "fallbackOrder", "tasteful", "analysisGuidance",
         "assistantName", "chatProvider", "chatSeesImage", "cardPrompts", "cardLanguage", "translateTags",
         "analysisLanguage", "cardCreator", "imageProvider", "imageModels", "imageQuality", "prices",
-        "showHistory", "privateHistory", "lockHistory", "globalShortcut", "lastCameraSetup", "midjourneyParams",
+        "showHistory", "privateHistory", "lockHistory", "globalShortcut", "hotKey", "showMenuBarIcon", "lastCameraSetup", "midjourneyParams",
         "promptViewMode", "modMinRating", "modSort", "variationCount", "variationWild", "expandShortIdeas",
         "animateTarget", "animateMotion", "animateCamera", "animateSeconds", "animateSound",
     ]

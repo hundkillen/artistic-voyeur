@@ -80,12 +80,19 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                Toggle("Analyze clipboard image with ⌃⌥⌘A from any app", isOn: $settings.globalShortcut)
-                    .onChange(of: settings.globalShortcut) { QuickAnalyze.shared.setHotKey(enabled: settings.globalShortcut) }
+                Toggle("Menu bar icon (Analyze Copied Image)", isOn: $settings.showMenuBarIcon)
+                Toggle("Shortcut for the copied image, from any app", isOn: $settings.globalShortcut)
+                    .onChange(of: settings.globalShortcut) { QuickAnalyze.shared.setHotKey(enabled: settings.globalShortcut, shortcut: settings.hotKey) }
+                if settings.globalShortcut {
+                    LabeledContent("Shortcut") {
+                        ShortcutRecorder(shortcut: $settings.hotKey)
+                    }
+                    .onChange(of: settings.hotKey) { QuickAnalyze.shared.setHotKey(enabled: settings.globalShortcut, shortcut: settings.hotKey) }
+                }
             } header: {
                 Text("Quick analyze")
             } footer: {
-                Text("You can also right-click an image (Finder, Safari, Preview…) → Services → Analyze in Artistic Voyeur. If it isn't listed, turn it on in System Settings → Keyboard → Keyboard Shortcuts → Services.")
+                Text("In Chrome: install the small extension in the project's ChromeExtension folder, then right-click any image → Analyze in Artistic Voyeur. In Finder or Preview: right-click → Services → Analyze in Artistic Voyeur.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

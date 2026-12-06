@@ -36,6 +36,21 @@ struct ArtisticVoyeurApp: App {
             AppCommands(controller: controller, targets: targets, settings: settings)
         }
 
+        MenuBarExtra("Artistic Voyeur", systemImage: "eye", isInserted: Binding(
+            get: { settings.showMenuBarIcon }, set: { settings.showMenuBarIcon = $0 }
+        )) {
+            Button("Analyze Copied Image") { QuickAnalyze.shared.analyzeClipboard() }
+            Button("Analyze Folder…") {
+                NSApp.activate()
+                controller.isBatchPresented = true
+            }
+            Divider()
+            Button("Open Artistic Voyeur") {
+                NSApp.activate()
+                NSApp.windows.first { $0.title == "Artistic Voyeur" }?.makeKeyAndOrderFront(nil)
+            }
+        }
+
         Settings {
             SettingsView()
                 .environment(targets)

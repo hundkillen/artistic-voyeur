@@ -35,7 +35,7 @@ struct ContentView: View {
         }
         // Images opened from Finder ("Open With") or dropped on the Dock icon.
         .onOpenURL { url in
-            if url.isFileURL { controller.load(url: url) }
+            if url.isFileURL { controller.load(url: url) } else { QuickAnalyze.shared.handle(url) }
         }
         .background(PasteImageMonitor { controller.pasteFromClipboard() })
         .overlay(alignment: .bottom) {

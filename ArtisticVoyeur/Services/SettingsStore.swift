@@ -174,9 +174,18 @@ final class SettingsStore {
         didSet { defaults.set(lockHistory, forKey: "lockHistory") }
     }
 
-    /// ⌃⌥⌘A anywhere analyzes the image on the clipboard.
+    /// The global shortcut analyzes the image on the clipboard.
     var globalShortcut: Bool {
         didSet { defaults.set(globalShortcut, forKey: "globalShortcut") }
+    }
+
+    var hotKey: HotKey {
+        didSet { if let data = try? JSONEncoder().encode(hotKey) { defaults.set(data, forKey: "hotKey") } }
+    }
+
+    /// Menu bar icon with "Analyze Copied Image".
+    var showMenuBarIcon: Bool {
+        didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon") }
     }
 
     init() {
@@ -204,6 +213,8 @@ final class SettingsStore {
         privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
         lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true
         globalShortcut = defaults.object(forKey: "globalShortcut") as? Bool ?? true
+        hotKey = (defaults.data(forKey: "hotKey")).flatMap { try? JSONDecoder().decode(HotKey.self, from: $0) } ?? .default
+        showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]

@@ -1,8 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// "Analyze in Artistic Voyeur" from anywhere: the Services / right-click menu and a global shortcut
-/// (⌃⌥⌘A analyzes the image on the clipboard).
+/// "Analyze in Artistic Voyeur" from anywhere: the browser right-click menu (artisticvoyeur:// links from the
+/// Chrome extension), the Services menu, the menu bar icon and a global shortcut (default ⌃⌥A) for the
+/// image on the clipboard.
 @MainActor
 final class QuickAnalyze: NSObject {
     static let shared = QuickAnalyze()
@@ -19,7 +20,7 @@ final class QuickAnalyze: NSObject {
         self.settings = settings
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
-        setHotKey(enabled: settings.globalShortcut)
+        setHotKey(enabled: settings.globalShortcut, shortcut: settings.hotKey)
     }
 
     // MARK: Services menu
@@ -36,7 +37,7 @@ final class QuickAnalyze: NSObject {
 
     // MARK: Global shortcut
 
-    func setHotKey(enabled: Bool) {
+    func setHotKey(enabled: Bool, shortcut: HotKey) {
         if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
         guard enabled else { return }
         if handler == nil {
@@ -47,8 +48,7 @@ final class QuickAnalyze: NSObject {
             }, 1, &spec, nil, &handler)
         }
         let id = EventHotKeyID(signature: OSType(0x4156_4F59), id: 1) // "AVOY"
-        RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(controlKey | optionKey | cmdKey), id,
-                            GetApplicationEventTarget(), 0, &hotKey)
+        RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers, id, GetApplicationEventTarget(), 0, &hotKey)
     }
 
     func analyzeClipboard() {
@@ -58,6 +58,33 @@ final class QuickAnalyze: NSObject {
             return
         }
         analyze(data)
+    }
+
+    // MARK: Links from the browser extension
+
+    /// artisticvoyeur://analyze?url=<image URL>: downloads the image and analyzes it.
+    func handle(_ url: URL) {
+        guard url.scheme == "artisticvoyeur",
+              let item = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" }),
+              let value = item.value, let imageURL = URL(string: value),
+              ["http", "https", "data"].contains(imageURL.scheme?.lowercased() ?? "")
+        else { return }
+        NSApp.activate()
+        Task {
+            do {
+                var request = URLRequest(url: imageURL, timeoutInterval: 30)
+                request.setValue("image/*", forHTTPHeaderField: "Accept")
+                let (data, _) = try await URLSession.shared.data(for: request)
+                guard data.count < 40_000_000, NSImage(data: data) != nil else { throw ImageLoadError.unreadable }
+                let name = imageURL.scheme == "data" ? nil : imageURL.lastPathComponent
+                analyze((data, name))
+            } catch {
+                controller?.error = PresentedError(
+                    title: "Couldn't download that image",
+                    suggestion: "The site may block downloads. Right-click the image → Copy Image, then use the menu bar icon → Analyze Copied Image."
+                )
+            }
+        }
     }
 
     // MARK: Shared
