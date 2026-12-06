@@ -88,7 +88,8 @@ enum ImageProcessor {
             archive: archive,
             pixelWidth: width,
             pixelHeight: height,
-            sourceName: name
+            sourceName: name,
+            camera: CameraInfo(properties: props)
         )
     }
 

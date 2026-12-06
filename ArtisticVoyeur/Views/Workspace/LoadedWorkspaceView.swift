@@ -160,6 +160,10 @@ private struct ImagePreview: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
+            if let camera = image.camera {
+                CameraInfoChip(camera: camera)
+            }
+
             PaletteStrip(image: image)
 
             if controller.workspaceTab == .prompts {
@@ -502,5 +506,34 @@ private struct FocusRegionControls: View {
             Spacer(minLength: 0)
         }
         .controlSize(.small)
+    }
+}
+
+/// Small chip with the photo's camera settings (read on-device from EXIF and passed to the analysis as facts).
+private struct CameraInfoChip: View {
+    let camera: CameraInfo
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "camera.aperture")
+                .foregroundStyle(.tint)
+            if let name = camera.camera {
+                Text(name).fontWeight(.medium).lineLimit(1)
+            }
+            if !camera.settingsLine.isEmpty {
+                Text(camera.settingsLine)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.regularMaterial, in: .capsule)
+        .overlay(Capsule().strokeBorder(.quaternary))
+        .help(camera.details + "\n\nRead from the photo’s EXIF and given to the AI as facts.")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Camera data: " + camera.details.replacingOccurrences(of: "\n", with: ", "))
     }
 }

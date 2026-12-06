@@ -51,6 +51,7 @@
 		81724B7838FCA49D5480EA54 /* QuickModsBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B99CB44D99E83E588114FD /* QuickModsBar.swift */; };
 		81D24679C413DDC2701B80E5 /* TimelinePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22417CC1516D3B7ECFA70C82 /* TimelinePanel.swift */; };
 		876388FF08D98CBFA67448BF /* UsageSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C89F80A3762D425CD2390F /* UsageSettingsView.swift */; };
+		89C6D976DAA844C5CE4AC23E /* CameraInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3CE0CE04FCC5F8435FA7B48 /* CameraInfo.swift */; };
 		8B9AFAD90235C3D61161EC7C /* HotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = C52261B7E87C4CC61105E864 /* HotKey.swift */; };
 		8CB016336A91C2F2E1F290FF /* ChatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1F4016DADB7236A768DD9A /* ChatPanel.swift */; };
 		8EDE65A425C9D354B4C7714A /* Languages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF97EA790F0CFE8665B0CD3 /* Languages.swift */; };
@@ -188,6 +189,7 @@
 		F237019F0F1EA95EE8152F2D /* TargetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetStore.swift; sourceTree = "<group>"; };
 		F27C903E3339962CF2045A8B /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
 		F2DF802DEA6636D386896A1C /* ArtisticVoyeurApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtisticVoyeurApp.swift; sourceTree = "<group>"; };
+		F3CE0CE04FCC5F8435FA7B48 /* CameraInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraInfo.swift; sourceTree = "<group>"; };
 		F4B0C6B763678574D635E391 /* ModsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsSettingsView.swift; sourceTree = "<group>"; };
 		F5BD54A7AA9C422F238C0546 /* CameraSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSetup.swift; sourceTree = "<group>"; };
 		F6F2DA4A8D0FFF2ACDD6329E /* AnimateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimateSheet.swift; sourceTree = "<group>"; };
@@ -240,6 +242,7 @@
 			isa = PBXGroup;
 			children = (
 				887F07C42A4D29647C022B72 /* AIProviderKind.swift */,
+				F3CE0CE04FCC5F8435FA7B48 /* CameraInfo.swift */,
 				F5BD54A7AA9C422F238C0546 /* CameraSetup.swift */,
 				365FDF15BA0967E37E90FE85 /* CharacterCard.swift */,
 				F27C903E3339962CF2045A8B /* ChatMessage.swift */,
@@ -500,6 +503,7 @@
 				C63DA911D91D79A37EA04C1E /* BatchRunner.swift in Sources */,
 				ECFA4D31EB457950E684DDE0 /* BatchSheet.swift in Sources */,
 				D136BFFD73EADDF6DCAB7ECA /* BrowserTabs.swift in Sources */,
+				89C6D976DAA844C5CE4AC23E /* CameraInfo.swift in Sources */,
 				766FCC99F0220732582DB428 /* CameraSetup.swift in Sources */,
 				CB6616EE7B017DACDD4C8B0D /* CameraSheet.swift in Sources */,
 				D01AC2E7EEB6044099F44318 /* CardPromptsSettingsView.swift in Sources */,

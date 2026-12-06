@@ -21,6 +21,8 @@ struct LoadedImage: Identifiable, @unchecked Sendable {
     let pixelWidth: Int
     let pixelHeight: Int
     let sourceName: String?
+    /// Camera settings from the file's EXIF, when it has them.
+    var camera: CameraInfo? = nil
 
     var aspectRatio: AspectRatio { AspectRatio(width: pixelWidth, height: pixelHeight) }
 }

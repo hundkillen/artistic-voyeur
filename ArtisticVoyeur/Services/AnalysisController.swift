@@ -484,7 +484,7 @@ final class AnalysisController {
         entryTasteful = settings.tasteful
 
         let (parts, focusNote) = Self.focusParts(for: image, region: focusRegion, only: focusOnly)
-        let fullInstructions = instructions + focusNote
+        let fullInstructions = instructions + focusNote + (image.camera?.analysisNote ?? "")
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
             let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
