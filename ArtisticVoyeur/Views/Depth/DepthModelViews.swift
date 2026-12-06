@@ -92,6 +92,7 @@ struct DepthThumbnail: View {
     let image: CGImage
     var side: CGFloat = 72
     var name = "Depth Map"
+    @Environment(AnalysisController.self) private var controller
 
     var body: some View {
         Image(decorative: image, scale: 1)
@@ -101,9 +102,30 @@ struct DepthThumbnail: View {
             .clipShape(.rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
             .contextMenu {
+                Button("Save to Depth Library") { saveToLibrary() }
                 Button("Export PNG…") { PNGExport.save(ReferenceVision.pngData(image), name: name) }
             }
-            .help("Depth map made on this Mac (brighter = closer). Right-click to export it as PNG, e.g. for ControlNet.")
+            .help("Depth map made on this Mac (brighter = closer). Right-click to save it to the Depth Library or export it as PNG.")
+    }
+
+    func saveToLibrary() {
+        let source = name.hasSuffix(" depth") ? String(name.dropLast(6)) : name
+        DepthLibraryActions.save(ReferenceVision.pngData(image), sourceName: source, controller: controller)
+    }
+}
+
+@MainActor
+enum DepthLibraryActions {
+    /// Saves a map to the Depth Library and says how it went.
+    static func save(_ png: Data?, sourceName: String, controller: AnalysisController) {
+        guard let png else { return }
+        let message: String? = switch DepthLibrary.shared.save(png: png, sourceName: sourceName) {
+        case .saved: "Saved to the Depth Library"
+        case .alreadyThere: "Already in the Depth Library"
+        case .failed: "Couldn't save to the Depth Library"
+        case .cancelled: nil
+        }
+        if let message { controller.showToast(.init(message: message, entryID: nil)) }
     }
 }
 

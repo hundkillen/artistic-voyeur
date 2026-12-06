@@ -100,6 +100,11 @@ private struct ReferenceTile: View {
                         .clipShape(.rect(cornerRadius: 14))
                         .contextMenu {
                             if reference.aspects.contains(ReferenceAspects.depth) {
+                                Button("Save to Depth Library") {
+                                    DepthLibraryActions.save(controller.referencePNG(reference.id),
+                                                             sourceName: (reference.sourceName ?? "Reference").replacingOccurrences(of: " depth.png", with: ""),
+                                                             controller: controller)
+                                }
                                 Button("Export Depth Map PNG…") {
                                     PNGExport.save(controller.referencePNG(reference.id),
                                                    name: ((reference.sourceName ?? "Depth Map") as NSString).deletingPathExtension)

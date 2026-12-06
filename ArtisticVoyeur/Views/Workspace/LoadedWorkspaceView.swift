@@ -178,6 +178,17 @@ private struct ImagePreview: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if let map = controller.mainDepthMap {
+                        Spacer(minLength: 0)
+                        Button {
+                            DepthLibraryActions.save(ReferenceVision.pngData(map), sourceName: image.sourceName ?? "Image", controller: controller)
+                        } label: {
+                            Label("Save", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help("Save this depth map to the Depth Library")
+                    }
                 }
                 .transition(.opacity)
             }

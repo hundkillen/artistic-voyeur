@@ -200,6 +200,24 @@ final class DepthLibrary {
         saveIndex()
     }
 
+    enum SaveResult { case saved, alreadyThere, cancelled, failed }
+
+    /// Saves one map made elsewhere in the app (at Analyze or on a reference). Asks for the library folder the
+    /// first time; an identical map from the same source is not saved twice.
+    func save(png: Data, sourceName: String?) -> SaveResult {
+        if folder == nil, !chooseFolder() { return .cancelled }
+        let duplicate = items.contains { item in
+            item.sourceName == sourceName && withFolder({ (try? Data(contentsOf: $0.appending(path: item.file))) == png }) == true
+        }
+        if duplicate { return .alreadyThere }
+        do {
+            try add(png: png, sourceName: sourceName, sourcePath: nil, sourceModified: nil)
+            return .saved
+        } catch {
+            return .failed
+        }
+    }
+
     /// Copies depth PNGs you already have into the library.
     func importMaps() {
         let panel = NSOpenPanel()
