@@ -48,7 +48,7 @@ struct ResponsesAPIProvider: VisionProvider {
             let input = usage["input_tokens"] as? Int ?? 0, output = usage["output_tokens"] as? Int ?? 0
             await UsageLog.shared.recordText(provider: kind, input: input, output: output)
         }
-        await logCall(waited: waited, uploadBytes: request.httpBody?.count ?? 0, instructions: instructions, usage: json["usage"] as? [String: Any])
+        await logCall(waited: waited, body: request.httpBody, instructions: instructions, usage: json["usage"] as? [String: Any])
         var texts: [String] = []
         var refused = false
         for item in json["output"] as? [[String: Any]] ?? [] where item["type"] as? String == "message" {

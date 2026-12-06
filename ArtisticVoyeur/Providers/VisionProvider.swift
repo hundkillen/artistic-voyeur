@@ -62,11 +62,16 @@ enum ProviderFactory {
 
 extension VisionProvider {
     /// Times one request in Settings → Usage → Speed (and the "timing" log).
-    func logCall(waited: Duration, uploadBytes: Int, instructions: String, usage: [String: Any]?) async {
+    func logCall(waited: Duration, body: Data?, instructions: String, usage: [String: Any]?) async {
         let seconds = Double(waited.components.seconds) + Double(waited.components.attoseconds) / 1e18
+        // Read model and effort back from the request that was actually sent.
+        let sent = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let sentModel = sent["model"] as? String ?? model
+        let sentEffort = ((sent["reasoning"] ?? sent["output_config"]) as? [String: Any])?["effort"] as? String
+        let uploadBytes = body?.count ?? 0
         let details = usage?["output_tokens_details"] as? [String: Any]
         let call = UsageLog.Call(
-            label: CallContext.label, provider: kind.rawValue, model: model, effort: effort, seconds: seconds,
+            label: CallContext.label, provider: kind.rawValue, model: sentModel, effort: sentEffort, seconds: seconds,
             uploadBytes: uploadBytes, instructionChars: instructions.count,
             inputTokens: usage?["input_tokens"] as? Int ?? 0, outputTokens: usage?["output_tokens"] as? Int ?? 0,
             reasoningTokens: details?["reasoning_tokens"] as? Int, runID: CallContext.runID

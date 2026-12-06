@@ -272,11 +272,26 @@ private struct AnalyzePanel: View {
                 .help("Analyze the image (⌘↩)")
             }
 
-            HStack(spacing: 4) {
-                Image(systemName: settings.activeProvider.symbol)
-                Text("\(settings.activeProvider.displayName) · \(settings.speed(for: settings.activeProvider).title)")
+            HStack(spacing: 8) {
+                Label(settings.activeProvider.displayName, systemImage: settings.activeProvider.symbol)
                     .lineLimit(1)
-                    .help(settings.effectiveModel(for: settings.activeProvider))
+                    .fixedSize()
+                    .foregroundStyle(.secondary)
+                Picker("Speed", selection: Binding(
+                    get: { settings.speed(for: settings.activeProvider) },
+                    set: { settings.setSpeed($0, for: settings.activeProvider) }
+                )) {
+                    ForEach(ResponseSpeed.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .help("Speed for \(settings.activeProvider.displayName): \(settings.effectiveModel(for: settings.activeProvider)). "
+                      + settings.speed(for: settings.activeProvider).hint(for: settings.activeProvider))
+            }
+            .font(.callout)
+
+            HStack(spacing: 4) {
                 Spacer()
                 if controller.image != nil {
                     Button {

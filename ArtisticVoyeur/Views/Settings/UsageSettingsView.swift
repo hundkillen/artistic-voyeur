@@ -84,13 +84,26 @@ struct UsageSettingsView: View {
             }
 
             Section {
-                ForEach(AIProviderKind.allCases) { kind in
-                    LabeledContent(kind.displayName) {
-                        HStack(spacing: 8) {
-                            priceField("\(kind.rawValue).input", label: "in")
-                            priceField("\(kind.rawValue).output", label: "out")
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+                    GridRow {
+                        Text("")
+                        ForEach(["Input $/1M", "Output $/1M", "Image $"], id: \.self) { title in
+                            Text(title)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .gridColumnAlignment(.trailing)
+                        }
+                    }
+                    ForEach(AIProviderKind.allCases) { kind in
+                        GridRow {
+                            Label(kind.displayName, systemImage: kind.symbol)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            priceField("\(kind.rawValue).input", label: "\(kind.displayName) input price")
+                            priceField("\(kind.rawValue).output", label: "\(kind.displayName) output price")
                             if ImageGenerator.supported.contains(kind) {
-                                priceField("\(kind.rawValue).image", label: "image")
+                                priceField("\(kind.rawValue).image", label: "\(kind.displayName) image price")
+                            } else {
+                                Text("–").foregroundStyle(.tertiary).frame(width: 72, alignment: .trailing)
                             }
                         }
                     }
@@ -159,15 +172,14 @@ struct UsageSettingsView: View {
 
     private func priceField(_ key: String, label: String) -> some View {
         @Bindable var settings = settings
-        return HStack(spacing: 3) {
-            TextField(label, value: Binding(
-                get: { settings.price(key) },
-                set: { settings.prices[key] = $0 }
-            ), format: .number.precision(.fractionLength(0...3)), prompt: Text("–"))
-            .frame(width: 56)
-            .multilineTextAlignment(.trailing)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
+        return TextField(label, value: Binding(
+            get: { settings.price(key) },
+            set: { settings.prices[key] = $0 }
+        ), format: .number.precision(.fractionLength(0...3)), prompt: Text("–"))
+        .labelsHidden()
+        .frame(width: 72)
+        .multilineTextAlignment(.trailing)
+        .accessibilityLabel(label)
     }
 }
 
