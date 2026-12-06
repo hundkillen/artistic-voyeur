@@ -200,10 +200,11 @@ final class AnalysisController {
 
     // MARK: Loading images
 
-    func load(_ source: ImageImporter.Source) {
+    @discardableResult
+    func load(_ source: ImageImporter.Source) -> Task<Void, Never> {
         isLoadingImage = true
         error = nil
-        Task {
+        return Task {
             defer { isLoadingImage = false }
             do {
                 let (loaded, cardJSON) = try await Task.detached(priority: .userInitiated) {

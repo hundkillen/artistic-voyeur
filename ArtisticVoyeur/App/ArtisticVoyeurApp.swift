@@ -29,6 +29,7 @@ struct ArtisticVoyeurApp: App {
                 .environment(aspects)
                 .environment(characters)
                 .frame(minWidth: 860, minHeight: 580)
+                .onAppear { QuickAnalyze.shared.configure(controller: controller, targets: targets, settings: settings) }
         }
         .defaultSize(width: 1240, height: 820)
         .commands {

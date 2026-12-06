@@ -165,6 +165,11 @@ final class SettingsStore {
         didSet { defaults.set(lockHistory, forKey: "lockHistory") }
     }
 
+    /// ⌃⌥⌘A anywhere analyzes the image on the clipboard.
+    var globalShortcut: Bool {
+        didSet { defaults.set(globalShortcut, forKey: "globalShortcut") }
+    }
+
     init() {
         cardPrompts = defaults.dictionary(forKey: "cardPrompts") as? [String: String] ?? [:]
         cardLanguage = defaults.string(forKey: "cardLanguage") ?? "Svenska"
@@ -182,6 +187,7 @@ final class SettingsStore {
         imageQuality = defaults.string(forKey: "imageQuality") ?? "low"
         privateHistory = defaults.object(forKey: "privateHistory") as? Bool ?? true
         lockHistory = defaults.object(forKey: "lockHistory") as? Bool ?? true
+        globalShortcut = defaults.object(forKey: "globalShortcut") as? Bool ?? true
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]

@@ -39,5 +39,31 @@
 	<string>public.app-category.graphics-design</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Artistic Voyeur switches to your open Grok or ChatGPT tab instead of opening a new one each time. It never reads or changes the page.</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Analyze in Artistic Voyeur</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>analyzeImage</string>
+			<key>NSPortName</key>
+			<string>Artistic Voyeur</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.image</string>
+				<string>public.tiff</string>
+				<string>public.png</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

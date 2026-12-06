@@ -64,6 +64,17 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                Toggle("Analyze clipboard image with ⌃⌥⌘A from any app", isOn: $settings.globalShortcut)
+                    .onChange(of: settings.globalShortcut) { QuickAnalyze.shared.setHotKey(enabled: settings.globalShortcut) }
+            } header: {
+                Text("Quick analyze")
+            } footer: {
+                Text("You can also right-click an image (Finder, Safari, Preview…) → Services → Analyze in Artistic Voyeur. If it isn't listed, turn it on in System Settings → Keyboard → Keyboard Shortcuts → Services.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 TextField("Assistant name", text: $settings.assistantName, prompt: Text("Tom"))
                 TextField("Character card creator", text: $settings.cardCreator, prompt: Text("Your name for exported cards"))
                 Toggle("Let \(settings.displayAssistantName) see the image when chatting", isOn: $settings.chatSeesImage)

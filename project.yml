@@ -27,6 +27,14 @@ targets:
         CFBundleDisplayName: Artistic Voyeur
         LSApplicationCategoryType: public.app-category.graphics-design
         NSAppleEventsUsageDescription: Artistic Voyeur switches to your open Grok or ChatGPT tab instead of opening a new one each time. It never reads or changes the page.
+        NSServices:
+          - NSMenuItem:
+              default: Analyze in Artistic Voyeur
+            NSMessage: analyzeImage
+            NSPortName: Artistic Voyeur
+            NSSendTypes: [public.image, public.tiff, public.png]
+            NSSendFileTypes: [public.image]
+            NSRequiredContext: {}
         CFBundleDocumentTypes:
           - CFBundleTypeName: Image
             CFBundleTypeRole: Viewer
