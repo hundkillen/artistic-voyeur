@@ -89,7 +89,20 @@ final class AnalysisController {
     /// What the right-hand inspector shows.
     enum InspectorMode: String { case chat, timeline }
 
-    private(set) var image: LoadedImage?
+    private(set) var image: LoadedImage? {
+        didSet {
+            if oldValue?.id != image?.id { focusRegion = nil; focusOnly = false; isDrawingFocus = false }
+        }
+    }
+
+    // MARK: Focus area
+
+    /// A part of the main image to emphasize (normalized, top-left origin). nil = the whole image.
+    var focusRegion: CGRect?
+    /// Send only the focus area instead of the whole image with the area as a close-up.
+    var focusOnly = false
+    /// The image is in "draw a box" mode.
+    var isDrawingFocus = false
     /// The typed prompt a text session started from (nil for image sessions).
     private(set) var sourceText: String?
     var startMode: StartMode = .image
@@ -470,14 +483,53 @@ final class AnalysisController {
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
+        let (parts, focusNote) = Self.focusParts(for: image, region: focusRegion, only: focusOnly)
+        let fullInstructions = instructions + focusNote
+
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
-            let reply = try await provider.analyze(image: image.encoded, instructions: instructions)
+            let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: enabled)
             guard let self else { return }
             self.mergeAnalysis(parsed, provider: provider.kind, declined: declined)
         }
         if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
+    }
+
+    /// What to send for the main image: the whole image (+ a close-up of the focus area), or only the area.
+    static func focusParts(for image: LoadedImage, region: CGRect?, only: Bool) -> ([ImagePart], String) {
+        let whole = [ImagePart(caption: nil, image: image.encoded)]
+        guard let region, region.width > 0.02, region.height > 0.02,
+              let source = CGImageSourceCreateWithData(image.archive as CFData, nil),
+              // Upright (EXIF orientation applied), like the preview the box was drawn on.
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: ImageProcessor.archiveLongSide,
+              ] as CFDictionary),
+              let crop = ReferencePayload.crop(cg, region, maxSide: Double(ImageProcessor.maxLongSide)),
+              let data = ReferencePayload.jpeg(crop)
+        else { return (whole, "") }
+        let close = EncodedImage(data: data, mediaType: "image/jpeg")
+        let w = Int(Double(image.pixelWidth) * region.width), h = Int(Double(image.pixelHeight) * region.height)
+        let ratio = AspectRatio(width: w, height: h)
+        if only {
+            return ([ImagePart(caption: nil, image: close)], """
+
+
+            Focus area: this image is a crop of a larger photo, \(w)×\(h) pixels, aspect ratio \(ratio) \
+            (\(ratio.orientation)). Describe and frame the prompts for this crop only, with this aspect ratio \
+            instead of the size given above.
+            """)
+        }
+        let pct = { (v: CGFloat) in Int((v * 100).rounded()) }
+        return (whole + [ImagePart(caption: "Image 2: a close-up of the focus area (from \(pct(region.minX))% to \(pct(region.maxX))% across and \(pct(region.minY))% to \(pct(region.maxY))% down the image above).", image: close)], """
+
+
+        Focus area: the second image is a close-up of the part the user cares about most. Describe that area \
+        in extra detail and make it the clear emphasis of every prompt, while still describing the whole scene \
+        of the first image. Write the prompts for the first (whole) image.
+        """)
     }
 
     /// Keeps each card's identity and history when the same target is analyzed again.

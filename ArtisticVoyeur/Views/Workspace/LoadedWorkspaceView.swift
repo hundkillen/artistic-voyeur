@@ -140,9 +140,12 @@ private struct ImagePreview: View {
             Image(nsImage: image.preview)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 440, alignment: .leading)
+                .overlay { FocusRegionOverlay() }
                 .clipShape(.rect(cornerRadius: 18))
+                .frame(maxWidth: .infinity, maxHeight: 440, alignment: .leading)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+
+            FocusRegionControls()
 
             HStack(spacing: 6) {
                 Text(image.sourceName ?? "Pasted image")
@@ -378,5 +381,126 @@ private struct PaletteStrip: View {
         .onChange(of: copiedHex) {
             Task { try? await Task.sleep(for: .seconds(1.2)); copiedHex = nil }
         }
+    }
+}
+
+/// Draw a box on the image to focus the analysis there. Dims everything outside the box.
+private struct FocusRegionOverlay: View {
+    @Environment(AnalysisController.self) private var controller
+    @State private var dragStart: CGPoint?
+    @State private var dragRect: CGRect?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let shown = dragRect ?? controller.focusRegion
+            ZStack(alignment: .topLeading) {
+                if let shown {
+                    let rect = CGRect(x: shown.minX * size.width, y: shown.minY * size.height,
+                                      width: shown.width * size.width, height: shown.height * size.height)
+                    Rectangle()
+                        .fill(.black.opacity(0.45))
+                        .reverseMask { Rectangle().frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(.white, style: StrokeStyle(lineWidth: 2, dash: controller.isDrawingFocus ? [6, 4] : []))
+                        .shadow(color: .black.opacity(0.4), radius: 3)
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                }
+                if controller.isDrawingFocus && shown == nil {
+                    Label("Drag a box over the area to focus on", systemImage: "viewfinder")
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .glassEffect(.regular, in: .capsule)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .contentShape(.rect)
+            .allowsHitTesting(controller.isDrawingFocus)
+            .gesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { value in
+                        let start = dragStart ?? value.startLocation
+                        dragStart = start
+                        dragRect = Self.normalized(from: start, to: value.location, in: size)
+                    }
+                    .onEnded { value in
+                        let rect = Self.normalized(from: dragStart ?? value.startLocation, to: value.location, in: size)
+                        dragStart = nil
+                        dragRect = nil
+                        if rect.width > 0.03, rect.height > 0.03 {
+                            controller.focusRegion = rect
+                            controller.isDrawingFocus = false
+                        }
+                    }
+            )
+            .onHover { inside in
+                guard controller.isDrawingFocus else { return }
+                if inside { NSCursor.crosshair.push() } else { NSCursor.pop() }
+            }
+        }
+        .accessibilityHidden(!controller.isDrawingFocus && controller.focusRegion == nil)
+    }
+
+    private static func normalized(from a: CGPoint, to b: CGPoint, in size: CGSize) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let x0 = min(max(min(a.x, b.x) / size.width, 0), 1), x1 = min(max(max(a.x, b.x) / size.width, 0), 1)
+        let y0 = min(max(min(a.y, b.y) / size.height, 0), 1), y1 = min(max(max(a.y, b.y) / size.height, 0), 1)
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+}
+
+private extension View {
+    /// Cuts `mask` out of the view.
+    func reverseMask<Mask: View>(@ViewBuilder _ mask: () -> Mask) -> some View {
+        self.mask {
+            Rectangle().overlay { mask().blendMode(.destinationOut) }.compositingGroup()
+        }
+    }
+}
+
+/// "Focus Area" button under the image, and once a box exists: Emphasize / Only This Area and Clear.
+private struct FocusRegionControls: View {
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        @Bindable var controller = controller
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.snappy) { controller.isDrawingFocus.toggle() }
+            } label: {
+                Label(controller.focusRegion == nil ? "Focus Area" : "Redraw", systemImage: "viewfinder")
+            }
+            .buttonStyle(.glass)
+            .help("Drag a box over the part of the image the prompt should focus on")
+
+            if controller.focusRegion != nil {
+                Picker("Focus", selection: $controller.focusOnly) {
+                    Text("Emphasize").tag(false)
+                    Text("Only This Area").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Emphasize: the whole image, with this area described in extra detail. Only This Area: just the crop is analyzed.")
+
+                Button {
+                    withAnimation(.snappy) {
+                        controller.focusRegion = nil
+                        controller.focusOnly = false
+                        controller.isDrawingFocus = false
+                    }
+                } label: {
+                    Label("Clear", systemImage: "xmark")
+                }
+                .buttonStyle(.glass)
+                .help("Use the whole image again")
+            }
+            Spacer(minLength: 0)
+        }
+        .controlSize(.small)
     }
 }
