@@ -67,6 +67,19 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                HStack {
+                    Button("Export Settings…") { SettingsTransfer.exportWithPanel() }
+                    Button("Import Settings…") { SettingsTransfer.importWithPanel() }
+                }
+            } header: {
+                Text("Move your setup")
+            } footer: {
+                Text("One file with your mods, tabs, targets, traits, reference tags, negatives, characters and settings. Save it in iCloud Drive to use it on another Mac. API keys and History are not included.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Analyze clipboard image with ⌃⌥⌘A from any app", isOn: $settings.globalShortcut)
                     .onChange(of: settings.globalShortcut) { QuickAnalyze.shared.setHotKey(enabled: settings.globalShortcut) }
             } header: {

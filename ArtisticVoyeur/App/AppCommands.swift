@@ -29,6 +29,11 @@ struct AppCommands: Commands {
 
             Divider()
 
+            Button("Export Settings…") { SettingsTransfer.exportWithPanel() }
+            Button("Import Settings…") { SettingsTransfer.importWithPanel() }
+
+            Divider()
+
             Button(controller.image == nil && controller.sourceText != nil ? "Adapt Again" : "Analyze Image") {
                 if controller.image == nil, let text = controller.sourceText {
                     controller.adaptText(text, expand: false, targets: targets.targets, settings: settings)
