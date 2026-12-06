@@ -12,6 +12,8 @@ struct DepthLibraryView: View {
     @State private var selection: Set<DepthLibrary.Item.ID> = []
     @State private var recursive = true
     @State private var confirmingDelete = false
+    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
 
     enum Sort: String, CaseIterable { case newest = "Newest", name = "Name" }
 
@@ -158,6 +160,9 @@ struct DepthLibraryView: View {
         guard !sources.isEmpty else { return }
         controller.addReferences(sources, forceDepth: true)
         controller.showToast(.init(message: sources.count == 1 ? "Added as a Depth reference" : "Added \(sources.count) Depth references", entryID: nil))
+        // Done here: close the library and go back to the main window, where the new reference is.
+        openWindow(id: "main")
+        dismissWindow(id: "depthLibrary")
     }
 
     private func pickSource() {
