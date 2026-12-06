@@ -22,6 +22,23 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var card: CharacterCard?
     /// Reference images (their files are ref-<id>.jpg next to entry.json).
     var references: [ReferenceImage]?
+    /// Your tags / collections ("Portraits", "To try").
+    var tags: [String]?
+
+    /// Highest prompt rating in the entry (1–10), if any.
+    var bestRating: Int? { results.compactMap(\.rating).max() }
+
+    /// Every mod applied to any card, current or past.
+    var usedMods: Set<String> {
+        var names = Set<String>()
+        for result in results {
+            names.formUnion(result.appliedMods)
+            for version in result.versions { names.formUnion(version.appliedMods) }
+        }
+        return names
+    }
+
+    var hasResultImages: Bool { results.contains { !($0.generations ?? []).isEmpty } }
 
     /// File name, or the first words of the first prompt for pasted images.
     var title: String {
@@ -40,6 +57,7 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return true }
         if title.lowercased().contains(q) { return true }
+        if tags?.contains(where: { $0.lowercased().contains(q) }) == true { return true }
         if sourceText?.lowercased().contains(q) == true { return true }
         return results.contains { result in
             result.targetName.lowercased().contains(q)

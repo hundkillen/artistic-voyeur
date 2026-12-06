@@ -117,6 +117,29 @@ final class HistoryStore {
     }
 
     /// Saves the record; writes the image files the first time.
+    /// All tags in use, sorted.
+    var allTags: [String] {
+        Array(Set(entries.flatMap { $0.tags ?? [] })).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// Changes tags without moving the entry in the list.
+    func setTags(_ change: (inout [String]) -> Void, for ids: Set<UUID>) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        for id in ids {
+            guard let i = entries.firstIndex(where: { $0.id == id }) else { continue }
+            var tags = entries[i].tags ?? []
+            change(&tags)
+            var seen = Set<String>()
+            tags = tags.map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            entries[i].tags = tags.isEmpty ? nil : tags
+            if let data = try? encoder.encode(entries[i]) {
+                try? data.write(to: folder(for: id).appending(path: "entry.json"), options: .atomic)
+            }
+        }
+    }
+
     func save(_ entry: HistoryEntry, image: LoadedImage?) {
         let dir = folder(for: entry.id)
         let fm = FileManager.default

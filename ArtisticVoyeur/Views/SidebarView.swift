@@ -45,6 +45,11 @@ struct SidebarView: View {
     @State private var pendingDelete: Set<UUID> = []
     /// History starts folded in on every launch.
     @State private var isExpanded = false
+    @AppStorage("historyFilter") private var filterRaw = HistoryFilter.all.rawValue
+    @State private var taggingIDs: Set<UUID> = []
+    @State private var tagText = ""
+
+    private var filter: HistoryFilter { HistoryFilter(rawValue: filterRaw) ?? .all }
 
     var body: some View {
         if settings.lockHistory && !HistoryLock.shared.isUnlocked {
@@ -116,6 +121,12 @@ struct SidebarView: View {
                 .help(isExpanded ? "Fold History in" : "Fold History out")
             }
 
+            if isExpanded {
+                FilterBar(filterRaw: $filterRaw, tags: history.allTags, mods: allMods)
+                    .selectionDisabled()
+                    .listRowSeparator(.hidden)
+            }
+
             if isExpanded || !query.isEmpty {
             ForEach(groups, id: \.title) { group in
                 Section(group.title) {
@@ -156,8 +167,11 @@ struct SidebarView: View {
                         .multilineTextAlignment(.center)
                 }
                 .padding()
-            } else if groups.isEmpty {
+            } else if groups.isEmpty && !query.isEmpty {
                 ContentUnavailableView.search(text: query)
+            } else if groups.isEmpty && isExpanded && filter != .all {
+                ContentUnavailableView("Nothing here yet", systemImage: filter.symbol,
+                                       description: Text("No analyses match “\(filter.title)”."))
             }
         }
         .contextMenu(forSelectionType: UUID.self) { ids in
@@ -173,6 +187,17 @@ struct SidebarView: View {
         }
         .onChange(of: controller.currentEntryID, initial: true) { _, id in
             if let id { if selection != [id] { selection = [id] } } else if !selection.isEmpty { selection = [] }
+        }
+        .alert("New Collection", isPresented: Binding(get: { !taggingIDs.isEmpty }, set: { if !$0 { taggingIDs = [] } })) {
+            TextField("Name", text: $tagText)
+            Button("Add") {
+                let tag = tagText
+                history.setTags({ $0.append(tag) }, for: taggingIDs)
+                taggingIDs = []
+            }
+            Button("Cancel", role: .cancel) { taggingIDs = [] }
+        } message: {
+            Text("Collections are tags: an analysis can be in several.")
         }
         .confirmationDialog(
             pendingDelete.count == 1 ? "Delete this analysis?" : "Delete \(pendingDelete.count) analyses?",
@@ -211,6 +236,7 @@ struct SidebarView: View {
                 }
             }
             Divider()
+            tagMenu(for: ids)
             Button("Copy All Prompts") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(entry.allPromptsText, forType: .string)
@@ -222,11 +248,33 @@ struct SidebarView: View {
             }
             Divider()
         }
+        if ids.count > 1 {
+            tagMenu(for: ids)
+            Divider()
+        }
         if !ids.isEmpty {
             Button(ids.count == 1 ? "Delete…" : "Delete \(ids.count) Analyses…", role: .destructive) {
                 pendingDelete = ids
             }
         }
+    }
+
+    @ViewBuilder
+    private func tagMenu(for ids: Set<UUID>) -> some View {
+        Menu("Collections") {
+            ForEach(history.allTags, id: \.self) { tag in
+                let all = ids.allSatisfy { history.entry($0)?.tags?.contains(tag) == true }
+                Toggle(tag, isOn: Binding(get: { all }, set: { on in
+                    history.setTags({ tags in if on { tags.append(tag) } else { tags.removeAll { $0 == tag } } }, for: ids)
+                }))
+            }
+            if !history.allTags.isEmpty { Divider() }
+            Button("New Collection…") { tagText = ""; taggingIDs = ids }
+        }
+    }
+
+    private var allMods: [String] {
+        Array(Set(history.entries.flatMap(\.usedMods))).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     // MARK: Grouping
@@ -236,7 +284,7 @@ struct SidebarView: View {
     private var groups: [Group] {
         let calendar = Calendar.current
         let now = Date()
-        let filtered = history.entries.filter { $0.matches(query) }
+        let filtered = history.entries.filter { $0.matches(query) && filter.includes($0) }
         var buckets: [(String, [HistoryEntry])] = [("Today", []), ("Yesterday", []), ("This Week", []), ("Earlier", [])]
         for entry in filtered {
             let date = entry.updatedAt
@@ -310,6 +358,107 @@ private struct HistoryRow: View {
             Image(nsImage: image).resizable().scaledToFill()
         } else {
             Rectangle().fill(.quaternary).overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// Smart folders for History. Stored as a string: "all", "rated", "week", "results", "mod:<name>", "tag:<name>".
+enum HistoryFilter: Equatable {
+    case all, rated, week, results
+    case mod(String)
+    case tag(String)
+
+    init?(rawValue: String) {
+        switch rawValue {
+        case "all": self = .all
+        case "rated": self = .rated
+        case "week": self = .week
+        case "results": self = .results
+        default:
+            if rawValue.hasPrefix("mod:") { self = .mod(String(rawValue.dropFirst(4))) }
+            else if rawValue.hasPrefix("tag:") { self = .tag(String(rawValue.dropFirst(4))) }
+            else { return nil }
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .all: "all"
+        case .rated: "rated"
+        case .week: "week"
+        case .results: "results"
+        case .mod(let name): "mod:" + name
+        case .tag(let name): "tag:" + name
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .rated: "Rated 8+"
+        case .week: "This Week"
+        case .results: "With Images"
+        case .mod(let name): name
+        case .tag(let name): name
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "tray.full"
+        case .rated: "star"
+        case .week: "calendar"
+        case .results: "photo.on.rectangle"
+        case .mod: "wand.and.stars"
+        case .tag: "folder"
+        }
+    }
+
+    func includes(_ entry: HistoryEntry) -> Bool {
+        switch self {
+        case .all: true
+        case .rated: (entry.bestRating ?? 0) >= 8
+        case .week: entry.updatedAt > Date().addingTimeInterval(-7 * 24 * 3600)
+        case .results: entry.hasResultImages
+        case .mod(let name): entry.usedMods.contains(name)
+        case .tag(let name): entry.tags?.contains(name) == true
+        }
+    }
+}
+
+/// "Show: All ▾" smart-folder picker at the top of History.
+private struct FilterBar: View {
+    @Binding var filterRaw: String
+    let tags: [String]
+    let mods: [String]
+
+    private var filter: HistoryFilter { HistoryFilter(rawValue: filterRaw) ?? .all }
+
+    var body: some View {
+        Menu {
+            ForEach([HistoryFilter.all, .rated, .week, .results], id: \.rawValue) { item($0) }
+            if !tags.isEmpty {
+                Section("Collections") { ForEach(tags, id: \.self) { item(.tag($0)) } }
+            }
+            if !mods.isEmpty {
+                Menu("By Mod") { ForEach(mods, id: \.self) { item(.mod($0)) } }
+            }
+        } label: {
+            Label(filter.title, systemImage: filter.symbol)
+                .font(.callout)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .fixedSize()
+        .help("Smart folders: show only some analyses")
+    }
+
+    private func item(_ f: HistoryFilter) -> some View {
+        Button {
+            filterRaw = f.rawValue
+        } label: {
+            if f == filter { Label(f.title, systemImage: "checkmark") } else { Text(f.title) }
         }
     }
 }
