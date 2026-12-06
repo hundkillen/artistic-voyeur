@@ -7,6 +7,18 @@ enum ResponseSpeed: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var id: String { rawValue }
 
+    /// Slowest first wins when several mods each set one (Thorough > Balanced > Fast > Fastest).
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+    var symbol: String {
+        switch self {
+        case .fastest: "hare.fill"
+        case .fast: "gauge.with.dots.needle.67percent"
+        case .balanced: "gauge.with.dots.needle.50percent"
+        case .thorough: "tortoise.fill"
+        }
+    }
+
     var title: String {
         switch self {
         case .fastest: "Fastest"

@@ -353,6 +353,13 @@ struct ModChip: View {
                         .foregroundStyle(mod.color)
                         .accessibilityLabel("Strength \(QuickMod.strengthName(mod.strength))")
                 }
+                if let speed = mod.speed {
+                    Image(systemName: speed.symbol)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .help("Runs at \(speed.title)")
+                        .accessibilityLabel("Speed \(speed.title)")
+                }
                 if let position = mods.stack.firstIndex(of: mod.id) {
                     Text("\(position + 1)")
                         .font(.caption2.weight(.bold))
@@ -398,6 +405,7 @@ struct ModChip: View {
             }
             Divider()
             StrengthMenu(modID: mod.id, strength: mod.strength)
+            ModSpeedMenu(modID: mod.id, speed: mod.speed)
             RatingMenu(modID: mod.id, rating: mod.rating)
             Menu("Add to Tab") {
                 if mods.tabs.isEmpty {
@@ -604,6 +612,22 @@ private struct StackChip: View {
             withAnimation(.snappy) { mods.moveInStack(id, before: mod.id) }
             return true
         } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// "Speed ▸" submenu: the mod's own speed, or Default (the picker under Analyze).
+struct ModSpeedMenu: View {
+    let modID: QuickMod.ID
+    let speed: ResponseSpeed?
+    @Environment(ModStore.self) private var mods
+
+    var body: some View {
+        Picker("Speed", selection: Binding(get: { speed }, set: { mods.setSpeed($0, for: modID) })) {
+            Text("Default").tag(ResponseSpeed?.none)
+            Divider()
+            ForEach(ResponseSpeed.allCases) { Text($0.title).tag(ResponseSpeed?.some($0)) }
+        }
+        .pickerStyle(.menu)
     }
 }
 

@@ -280,11 +280,12 @@ final class SettingsStore {
         speed(for: kind).resolve(kind: kind, model: model(for: kind)).model
     }
 
-    func provider(for kind: AIProviderKind) throws -> VisionProvider {
+    /// `speed` overrides the provider's speed for this call (a mod with its own speed).
+    func provider(for kind: AIProviderKind, speed override: ResponseSpeed? = nil) throws -> VisionProvider {
         guard let key = KeychainService.apiKey(for: kind), !key.isEmpty else {
             throw ProviderError.missingKey(kind)
         }
-        let resolved = speed(for: kind).resolve(kind: kind, model: model(for: kind))
+        let resolved = (override ?? speed(for: kind)).resolve(kind: kind, model: model(for: kind))
         return ProviderFactory.make(kind, apiKey: key, model: resolved.model, effort: resolved.effort)
     }
 }

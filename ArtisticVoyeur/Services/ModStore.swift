@@ -211,6 +211,11 @@ final class ModStore {
         mods[i].strength = min(max(strength, 1), 5)
     }
 
+    func setSpeed(_ speed: ResponseSpeed?, for id: QuickMod.ID) {
+        guard let i = index(of: id) else { return }
+        mods[i].speed = speed
+    }
+
     func setRating(_ rating: Int, for id: QuickMod.ID) {
         guard let i = index(of: id) else { return }
         mods[i].rating = min(max(rating, 0), 5)

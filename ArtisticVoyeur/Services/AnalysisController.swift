@@ -513,7 +513,7 @@ final class AnalysisController {
         let ids = Set(cards.map(\.id))
         lastAction = .applyMod(mod, cardIDs, targets)
 
-        perform(.mod(name: mod.name, cardIDs: ids), override: override, settings: settings) { [weak self] provider, declined in
+        perform(.mod(name: mod.name, cardIDs: ids), override: override, settings: settings, speed: mod.speed) { [weak self] provider, declined in
             let reply = try await provider.complete(instructions: instructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
@@ -550,7 +550,9 @@ final class AnalysisController {
         let names = stack.map(\.name)
         lastAction = .custom { [weak self] in self?.applyStack(stack, to: cardIDs, targets: targets, settings: settings, provider: $0) }
 
-        perform(.mod(name: names.joined(separator: " → "), cardIDs: ids), override: override, settings: settings) { [weak self] provider, declined in
+        // The slowest speed any stacked mod asks for; none set → the global speed.
+        let stackSpeed = stack.compactMap(\.speed).max { $0.rank < $1.rank }
+        perform(.mod(name: names.joined(separator: " → "), cardIDs: ids), override: override, settings: settings, speed: stackSpeed) { [weak self] provider, declined in
             let reply = try await provider.complete(instructions: instructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
@@ -670,12 +672,12 @@ final class AnalysisController {
 
     /// Runs `operation` with the provider chain, moving on when a provider declines.
     private func perform(
-        _ job: Job, override: AIProviderKind?, settings: SettingsStore,
+        _ job: Job, override: AIProviderKind?, settings: SettingsStore, speed: ResponseSpeed? = nil,
         operation: @escaping @MainActor (VisionProvider, [AIProviderKind]) async throws -> Void
     ) {
         let chain = settings.providerChain(startingWith: override ?? settings.activeProvider)
         let providers: [VisionProvider]
-        do { providers = try chain.map { try settings.provider(for: $0) } } catch {
+        do { providers = try chain.map { try settings.provider(for: $0, speed: speed) } } catch {
             self.error = PresentedError(error)
             return
         }

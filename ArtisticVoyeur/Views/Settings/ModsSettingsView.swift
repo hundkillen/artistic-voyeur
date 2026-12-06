@@ -334,6 +334,21 @@ struct ModEditorForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Speed")
+                    .font(.headline)
+                Picker("Speed", selection: $mod.speed) {
+                    Text("Default").tag(ResponseSpeed?.none)
+                    ForEach(ResponseSpeed.allCases) { Text($0.title).tag(ResponseSpeed?.some($0)) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(mod.speed.map { $0.hint(for: .xAI) + " Overrides the speed under Analyze for this mod." }
+                     ?? "Follows the speed picked under Analyze. Pick one to always run this mod at that speed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

@@ -20,6 +20,8 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var lastUsed: Date?
     /// How hard the mod is applied, 1 (a hint) to 5 (all the way). 3 = as written.
     var strength: Int = 3
+    /// The mod's own speed; nil follows the speed picked under Analyze.
+    var speed: ResponseSpeed?
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -47,6 +49,7 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         useCount = try c.decodeIfPresent(Int.self, forKey: .useCount) ?? 0
         lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
         strength = min(max(try c.decodeIfPresent(Int.self, forKey: .strength) ?? 3, 1), 5)
+        speed = try? c.decodeIfPresent(ResponseSpeed.self, forKey: .speed)
     }
 }
 
