@@ -57,7 +57,14 @@ Key types and flows:
 - Casual, friendly tone. He nicknamed the assistant **"Tom"** (as in Peeping Tom).
 - He wants things **looked up, not guessed**. Check current docs and the installed SDK, and say so when unsure.
 - He likes clear, short reports of what changed and how to see it, and he's honest when he doesn't like something (e.g. the current icon and splash are due for a redo).
-- Roadmap: step 5 packaging, maybe Windows later. Done: steps 1–4, Tom chat, text mode, character cards, languages.
+- Roadmap: step 5 packaging, maybe Windows later. Done: steps 1–4, Tom chat, text mode, character cards, languages, and the 16-idea batch (Dec 2026): image gen/compare, Organize view, variations, Character Lock, mod strength, negatives, length guard, /imagine, palette, smart History, Services + ⌃⌥⌘A, folder batch, video targets/Animate, Usage tab, settings export/import, stick-figure polish.
+
+## Newer pieces (Dec 2026)
+
+- **ImageGenerator** (`POST /v1/images/generations`, xAI `grok-imagine-image-2.0` / OpenAI `gpt-image-2`, editable) and **UsageLog** (tokens/images per provider and day; prices in `SettingsStore.prices`). Results are `PromptResult.generations`, files saved next to the History entry.
+- **BrowserTabs** uses Apple Events (Safari/Chrome temporary-exception entitlement) only to focus an existing grok.com/chatgpt.com tab; it never touches the page.
+- **Organize view:** `OrganizedPrompt.align` matches the AI's phrases back to the exact prompt text on device, so spans always rebuild the prompt exactly. It's cached in `PromptResult.organizedCache` per prompt text.
+- Stores added: `CharacterStore`, `NegativeStore.shared`, `BatchRunner.shared`; `QuickAnalyze` (Services + Carbon hotkey); `SettingsTransfer` (.avsettings).
 
 ## Multi-reference notes
 

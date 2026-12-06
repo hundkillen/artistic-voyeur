@@ -27,6 +27,21 @@ A native macOS app that looks at an image and writes prompts detailed enough to 
 - **Every analysis is saved automatically** in the sidebar, grouped by day and searchable by prompt text. Click an entry to restore everything. The app reopens your last entry on launch. Right-click for Analyze Again, Start New from This Image, Copy All Prompts, Show in Finder and Delete. Drag a thumbnail out to use the image elsewhere.
 - **Timeline per prompt:** every version (analysis, mod, manual edit, revert), with a word-level diff against the current text, Copy and **Revert to This**. Reverting never deletes anything. Cards also have back and forward steps and a "History · v3 of 4" pill.
 
+### Images and comparing
+- **Image menu on each card:** Open in Grok or ChatGPT (copies the prompt, reuses an open tab in Safari or Chrome), optional **Generate here** through the xAI or OpenAI image API with the estimated price shown, or add, paste or drop your own result image.
+- **Compare:** original and result side by side, a 1–10 rating, and **Compare & Improve**, which lists the differences and writes a closer prompt (Apply Fix makes a new version).
+
+### Working with prompts
+- **Organize view:** Text | Organized | Highlight on each card. One AI call per prompt sorts the phrases into Subject, Wardrobe, Pose, Setting, Lighting, Camera, Style and Other. Sections can be collapsed, copied and edited.
+- **Variations** (3–5, subtle or wild), **Character Lock** (save an adult character's look and insert it anywhere), **mod strength** 1–5, a **negative-prompt library** with auto-add, a **length guard** with Shorten, **Copy as Midjourney /imagine**, an on-device **colour palette** with Use in Prompts, and **Animate This** for video targets (Veo, Kling, Grok Imagine video).
+
+### Workflow
+- **Smart History folders** (Rated 8+, This Week, With Images, by mod) and collections.
+- **Analyze from anywhere:** right-click → Services → Analyze in Artistic Voyeur, or ⌃⌥⌘A for the image on the clipboard.
+- **Analyze Folder…**: batch analysis into History, with Markdown or CSV export.
+- **Usage tab:** estimated cost per day, month and provider, with editable prices.
+- **Export or import your setup** (mods, targets, traits, negatives, characters and settings) as one `.avsettings` file. API keys are never included.
+
 ### Other
 - History privacy: hidden sidebar, folded list, blurred until hovered, Touch ID lock.
 - Light and dark mode, keyboard shortcuts, readable errors.
@@ -54,7 +69,9 @@ xcodebuild -project ArtisticVoyeur.xcodeproj -scheme ArtisticVoyeur -configurati
 - **Everything else:** the app is sandboxed, so files live in `~/Library/Containers/com.elias.ArtisticVoyeur/Data/Library/Application Support/Artistic Voyeur/`:
   - `targets.json`: targets and style rules
   - `mods.json`: mods, tabs, ratings, usage
-  - `History/<id>/`: `entry.json` (prompts and full timelines), `image.jpg` (up to 4096px), `thumb.jpg`
+  - `traits.json`, `aspects.json`, `negatives.json`, `characters.json` (+ `Characters/` thumbnails), `usage.json`
+  - `Backups/`: your setup as it was before an import
+  - `History/<id>/`: `entry.json` (prompts and full timelines), `image.jpg` (up to 4096px), `thumb.jpg`, result images (`gen-*.png`, `result-*.img`)
 - **Small preferences** (chosen provider, model IDs, Tasteful, filters): UserDefaults.
 - Settings → General shows how much space History uses and has "Delete All History…".
 
