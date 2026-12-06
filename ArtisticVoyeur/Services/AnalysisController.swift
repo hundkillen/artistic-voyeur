@@ -203,21 +203,18 @@ final class AnalysisController {
             return (photo + [ImagePart(caption: "Depth map of the main image, made on-device (brighter = closer)", image: depth)], note + """
 
 
-            The last image is a depth map made from the main image (brighter = closer, darker = farther). Use it \
-            only to get the pose, the body's orientation in the frame, weight distribution, crossed or overlapping \
-            limbs, what reaches toward or away from the camera, head tilt, and camera height and angle exactly \
-            right. Everything else comes from the photo. Never mention a depth map, and never describe the subject \
-            as grey, smooth or a mannequin.
+            The last image is a depth map made from the main image (brighter = closer, darker = farther). \
+            \(PromptBuilder.depthPoseRule) Where the photo and the depth map seem to disagree about the pose, \
+            follow the depth map. Everything else (appearance, clothing, colours, light, setting, style) comes \
+            from the photo.
             """)
         case .onlyMap:
             return ([ImagePart(caption: "Depth map of the image (brighter = closer)", image: depth)], """
 
 
             Only a depth map of the image is provided (brighter = closer, darker = farther); the photo itself is \
-            not sent. Recreate the pose, the body's orientation in the frame, weight distribution, crossed limbs, \
-            what reaches toward or away from the camera, head tilt, composition, framing and camera height and \
-            angle exactly from it. Don't describe it as a depth map, and never call the subject grey, smooth, \
-            featureless or a mannequin. For appearance, clothing, colours, lighting and setting, make natural \
+            not sent. \(PromptBuilder.depthPoseRule) Recreate the composition and framing exactly from it too. \
+            For appearance, clothing, colours, lighting and setting, make natural \
             fitting choices and don't mention that they were missing; infer nothing from the map beyond \
             silhouette proportions.
             """)

@@ -100,6 +100,18 @@ enum PromptBuilder {
     }
 
     /// Image generators often flip or rotate people when direction is vague, so spell it out in frame terms.
+    /// How a depth map is read, shared by every path that sends one (Analyze "With Photo"/"Only Map" and Depth references).
+    static let depthPoseRule = """
+    The depth map decides the POSE. Read from it: the pose, the body's orientation in the frame, weight \
+    distribution, which limbs cross or overlap, which parts reach toward or away from the camera and how far, \
+    head tilt and turn, camera height and angle, and framing. For every hand or foot (and any limb reaching \
+    toward or away from the lens), state explicitly which side faces the camera: for a foot, the top of the foot \
+    with the toes pointing at the lens, or the sole; for a hand, the palm or the back. Check this against any \
+    photo you have, and write it early in every prompt, because image generators otherwise guess and often get \
+    it backwards. Ignore the map's grey colours, smoothness and mannequin-like look: never describe the subject \
+    as a mannequin, grey, smooth or featureless, and never mention a depth map.
+    """
+
     static let orientationRule = """
     Body orientation must be exact and unambiguous, described from the camera's point of view using the FRAME's \
     left and right (never the person's own left/right): say whether the body is seen from the front, the back, \
@@ -641,13 +653,10 @@ enum PromptBuilder {
         - A reference with a depth map provides the POSE: it overrides the main image's pose, body orientation, \
         limb placement and camera angle completely (the main image still provides everything else).
         - A smooth greyscale image labelled "depth map" shows distance from the camera, not appearance (its \
-        note says which way round it is; if the background is the brightest area it's inverted). Use it ONLY for: \
-        the pose, the body's orientation in the frame, weight distribution, which limbs cross or overlap, which \
-        parts reach toward or away from the camera, head tilt and turn, camera height and angle, and framing. \
-        Ignore its grey colours, smoothness and mannequin-like look: never describe the subject as a mannequin, \
-        grey, smooth or featureless. Don't infer clothing, skin or body details from it beyond silhouette \
-        proportions; appearance, wardrobe and identity come from the main image or the other references, and \
-        if none provide them, choose a natural fitting look without mentioning that it was missing.
+        note says which way round it is; if the background is the brightest area it's inverted). \(depthPoseRule) \
+        Don't infer clothing, skin or body details from it beyond silhouette proportions; appearance, wardrobe and \
+        identity come from the main image or the other references, and if none provide them, choose a natural \
+        fitting look without mentioning that it was missing.
         - Close-ups show details (tattoos, accessories…); place them on the body where the notes say.
         - Flat grey areas were covered on purpose. Don't guess or describe what's under them.
         - Blend everything into one believable image: consistent lighting, perspective and style.
