@@ -7,6 +7,8 @@ import Foundation
 protocol VisionProvider: Sendable {
     var kind: AIProviderKind { get }
     var model: String { get }
+    /// Thinking effort sent with each request (nil = model default).
+    var effort: String? { get }
 
     /// Sends one user turn: labelled images (in order), then the instructions. Returns the model's text.
     func send(instructions: String, images: [ImagePart]) async throws -> String
@@ -40,18 +42,18 @@ extension VisionProvider {
 }
 
 enum ProviderFactory {
-    static func make(_ kind: AIProviderKind, apiKey: String, model: String) -> VisionProvider {
+    static func make(_ kind: AIProviderKind, apiKey: String, model: String, effort: String? = nil) -> VisionProvider {
         switch kind {
         case .claude:
-            AnthropicProvider(apiKey: apiKey, model: model)
+            AnthropicProvider(apiKey: apiKey, model: model, effort: effort)
         case .openAI:
             ResponsesAPIProvider(
-                kind: .openAI, apiKey: apiKey, model: model,
+                kind: .openAI, apiKey: apiKey, model: model, effort: effort,
                 baseURL: URL(string: "https://api.openai.com/v1")!
             )
         case .xAI:
             ResponsesAPIProvider(
-                kind: .xAI, apiKey: apiKey, model: model,
+                kind: .xAI, apiKey: apiKey, model: model, effort: effort,
                 baseURL: URL(string: "https://api.x.ai/v1")!
             )
         }
@@ -64,7 +66,7 @@ extension VisionProvider {
         let seconds = Double(waited.components.seconds) + Double(waited.components.attoseconds) / 1e18
         let details = usage?["output_tokens_details"] as? [String: Any]
         let call = UsageLog.Call(
-            label: CallContext.label, provider: kind.rawValue, model: model, seconds: seconds,
+            label: CallContext.label, provider: kind.rawValue, model: model, effort: effort, seconds: seconds,
             uploadBytes: uploadBytes, instructionChars: instructions.count,
             inputTokens: usage?["input_tokens"] as? Int ?? 0, outputTokens: usage?["output_tokens"] as? Int ?? 0,
             reasoningTokens: details?["reasoning_tokens"] as? Int, runID: CallContext.runID

@@ -15,6 +15,10 @@ final class SettingsStore {
         didSet { defaults.set(modelOverrides, forKey: "modelOverrides") }
     }
 
+    private var speeds: [String: String] {
+        didSet { defaults.set(speeds, forKey: "responseSpeeds") }
+    }
+
     /// When a provider declines an image, automatically try the others in `fallbackOrder`.
     var autoFallback: Bool {
         didSet { defaults.set(autoFallback, forKey: "autoFallback") }
@@ -218,6 +222,7 @@ final class SettingsStore {
         analysisGuidance = defaults.string(forKey: "analysisGuidance") ?? PromptBuilder.defaultGuidance
         activeProvider = AIProviderKind(rawValue: defaults.string(forKey: "activeProvider") ?? "") ?? .claude
         modelOverrides = defaults.dictionary(forKey: "modelOverrides") as? [String: String] ?? [:]
+        speeds = defaults.dictionary(forKey: "responseSpeeds") as? [String: String] ?? [:]
         autoFallback = defaults.bool(forKey: "autoFallback")
         tasteful = defaults.bool(forKey: "tasteful")
         let saved = (defaults.stringArray(forKey: "fallbackOrder") ?? []).compactMap(AIProviderKind.init(rawValue:))
@@ -256,10 +261,25 @@ final class SettingsStore {
         modelOverrides[provider.rawValue] = value
     }
 
+    /// Speed per provider; Fast by default.
+    func speed(for kind: AIProviderKind) -> ResponseSpeed {
+        speeds[kind.rawValue].flatMap(ResponseSpeed.init(rawValue:)) ?? .fast
+    }
+
+    func setSpeed(_ speed: ResponseSpeed, for kind: AIProviderKind) {
+        speeds[kind.rawValue] = speed.rawValue
+    }
+
+    /// The model actually used, after the speed setting (Grok Fastest switches to grok-4.3).
+    func effectiveModel(for kind: AIProviderKind) -> String {
+        speed(for: kind).resolve(kind: kind, model: model(for: kind)).model
+    }
+
     func provider(for kind: AIProviderKind) throws -> VisionProvider {
         guard let key = KeychainService.apiKey(for: kind), !key.isEmpty else {
             throw ProviderError.missingKey(kind)
         }
-        return ProviderFactory.make(kind, apiKey: key, model: model(for: kind))
+        let resolved = speed(for: kind).resolve(kind: kind, model: model(for: kind))
+        return ProviderFactory.make(kind, apiKey: key, model: resolved.model, effort: resolved.effort)
     }
 }

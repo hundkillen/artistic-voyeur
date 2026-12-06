@@ -5,6 +5,8 @@ struct ResponsesAPIProvider: VisionProvider {
     let kind: AIProviderKind
     let apiKey: String
     let model: String
+    /// reasoning.effort ("none"/"low"/"medium"/"high"), nil to use the model's default.
+    var effort: String?
     let baseURL: URL
 
     private func request(path: String, method: String) -> URLRequest {
@@ -23,10 +25,11 @@ struct ResponsesAPIProvider: VisionProvider {
         }
         content.append(["type": "input_text", "text": instructions])
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "input": [["role": "user", "content": content]],
         ]
+        if let effort { body["reasoning"] = ["effort": effort] }
 
         var request = request(path: "responses", method: "POST")
         request.httpBody = try HTTP.json(body)

@@ -139,7 +139,7 @@ struct UsageSettingsView: View {
 
     private func copySpeedReport() {
         let lines = log.calls.map { call in
-            [call.date.formatted(date: .omitted, time: .standard), call.label, "\(call.provider) \(call.model)",
+            [call.date.formatted(date: .omitted, time: .standard), call.label, "\(call.provider) \(call.model)" + (call.effort.map { " effort \($0)" } ?? ""),
              String(format: "wait %.1fs", call.seconds), call.totalSeconds.map { String(format: "total %.1fs", $0) } ?? "",
              "upload \(call.uploadBytes / 1024)KB", "\(call.instructionChars) chars",
              "in \(call.inputTokens)", "out \(call.outputTokens)", call.reasoningTokens.map { "thinking \($0)" } ?? ""]
@@ -203,7 +203,7 @@ private struct SpeedRow: View {
     }
 
     private var details: String {
-        var parts = [call.model]
+        var parts = [call.model + (call.effort.map { " (\($0))" } ?? "")]
         if call.uploadBytes > 50_000 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(call.uploadBytes), countStyle: .file)) }
         parts.append("\(call.inputTokens.formatted(.number.notation(.compactName))) in")
         parts.append("\(call.outputTokens.formatted(.number.notation(.compactName))) out")

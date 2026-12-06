@@ -116,6 +116,19 @@ private struct ProviderSection: View {
             TextField("Model", text: modelBinding, prompt: Text(kind.defaultModel))
                 .onChange(of: settings.modelOverride(for: kind)) { test = .idle }
 
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Speed", selection: Binding(
+                    get: { settings.speed(for: kind) },
+                    set: { settings.setSpeed($0, for: kind) }
+                )) {
+                    ForEach(ResponseSpeed.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(speedNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             HStack(spacing: 10) {
                 Button("Test Key") { runTest() }
                     .buttonStyle(.glass)
@@ -142,6 +155,14 @@ private struct ProviderSection: View {
             key = KeychainService.apiKey(for: kind) ?? ""
             DispatchQueue.main.async { loaded = true }
         }
+    }
+
+    private var speedNote: String {
+        let speed = settings.speed(for: kind)
+        let resolved = speed.resolve(kind: kind, model: settings.model(for: kind))
+        var note = speed.hint(for: kind)
+        if resolved.effort == nil { note += " This model has no thinking setting, so it runs as it is." }
+        return note
     }
 
     private var modelBinding: Binding<String> {

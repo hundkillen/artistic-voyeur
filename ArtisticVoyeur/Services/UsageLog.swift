@@ -80,6 +80,7 @@ final class UsageLog {
         var label: String
         var provider: String
         var model: String
+        var effort: String?
         /// Wait for the provider's reply, in seconds.
         var seconds: Double
         var uploadBytes: Int

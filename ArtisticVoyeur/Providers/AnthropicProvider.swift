@@ -5,6 +5,8 @@ struct AnthropicProvider: VisionProvider {
     let kind = AIProviderKind.claude
     let apiKey: String
     let model: String
+    /// output_config.effort ("low"/"medium"/"high"), nil to use the model's default.
+    var effort: String?
 
     private let baseURL = URL(string: "https://api.anthropic.com/v1")!
     private let apiVersion = "2026-10-21"
@@ -30,11 +32,13 @@ struct AnthropicProvider: VisionProvider {
         content.append(["type": "text", "text": instructions])
 
         // No temperature/top_p/top_k, thinking budget or assistant prefill: not accepted on this API version.
-        let body: [String: Any] = [
+        // Thinking depth is set with output_config.effort (Settings → Providers → Speed).
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,
             "messages": [["role": "user", "content": content]],
         ]
+        if let effort { body["output_config"] = ["effort": effort] }
 
         var request = request(path: "messages", method: "POST")
         request.httpBody = try HTTP.json(body)

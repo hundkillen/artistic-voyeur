@@ -274,8 +274,9 @@ private struct AnalyzePanel: View {
 
             HStack(spacing: 4) {
                 Image(systemName: settings.activeProvider.symbol)
-                Text("\(settings.activeProvider.displayName) · \(settings.model(for: settings.activeProvider))")
+                Text("\(settings.activeProvider.displayName) · \(settings.speed(for: settings.activeProvider).title)")
                     .lineLimit(1)
+                    .help(settings.effectiveModel(for: settings.activeProvider))
                 Spacer()
                 if controller.image != nil {
                     Button {
