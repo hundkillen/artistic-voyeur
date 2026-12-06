@@ -194,7 +194,7 @@ final class SettingsStore {
         // xAI lists $0.04 per generated image (docs.x.ai, image generation). Other prices: set them yourself.
         // Starting prices (USD; per image, or per 1M tokens) from public listings in Dec 2026. Editable in Settings → Usage.
         let starting: [String: Double] = [
-            "xAI.image": 0.04,
+            "xAI.image": 0.04, "openAI.image": 0.006,
             "claude.input": 4, "claude.output": 20,
             "openAI.input": 8, "openAI.output": 40,
             "xAI.input": 2, "xAI.output": 6,
