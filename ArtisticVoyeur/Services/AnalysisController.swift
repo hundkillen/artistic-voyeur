@@ -1078,16 +1078,32 @@ final class AnalysisController {
         }
     }
 
-    /// Edits one section in the Organize view: updates the prompt and records a timeline version.
-    func editSection(_ section: PromptSection, of cardID: PromptResult.ID, to text: String) {
-        guard let i = results.firstIndex(where: { $0.id == cardID }),
-              let organized = results[i].currentOrganization else { return }
-        guard organized.text(of: section) != text.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-        let updated = organized.replacing(section, with: text)
-        let card = results[i]
-        results[i].update(prompt: updated.prompt, negativePrompt: card.negativePrompt, mods: card.appliedMods,
-                          cause: "Edited \(section.title)", provider: nil)
+    /// The organization a section edit started from, per card, so each keystroke rebuilds from the same base.
+    @ObservationIgnored private var sectionEditBase: [PromptResult.ID: OrganizedPrompt] = [:]
+
+    /// Editing a section in the Organize view changes the real prompt as you type (so Copy always copies
+    /// the up-to-date prompt). The timeline version is recorded when you leave the field.
+    func liveEditSection(_ section: PromptSection, of cardID: PromptResult.ID, to text: String) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        if sectionEditBase[cardID] == nil {
+            guard let current = results[i].currentOrganization else { return }
+            results[i].commitManualEdit()
+            sectionEditBase[cardID] = current
+        }
+        guard let base = sectionEditBase[cardID] else { return }
+        let updated = base.replacing(section, with: text)
+        guard updated.prompt != results[i].prompt else { return }
+        results[i].prompt = updated.prompt
         results[i].cacheOrganization(updated)
+    }
+
+    /// Leaving a section field: records the edit as one timeline version.
+    func commitSectionEdit(_ section: PromptSection, of cardID: PromptResult.ID) {
+        sectionEditBase[cardID] = nil
+        guard let i = results.firstIndex(where: { $0.id == cardID }), results[i].hasUncommittedEdit else { return }
+        let organized = results[i].currentOrganization
+        results[i].record(cause: "Edited \(section.title)")
+        if let organized { results[i].cacheOrganization(organized) }
     }
 
     /// For small one-off requests (previews, drafts): first provider in the chain that doesn't decline.

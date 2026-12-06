@@ -95,8 +95,10 @@ struct OrganizedSectionsView: View {
                 SectionRow(section: section, text: organized.text(of: section),
                            isCollapsed: collapsed.contains(section)) {
                     if collapsed.contains(section) { collapsed.remove(section) } else { collapsed.insert(section) }
-                } onCommit: { newText in
-                    controller.editSection(section, of: cardID, to: newText)
+                } onEdit: { newText in
+                    controller.liveEditSection(section, of: cardID, to: newText)
+                } onCommit: {
+                    controller.commitSectionEdit(section, of: cardID)
                 }
                 if index < sections.count - 1 {
                     Divider().padding(.leading, 28)
@@ -112,7 +114,8 @@ struct OrganizedSectionsView: View {
         let text: String
         let isCollapsed: Bool
         var onToggle: () -> Void
-        var onCommit: (String) -> Void
+        var onEdit: (String) -> Void
+        var onCommit: () -> Void
         @State private var draft = ""
         @FocusState private var focused: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -159,8 +162,9 @@ struct OrganizedSectionsView: View {
             .padding(.vertical, 8)
             .onAppear { draft = text }
             .onChange(of: text) { if !focused { draft = text } }
+            .onChange(of: draft) { if focused { onEdit(draft) } }
             .onChange(of: focused) { _, isFocused in
-                if !isFocused, draft != text { onCommit(draft) }
+                if !isFocused { onCommit() }
             }
         }
     }
