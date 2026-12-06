@@ -67,6 +67,7 @@ enum PromptBuilder {
         var parts: [String] = []
         if tasteful { parts.append(tastefulRule) }
         parts.append(sizeLine)
+        parts.append(orientationRule)
         parts.append("""
         Then write one prompt for each target below, following that target's style rules exactly. Each prompt must \
         stand on its own and carry all the important visual information.
@@ -81,6 +82,16 @@ enum PromptBuilder {
         parts.append(jsonFormat)
         return parts.joined(separator: "\n\n")
     }
+
+    /// Image generators often flip or rotate people when direction is vague, so spell it out in frame terms.
+    static let orientationRule = """
+    Body orientation must be exact and unambiguous, described from the camera's point of view using the FRAME's \
+    left and right (never the person's own left/right): say whether the body is seen from the front, the back, \
+    in full side profile or three-quarter; which side of the frame the chest, knees and feet point toward; and \
+    where the head and eyes are turned (e.g. "seen in side profile, body and knees pointing to the left of the \
+    frame, head turned toward the camera"). Never use vague words like "angled away" or "turned" without saying \
+    toward what. Put this early in every prompt.
+    """
 
     static let jsonFormat = """
     Reply with ONLY a JSON array and nothing else: no markdown, no code fences, no commentary. Use this shape, \
@@ -124,6 +135,8 @@ enum PromptBuilder {
         - Remove or replace anything that conflicts with the modifier (for example, color words under a black \
         and white modifier, or daylight under a night modifier).
         - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
+        - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
+        unless this mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists (update the negative prompt too if the modifier calls for it).
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
@@ -635,6 +648,8 @@ enum PromptBuilder {
         from earlier modifiers that doesn't conflict.
         - Weave the result in naturally; don't just append words. Remove anything that conflicts with the final result.
         - Keep the subject, pose, composition, details and level of detail.
+        - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
+        unless a mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists.
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
