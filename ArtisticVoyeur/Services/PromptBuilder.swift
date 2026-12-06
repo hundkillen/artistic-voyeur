@@ -177,6 +177,22 @@ enum PromptBuilder {
         """
     }
 
+    /// Alternatives for one phrase of a prompt (a prompt variable).
+    static func variableOptionsInstructions(phrase: String, prompt: String) -> String {
+        """
+        In this image prompt, the user wants to swap the phrase "\(phrase)" for alternatives.
+
+        Prompt:
+        \(prompt)
+
+        Write a short label (1 to 3 words) for what the phrase describes, and 6 alternative phrases that fit the \
+        same spot naturally: same role, similar length, varied but realistic, ready to drop in.
+
+        Reply with ONLY a JSON object, no markdown:
+        {"name": "<label>", "options": ["<phrase>", ...]}
+        """
+    }
+
     /// Whether a mod run may ask the user one question, and the answer once it has.
     struct ModAsk {
         var allowQuestion = false

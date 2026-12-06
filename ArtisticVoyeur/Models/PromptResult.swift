@@ -41,6 +41,8 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var generations: [GeneratedImage]?
     /// Cached Organize classifications, one per prompt text (recent versions), so undo/redo needs no new call.
     var organizedCache: [OrganizedPrompt]?
+    /// Changeable parts of the prompt (optional so older History entries still load).
+    var variables: [PromptVariable]?
 
     /// The cached classification of the current text, if any.
     var currentOrganization: OrganizedPrompt? {

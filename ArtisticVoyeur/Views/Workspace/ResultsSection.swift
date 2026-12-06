@@ -103,11 +103,15 @@ struct ResultCardView: View {
     @State private var isResultDropTarget = false
     @AppStorage("promptViewMode") private var viewMode: PromptViewMode = .text
     @FocusState private var focus: Field?
+    @State private var promptSelection: TextSelection?
+    /// The last non-empty selection in the prompt (kept when the field loses focus to the button).
+    @State private var selectedPhrase: String?
+    @State private var editingVariable: PromptVariable?
 
     @ViewBuilder private var promptBody: some View {
         switch viewMode {
         case .text:
-            TextField("Prompt", text: $result.prompt, axis: .vertical)
+            TextField("Prompt", text: $result.prompt, selection: $promptSelection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
                 .lineSpacing(3)
@@ -115,6 +119,28 @@ struct ResultCardView: View {
                 .focused($focus, equals: .prompt)
                 .padding(12)
                 .background(.background.opacity(0.55), in: .rect(cornerRadius: 12))
+                .overlay(alignment: .bottomTrailing) {
+                    if let phrase = selectedPhrase {
+                        Button {
+                            editingVariable = PromptVariable(name: "", options: [], current: phrase)
+                        } label: {
+                            Label("Make Variable", systemImage: "curlybraces")
+                                .font(.callout.weight(.medium))
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .padding(8)
+                        .help("Turn “\(phrase)” into a variable you can swap or randomize")
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+                }
+                .onChange(of: promptSelection) { _, selection in
+                    guard focus == .prompt else { return }
+                    withAnimation(.snappy(duration: 0.2)) { selectedPhrase = Self.phrase(in: result.prompt, selection: selection) }
+                }
+                .onChange(of: result.prompt) { _, prompt in
+                    if let phrase = selectedPhrase, !prompt.contains(phrase) { selectedPhrase = nil }
+                }
         case .organized, .highlight:
             Group {
                 if let organized = result.currentOrganization {
@@ -134,6 +160,14 @@ struct ResultCardView: View {
                 controller.organize(result.id, settings: settings)
             }
         }
+    }
+
+    /// The selected text, if it's a sensible phrase to turn into a variable.
+    static func phrase(in prompt: String, selection: TextSelection?) -> String? {
+        guard let selection, case .selection(let range) = selection.indices,
+              range.lowerBound >= prompt.startIndex, range.upperBound <= prompt.endIndex else { return nil }
+        let text = String(prompt[range]).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        return (2...160).contains(text.count) ? text : nil
     }
 
     private var isApplying: Bool { controller.applyingMod?.cardIDs.contains(result.id) ?? false }
@@ -172,6 +206,10 @@ struct ResultCardView: View {
             }
 
             promptBody
+
+            if let variables = result.variables, !variables.isEmpty {
+                VariablesBar(card: result, variables: variables) { editingVariable = $0 }
+            }
 
             ResultImagesStrip(card: result) { comparing = $0 }
 
@@ -257,6 +295,12 @@ struct ResultCardView: View {
         }
         .disabled(isApplying)
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
+        .sheet(item: $editingVariable) { variable in
+            VariableEditorSheet(variable: variable, prompt: result.prompt) { saved in
+                controller.addVariable(saved, to: result.id)
+                selectedPhrase = nil
+            }
+        }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
         .sheet(isPresented: $showingAnimate) { AnimateSheet(cardID: result.id) }
@@ -372,6 +416,12 @@ struct ResultCardView: View {
                 Button("Manage Characters…") { showingCharacters = true }
             }
             Button("Make Mod from This Prompt…") { showingMakeMod = true }
+            if let variables = result.variables, !variables.isEmpty {
+                Button("Copy as Template with [Slots]") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(PromptVariable.template(result.prompt, variables: variables), forType: .string)
+                }
+            }
             Divider()
             if !mods.stack.isEmpty {
                 Button("Apply Stack (\(mods.stackedMods.map(\.name).joined(separator: " → ")))") {
@@ -426,6 +476,165 @@ struct ResultCardView: View {
 
     private var wordCount: Int {
         result.prompt.split(whereSeparator: \.isWhitespace).count
+    }
+}
+
+/// Chips for a card's variables: pick an option, edit, remove, or randomize them all.
+private struct VariablesBar: View {
+    let card: PromptResult
+    let variables: [PromptVariable]
+    let edit: (PromptVariable) -> Void
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            FlowLayout(spacing: 6) {
+                ForEach(variables) { variable in chip(variable) }
+            }
+            Spacer(minLength: 0)
+            if variables.contains(where: { !$0.isMissing(in: card.prompt) && $0.options.count > 1 }) {
+                Button {
+                    controller.randomizeVariables(on: card.id)
+                } label: {
+                    Label("Randomize", systemImage: "shuffle")
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Pick another option for every variable")
+            }
+        }
+    }
+
+    private func chip(_ variable: PromptVariable) -> some View {
+        let now = variable.present(in: card.prompt)
+        return Menu {
+            Section(variable.name) {
+                ForEach(variable.options, id: \.self) { option in
+                    Button {
+                        controller.setVariable(variable.id, to: option, on: card.id)
+                    } label: {
+                        if option == now { Label(option, systemImage: "checkmark") } else { Text(option) }
+                    }
+                    .disabled(now == nil)
+                }
+            }
+            Divider()
+            Button("Edit Variable…") { edit(variable) }
+            Button("Remove Variable", role: .destructive) { controller.removeVariable(variable.id, from: card.id) }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "curlybraces").imageScale(.small)
+                Text(variable.name).fontWeight(.semibold)
+                Text(now ?? "not in prompt").foregroundStyle(.secondary).lineLimit(1)
+            }
+            .font(.caption)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .fixedSize()
+        .opacity(now == nil ? 0.5 : 1)
+        .help(now == nil ? "This phrase was edited out of the prompt. Edit the variable or remove it." : "Swap “\(variable.name)” for another option")
+    }
+}
+
+/// Names a variable and lists its options; the AI can suggest some.
+private struct VariableEditorSheet: View {
+    @State var variable: PromptVariable
+    let prompt: String
+    let save: (PromptVariable) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AnalysisController.self) private var controller
+    @Environment(SettingsStore.self) private var settings
+    @State private var optionsText = ""
+    @State private var isSuggesting = false
+    @State private var suggestError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(variable.name.isEmpty ? "Make Variable" : "Edit Variable").font(.title2.bold())
+                Text("“\(variable.current)” becomes a slot you can swap or randomize. Copies always use the plain chosen text.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Form {
+                TextField("Name", text: $variable.name, prompt: Text("e.g. hair color"))
+                Section {
+                    TextEditor(text: $optionsText)
+                        .font(.body)
+                        .frame(minHeight: 120)
+                        .scrollContentBackground(.hidden)
+                } header: {
+                    Text("Options, one per line")
+                } footer: {
+                    Text("The current phrase is always kept as an option.").foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+
+            if let suggestError {
+                Label(suggestError, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+            }
+
+            HStack {
+                Button {
+                    suggest()
+                } label: {
+                    if isSuggesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Suggest with AI", systemImage: "sparkles")
+                    }
+                }
+                .buttonStyle(.glass)
+                .disabled(isSuggesting)
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    var saved = variable
+                    saved.name = saved.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if saved.name.isEmpty { saved.name = "variable" }
+                    saved.options = options
+                    save(saved)
+                    dismiss()
+                }
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+        .onAppear { optionsText = variable.options.filter { $0 != variable.current }.joined(separator: "\n") }
+    }
+
+    private var options: [String] {
+        var seen: Set<String> = [variable.current]
+        var list = [variable.current]
+        for line in optionsText.split(whereSeparator: \.isNewline) {
+            let option = line.trimmingCharacters(in: .whitespaces)
+            if !option.isEmpty, seen.insert(option).inserted { list.append(option) }
+        }
+        return list
+    }
+
+    private func suggest() {
+        isSuggesting = true
+        suggestError = nil
+        Task {
+            defer { isSuggesting = false }
+            do {
+                let answer = try await controller.suggestVariableOptions(phrase: variable.current, prompt: prompt, settings: settings)
+                if variable.name.trimmingCharacters(in: .whitespaces).isEmpty { variable.name = answer.name }
+                let existing = Set(options)
+                let extra = answer.options.filter { !existing.contains($0) }
+                optionsText = (optionsText.isEmpty ? [] : [optionsText]).joined() + (optionsText.isEmpty ? "" : "\n") + extra.joined(separator: "\n")
+            } catch {
+                suggestError = error.localizedDescription
+            }
+        }
     }
 }
 

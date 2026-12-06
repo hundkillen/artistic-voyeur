@@ -1190,6 +1190,76 @@ final class AnalysisController {
         return list
     }
 
+    // MARK: Prompt variables
+
+    /// Turns a phrase of the prompt into a variable with options.
+    func addVariable(_ variable: PromptVariable, to cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        var list = results[i].variables ?? []
+        // A new variable must point at text that's in the prompt; edits of an existing one are always kept.
+        guard list.contains(where: { $0.id == variable.id }) || results[i].prompt.contains(variable.current) else { return }
+        list.removeAll { $0.id == variable.id }
+        var variable = variable
+        if !variable.options.contains(variable.current) { variable.options.insert(variable.current, at: 0) }
+        list.append(variable)
+        results[i].variables = list
+        scheduleSave()
+    }
+
+    func removeVariable(_ id: PromptVariable.ID, from cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[i].variables?.removeAll { $0.id == id }
+        scheduleSave()
+    }
+
+    /// Puts another option into the prompt: one timeline step "name → value".
+    func setVariable(_ id: PromptVariable.ID, to value: String, on cardID: PromptResult.ID) {
+        setVariables([id: value], on: cardID, cause: nil)
+    }
+
+    /// Picks a random other option for every variable: one timeline step.
+    func randomizeVariables(on cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        var picks: [PromptVariable.ID: String] = [:]
+        for variable in results[i].variables ?? [] where !variable.isMissing(in: results[i].prompt) {
+            let now = variable.present(in: results[i].prompt)
+            if let pick = variable.options.filter({ $0 != now }).randomElement() { picks[variable.id] = pick }
+        }
+        setVariables(picks, on: cardID, cause: "Randomized variables")
+    }
+
+    private func setVariables(_ picks: [PromptVariable.ID: String], on cardID: PromptResult.ID, cause: String?) {
+        guard !picks.isEmpty, let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[i].commitManualEdit()
+        var prompt = results[i].prompt
+        var variables = results[i].variables ?? []
+        var changes: [String] = []
+        for j in variables.indices {
+            guard let value = picks[variables[j].id], let now = variables[j].present(in: prompt), value != now,
+                  let range = prompt.range(of: now) else { continue }
+            prompt.replaceSubrange(range, with: value)
+            changes.append("\(variables[j].name) → \(value)")
+            variables[j].current = value
+        }
+        guard !changes.isEmpty else { return }
+        let old = results[i]
+        results[i].variables = variables
+        results[i].update(prompt: prompt, negativePrompt: old.negativePrompt, mods: old.appliedMods,
+                          cause: cause ?? changes.joined(separator: ", "), provider: nil)
+    }
+
+    /// AI suggestions for a variable: a short name and alternative phrases that fit the same spot.
+    func suggestVariableOptions(phrase: String, prompt: String, settings: SettingsStore) async throws -> (name: String, options: [String]) {
+        let reply = try await CallContext.$label.withValue("Variable options") {
+            try await firstAnswer(settings: settings) {
+                try await $0.complete(instructions: PromptBuilder.variableOptionsInstructions(phrase: phrase, prompt: prompt))
+            }
+        }
+        guard let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+        let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (name, PromptResponseParser.options(in: object["options"]))
+    }
+
     /// Uses a variation as the card's prompt (a new timeline version; the old one stays in History).
     func useVariation(_ variation: Variation, on cardID: PromptResult.ID, wild: Bool) {
         guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
