@@ -25,6 +25,7 @@ struct AppCommands: Commands {
             Button("Import Character Card…") { controller.isImporterPresented = true }
             Button("Paste Image") { controller.pasteFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
+            Button("Analyze Folder…") { controller.isBatchPresented = true }
 
             Divider()
 

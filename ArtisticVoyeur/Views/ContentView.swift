@@ -29,6 +29,7 @@ struct ContentView: View {
         }
         .navigationTitle("Artistic Voyeur")
         .navigationSubtitle(controller.image?.sourceName ?? "")
+        .sheet(isPresented: $controller.isBatchPresented) { BatchSheet() }
         .fileImporter(isPresented: $controller.isImporterPresented, allowedContentTypes: [.image]) { result in
             if case .success(let url) = result { controller.load(url: url) }
         }

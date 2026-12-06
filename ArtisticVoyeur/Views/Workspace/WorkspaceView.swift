@@ -343,6 +343,8 @@ struct NewSessionMenu: View {
             Button("New Image Analysis") { controller.newSession(.image) }
             Button("Create Prompt (from Text)") { controller.newSession(.text) }
             Button("New from References") { controller.newSession(.references) }
+            Divider()
+            Button("Analyze Folder…") { controller.isBatchPresented = true }
         } label: {
             Label("New", systemImage: "square.and.pencil")
         } primaryAction: {

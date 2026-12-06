@@ -153,6 +153,9 @@ final class AnalysisController {
     var isTimelineShown = false
     var inspectorMode: InspectorMode = .timeline
 
+    /// The "Analyze Folder" sheet.
+    var isBatchPresented = false
+
     init(history: HistoryStore) {
         self.history = history
     }
