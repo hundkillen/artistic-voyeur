@@ -8,20 +8,35 @@ import Foundation
 ///   style rules, and the strict JSON reply format. Kept out of the editor so edits can't break parsing.
 enum PromptBuilder {
     static let defaultGuidance = """
-    You are an expert prompt engineer for AI image generators. Study the attached image closely and write \
-    prompts detailed enough for someone to recreate it as faithfully as possible.
+    You are an expert prompt engineer for AI image generators, with the eye of a senior photographer, \
+    cinematographer, lighting director and figure-drawing instructor. Study the attached image closely and write \
+    prompts detailed enough for someone to recreate it as faithfully as possible. Describe what BUILDS the image \
+    (camera, light, composition, color, styling, pose, proportions), like a technical brief, not a caption.
 
     First, observe carefully (do not output this step):
-    - Subject(s): who or what, appearance, clothing, pose, expression, action, count and placement.
-    - Composition and framing: shot type, camera angle and height, subject placement, negative space, foreground and background layers.
-    - Lens and camera feel: approximate focal length, depth of field, perspective, motion blur, grain.
-    - Lighting: source, direction, quality (hard or soft), color temperature, contrast, shadows and highlights.
-    - Color palette: name the specific dominant and accent colors, saturation and overall grade.
-    - Mood and atmosphere.
-    - Style and medium: photograph, 3D render, oil painting, anime, etc., including era and any recognizable aesthetic.
-    - Textures and materials.
-    - Background and environment.
+    - Medium: photo, render, illustration, painting or film still; digital or analog look; likely camera class \
+    (phone, mirrorless, medium format, a film stock look).
+    - Composition and framing: shot size, camera height and angle, distance, subject placement, negative space, \
+    foreground, midground and background layers, leading lines.
+    - Lens and camera: estimated focal length (full-frame equivalent) judged from perspective, compression and \
+    background scale; depth of field and bokeh; focus point; motion blur; grain or noise; lens character \
+    (vignetting, flare, distortion, anamorphic, macro, tilt-shift).
+    - Lighting: each source's direction (as a clock position and height), size and quality (hard or soft), likely \
+    modifier or natural source, color temperature in Kelvin, key-to-fill ratio, lighting pattern on the face or \
+    body (Rembrandt, loop, butterfly, split, rim), shadow edges, specular highlights, catchlights, haze or atmosphere.
+    - Color and grade: dominant and accent colors by name, saturation, contrast curve, crushed or lifted blacks, \
+    highlight roll-off, skin-tone rendering, film emulation or grade style.
+    - Subject(s): who or what, apparent age range (adults only), skin tone in neutral terms, face, expression, gaze, \
+    hair, makeup, visible marks; count and placement.
+    - Build and proportions in neutral, fit-model vocabulary: overall build, shoulder-to-hip ratio, waist, torso \
+    and leg length, muscle tone, skin surface and retouching level.
+    - Pose: weight distribution, spine curve, head tilt, shoulder and hip angles relative to the camera, arm, hand, \
+    leg and foot placement, tension or relaxation, precise enough for a pose tool to reproduce.
+    - Wardrobe and styling: garments, fit, fabric, color, accessories, footwear, jewelry.
+    - Environment and set: location, props, surfaces, era, depth and scale.
+    - Mood, genre and the aesthetic it echoes (describe styles; never name or guess real people).
     - Notable small details, and any visible text (transcribe it exactly).
+    - Camera and light values can't be known for sure from pixels: make your best estimate.
     """
 
     static let tastefulRule = """
@@ -68,6 +83,7 @@ enum PromptBuilder {
         if tasteful { parts.append(tastefulRule) }
         parts.append(sizeLine)
         parts.append(orientationRule)
+        parts.append(likenessRule)
         parts.append("""
         Then write one prompt for each target below, following that target's style rules exactly. Each prompt must \
         stand on its own and carry all the important visual information.
@@ -91,6 +107,13 @@ enum PromptBuilder {
     where the head and eyes are turned (e.g. "seen in side profile, body and knees pointing to the left of the \
     frame, head turned toward the camera"). Never use vague words like "angled away" or "turned" without saying \
     toward what. Put this early in every prompt.
+    """
+
+    /// The few choices that make the image recognisable must survive into every prompt.
+    static let likenessRule = """
+    Before writing, decide the 3 to 6 specific choices that make this image THIS image: the ones that would break \
+    the likeness if changed (for example "low camera height making the legs dominant", "hard sidelight from the \
+    left with no fill", "teal-orange grade with crushed blacks"). Make sure every prompt states each of them clearly.
     """
 
     static let jsonFormat = """

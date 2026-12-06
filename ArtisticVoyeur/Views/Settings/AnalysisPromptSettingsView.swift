@@ -6,6 +6,7 @@ struct AnalysisPromptSettingsView: View {
     @Environment(TargetStore.self) private var targets
     @Environment(AnalysisController.self) private var controller
     @State private var showPreview = false
+    @AppStorage("dismissedGuidanceV2") private var dismissedNewDefault = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -17,6 +18,27 @@ struct AnalysisPromptSettingsView: View {
                         .font(.headline)
                     Text("What the AI should look for and how detailed to be. Sent at the start of every analysis.")
                         .foregroundStyle(.secondary)
+                }
+
+                if settings.isGuidanceCustomized && !dismissedNewDefault {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("A more detailed default is available")
+                                .font(.callout.weight(.semibold))
+                            Text("It adds lighting patterns, light direction and color temperature, lens estimates, neutral body proportions and pose angles. Your edited text is kept unless you switch.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Use New Default") { settings.restoreDefaultGuidance() }
+                            .buttonStyle(.glassProminent)
+                        Button("Keep Mine") { dismissedNewDefault = true }
+                            .buttonStyle(.glass)
+                    }
+                    .padding(12)
+                    .background(.background.secondary, in: .rect(cornerRadius: 12))
                 }
 
                 TextEditor(text: $settings.analysisGuidance)
@@ -44,7 +66,7 @@ struct AnalysisPromptSettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Added automatically (locked)", systemImage: "lock.fill")
                         .font(.headline)
-                    Text("So your edits can't stop results from loading, the app always appends: the Tasteful line (when on), the image size, each checked target with its style rules (edit those in the Targets tab), and the strict JSON reply format.")
+                    Text("So your edits can't stop results from loading, the app always appends: the Tasteful line (when on), the image size, the body-orientation and likeness rules, each checked target with its style rules (edit those in the Targets tab), and the strict JSON reply format.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     PromptText(text: lockedText)
