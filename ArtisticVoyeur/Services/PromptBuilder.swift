@@ -105,10 +105,12 @@ enum PromptBuilder {
     The depth map decides the POSE. Read from it: the pose, the body's orientation in the frame, weight \
     distribution, which limbs cross or overlap, which parts reach toward or away from the camera and how far, \
     head tilt and turn, camera height and angle, and framing. For every hand or foot (and any limb reaching \
-    toward or away from the lens), state explicitly which side faces the camera: for a foot, the top of the foot \
-    with the toes pointing at the lens, or the sole; for a hand, the palm or the back. Check this against any \
-    photo you have, and write it early in every prompt, because image generators otherwise guess and often get \
-    it backwards. Ignore the map's grey colours, smoothness and mannequin-like look: never describe the subject \
+    toward or away from the lens), state explicitly which side faces the camera AND which side is hidden, plus \
+    the tilt that makes it so: for example "the foot is angled down toward the carpet so its top (the instep) \
+    faces the lens and the sole is hidden underneath, toes pointing toward the camera and down", or "the sole \
+    faces the camera, toes pointing up"; for a hand, the palm or the back. Check this against any photo you \
+    have and write it early in every prompt, because image generators otherwise guess and often get it \
+    backwards (a foot "reaching toward the camera" is usually drawn sole-first unless the hidden side is named). Ignore the map's grey colours, smoothness and mannequin-like look: never describe the subject \
     as a mannequin, grey, smooth or featureless, and never mention a depth map.
     """
 
