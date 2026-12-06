@@ -122,7 +122,7 @@ struct DepthLibraryView: View {
                     Label("Use as Pose Reference", systemImage: "figure.stand")
                 }
                 .disabled(selection.isEmpty)
-                .help("Add the selected maps as Depth references (only the map is sent)")
+                .help("Add the selected maps as Depth references (only the map is sent). Hold ⌥ to keep the library open.")
 
                 Picker("Sort", selection: $sort) {
                     ForEach(Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -161,6 +161,8 @@ struct DepthLibraryView: View {
         controller.addReferences(sources, forceDepth: true)
         controller.showToast(.init(message: sources.count == 1 ? "Added as a Depth reference" : "Added \(sources.count) Depth references", entryID: nil))
         // Done here: close the library and go back to the main window, where the new reference is.
+        // Holding ⌥ keeps the library open for adding several.
+        guard !NSEvent.modifierFlags.contains(.option) else { return }
         openWindow(id: "main")
         dismissWindow(id: "depthLibrary")
     }
@@ -264,7 +266,7 @@ private struct DepthTile: View {
             withAnimation(.easeInOut(duration: 0.15)) { isHovering = inside }
         }
         .task(id: item.file) { map = library.thumbnail(item) }
-        .help(item.sourcePath.map { "From \($0). Double-click to use as a pose reference." } ?? "Double-click to use as a pose reference.")
+        .help((item.sourcePath.map { "From \($0). " } ?? "") + "Double-click to use as a pose reference (⌥-double-click keeps the library open).")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
