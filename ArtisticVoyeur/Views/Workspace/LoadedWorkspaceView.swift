@@ -157,6 +157,8 @@ private struct ImagePreview: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
+            PaletteStrip(image: image)
+
             if controller.workspaceTab == .prompts {
                 Button {
                     controller.openCharacterCard(targets: targets.targets, settings: settings)
@@ -296,6 +298,67 @@ private struct AnalyzePanel: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The image's dominant colours (measured on this Mac). Click a swatch to copy its hex; "Use in Prompts" works
+/// the palette into every prompt.
+private struct PaletteStrip: View {
+    let image: LoadedImage
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
+    @State private var colors: [PaletteColor] = []
+    @State private var copiedHex: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            GeometryReader { geo in
+                let total = max(colors.map(\.share).reduce(0, +), 0.0001)
+                HStack(spacing: 0) {
+                    ForEach(colors) { color in
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(color.hex, forType: .string)
+                            copiedHex = color.hex
+                        } label: {
+                            Rectangle()
+                                .fill(color.color)
+                                .overlay {
+                                    if copiedHex == color.hex {
+                                        Image(systemName: "checkmark").font(.caption.bold())
+                                            .foregroundStyle(.white).shadow(radius: 2)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .frame(width: geo.size.width * color.share / total)
+                        .help("\(color.name.capitalized) · \(color.hex) · \(Int((color.share * 100).rounded()))% (click to copy)")
+                    }
+                }
+            }
+            .frame(height: 22)
+            .clipShape(.capsule)
+            .overlay { Capsule().strokeBorder(.separator, lineWidth: 0.5) }
+
+            if !controller.results.isEmpty {
+                Button("Use in Prompts") {
+                    controller.applyPalette(colors, targets: targets.targets, settings: settings)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(controller.isBusy || colors.isEmpty)
+                .help("Describe these measured colours precisely in every prompt (keeps the old versions)")
+            }
+        }
+        .opacity(colors.isEmpty ? 0 : 1)
+        .task(id: image.id) {
+            let preview = image.preview
+            colors = ColorPalette.extract(from: preview)
+        }
+        .onChange(of: copiedHex) {
+            Task { try? await Task.sleep(for: .seconds(1.2)); copiedHex = nil }
         }
     }
 }

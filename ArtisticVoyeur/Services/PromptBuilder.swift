@@ -863,4 +863,32 @@ enum PromptBuilder {
         Reply with ONLY a JSON object, no markdown: {"prompt": "<shortened prompt>"}
         """
     }
+
+    /// Works a measured colour palette into prompts.
+    static func paletteInstructions(prompts: [(result: PromptResult, target: GeneratorTarget)], palette: String, tasteful: Bool) -> String {
+        let list = prompts.enumerated().map { index, item in
+            var block = """
+            \(index + 1). Target name: "\(item.target.name)"
+               Style rules: \(item.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Current prompt: \(item.result.prompt)
+            """
+            block += "\n   Current negative prompt: \((item.result.negativePrompt?.isEmpty == false) ? item.result.negativePrompt! : "none")"
+            return block
+        }.joined(separator: "\n\n")
+        return """
+        These are the original image's dominant colours, measured from its pixels (largest share first):
+        \(palette)
+
+        Rewrite each prompt so its colour description matches this palette precisely: name the main colours and \
+        where they appear (use the prompt's own content to place them sensibly), and the overall colour balance. \
+        Use natural colour words; add hex codes only if the target's style rules allow technical detail. Replace \
+        vaguer or conflicting colour words. Keep everything else as it is and follow each target's style rules.
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Prompts:
+
+        \(list)
+
+        \(jsonFormat)
+        """
+    }
 }

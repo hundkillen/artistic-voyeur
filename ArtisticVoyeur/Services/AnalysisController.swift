@@ -917,6 +917,30 @@ final class AnalysisController {
                           cause: "Negatives: " + preset.name, provider: nil)
     }
 
+    // MARK: Colour palette
+
+    /// Puts the image's measured palette into every prompt (a new version on each).
+    func applyPalette(_ colors: [PaletteColor], targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        guard !isBusy, !colors.isEmpty, !results.isEmpty else { return }
+        for i in results.indices { results[i].commitManualEdit() }
+        let pairs = results.map { (result: $0, target: Self.target(for: $0, in: targets)) }
+        let instructions = PromptBuilder.paletteInstructions(prompts: pairs, palette: ColorPalette.describe(colors), tasteful: settings.tasteful)
+        let ids = Set(results.map(\.id))
+        lastAction = .custom { [weak self] in self?.applyPalette(colors, targets: targets, settings: settings, provider: $0) }
+        perform(.mod(name: "Colour palette", cardIDs: ids), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: pairs.map(\.target))
+            guard let self else { return }
+            for new in parsed {
+                guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
+                let old = self.results[i]
+                self.results[i].update(prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                                       mods: old.appliedMods, cause: "Colour palette", provider: provider.kind)
+            }
+        }
+    }
+
     // MARK: Length guard
 
     /// Rewrites a card's prompt to fit its target's word limit (a new version).
