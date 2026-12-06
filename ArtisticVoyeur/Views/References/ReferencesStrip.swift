@@ -75,6 +75,8 @@ private struct ReferenceTile: View {
     @State private var addingCustom = false
     @State private var customText = ""
     @State private var showingPerspective = false
+    @State private var showingDepthDownload = false
+    @State private var pendingDepthReplace: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -95,6 +97,17 @@ private struct ReferenceTile: View {
                         .help("Click to edit what's sent (and drag the pose)")
                         .background(.quaternary.opacity(0.5))
                         .clipShape(.rect(cornerRadius: 14))
+                        .contextMenu {
+                            if reference.aspects.contains(ReferenceAspects.depth) {
+                                Button("Export Depth Map PNG…") {
+                                    PNGExport.save(controller.referencePNG(reference.id),
+                                                   name: ((reference.sourceName ?? "Depth Map") as NSString).deletingPathExtension)
+                                }
+                            } else {
+                                Button("Make Depth Map") { makeDepth(replace: false) }
+                                Button("Replace Photo with Depth Map") { makeDepth(replace: true) }
+                            }
+                        }
                 }
                 Text(letter)
                     .font(.headline)
@@ -157,6 +170,23 @@ private struct ReferenceTile: View {
                     Label("Edit What's Sent…", systemImage: "eye")
                         .frame(maxWidth: .infinity)
                 }
+                if !reference.aspects.contains(ReferenceAspects.depth) {
+                    Menu {
+                        Button("Add Depth Map") { makeDepth(replace: false) }
+                        Button("Replace Photo with Depth Map") { makeDepth(replace: true) }
+                    } label: {
+                        Image(systemName: "square.3.layers.3d.down.right")
+                    }
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Make a depth map of this reference on this Mac. Replace sends only the map, so the photo never leaves the Mac.")
+                    .popover(isPresented: $showingDepthDownload) {
+                        DepthModelPrompt {
+                            showingDepthDownload = false
+                            if let replace = pendingDepthReplace { controller.makeDepthReference(from: reference.id, replace: replace) }
+                        }
+                    }
+                }
                 if (reference.aspects.contains("Pose") && reference.pose != nil) || reference.aspects.contains(ReferenceAspects.depth) {
                     Button {
                         showingPerspective = true
@@ -176,6 +206,15 @@ private struct ReferenceTile: View {
             .help("Crop, mark details, cover areas and preview exactly what goes to the AI")
         }
         .frame(width: 280)
+    }
+
+    private func makeDepth(replace: Bool) {
+        if DepthModelStore.shared.isReady {
+            controller.makeDepthReference(from: reference.id, replace: replace)
+        } else {
+            pendingDepthReplace = replace
+            showingDepthDownload = true
+        }
     }
 
     private func addCustom() {

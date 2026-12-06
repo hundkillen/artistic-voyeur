@@ -164,6 +164,24 @@ private struct ImagePreview: View {
                 CameraInfoChip(camera: camera)
             }
 
+            if controller.mainDepthMode != .off {
+                HStack(spacing: 10) {
+                    if let map = controller.mainDepthMap {
+                        DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth")
+                    } else if controller.isMakingDepthMap {
+                        ProgressView().controlSize(.small)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(controller.isMakingDepthMap ? "Making depth map…" : "Depth map")
+                            .font(.callout.weight(.medium))
+                        Text(controller.mainDepthMode == .onlyMap ? "Only the map is sent; the photo stays here" : "Sent with the photo for an exact pose")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .transition(.opacity)
+            }
+
             PaletteStrip(image: image)
 
             if controller.workspaceTab == .prompts {
@@ -299,6 +317,10 @@ private struct AnalyzePanel: View {
                       + "\nNow using \(settings.effectiveModel(for: settings.activeProvider)).")
             }
             .font(.callout)
+
+            if controller.image != nil {
+                MainDepthPicker()
+            }
 
             HStack(spacing: 4) {
                 Spacer()
@@ -535,5 +557,48 @@ private struct CameraInfoChip: View {
         .help(camera.details + "\n\nRead from the photo’s EXIF and given to the AI as facts.")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Camera data: " + camera.details.replacingOccurrences(of: "\n", with: ", "))
+    }
+}
+
+/// "Depth Map: Off / With Photo / Only Map" under Analyze. Asks to download the model the first time.
+private struct MainDepthPicker: View {
+    @Environment(AnalysisController.self) private var controller
+    @State private var store = DepthModelStore.shared
+    @State private var showingDownload = false
+    @State private var wanted: AnalysisController.MainDepthMode = .off
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("Depth Map", systemImage: "square.3.layers.3d.down.right")
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(.secondary)
+            Picker("Depth Map", selection: Binding(
+                get: { controller.mainDepthMode },
+                set: { mode in
+                    if mode != .off && !store.isReady {
+                        wanted = mode
+                        showingDownload = true
+                    } else {
+                        withAnimation(.snappy) { controller.mainDepthMode = mode }
+                    }
+                }
+            )) {
+                ForEach(AnalysisController.MainDepthMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode).help(mode.help)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .help(AnalysisController.MainDepthMode.allCases.map { "\($0.title): \($0.help)" }.joined(separator: "\n"))
+            .popover(isPresented: $showingDownload, arrowEdge: .bottom) {
+                DepthModelPrompt {
+                    showingDownload = false
+                    withAnimation(.snappy) { controller.mainDepthMode = wanted }
+                }
+            }
+        }
+        .font(.callout)
     }
 }

@@ -72,3 +72,9 @@ Key types and flows:
 - `ReferenceVision` uses the Swift Vision API (`DetectHumanBodyPoseRequest`, 2D, and `DetectFaceRectanglesRequest`) for pose, head crop, pose description, body location of boxes, and the OpenPose-style stick figure.
 - `ReferencePayload.parts(...)` decides exactly what is sent per tag kind (`ReferenceAspects.kind`): pose → stick figure + text only; head tags → head crop; detail tags → box close-ups; everything else → covered whole image.
 - `VisionProvider.send(instructions:images:)` sends several captioned images in one request.
+
+## Depth maps
+
+- `DepthMap` (on-device, no model) recognises dropped-in depth maps (grey, smooth), detects polarity and fills limb depth; such references get the `Depth` tag and are sent read-only for pose/orientation/3D shape.
+- `DepthModelStore` downloads Apple's Depth Anything V2 Small F16 Core ML package (Apache 2.0, ~49 MB, Hugging Face `apple/coreml-depth-anything-v2-small`) on request into Application Support/DepthModel, compiles it with `MLModel.compileModel`, and can remove it. It's never bundled. `DepthEstimator.depthMap(for:)` makes brighter = closer maps (fixed 518×392 input, stretched).
+- Analyze has Depth Map Off / With Photo / Only Map (`AnalysisController.mainDepthMode`); references have Add / Replace Photo with Depth Map.

@@ -91,7 +91,92 @@ final class AnalysisController {
 
     private(set) var image: LoadedImage? {
         didSet {
-            if oldValue?.id != image?.id { focusRegion = nil; focusOnly = false; isDrawingFocus = false }
+            if oldValue?.id != image?.id {
+                focusRegion = nil; focusOnly = false; isDrawingFocus = false
+                mainDepthMap = nil
+                if mainDepthMode != .off { makeMainDepthMap() }
+            }
+        }
+    }
+
+    // MARK: Depth map of the main image
+
+    enum MainDepthMode: String, CaseIterable {
+        case off, withPhoto, onlyMap
+
+        var title: String {
+            switch self {
+            case .off: "Off"
+            case .withPhoto: "With Photo"
+            case .onlyMap: "Only Map"
+            }
+        }
+
+        var help: String {
+            switch self {
+            case .off: "Send the photo as usual"
+            case .withPhoto: "Send a depth map made on this Mac along with the photo, for a more exact pose"
+            case .onlyMap: "Send only the depth map: the photo never leaves this Mac (pose and composition only)"
+            }
+        }
+    }
+
+    /// Whether Analyze also sends an on-device depth map of the main image (remembered between launches).
+    var mainDepthMode: MainDepthMode = MainDepthMode(rawValue: UserDefaults.standard.string(forKey: "mainDepthMode") ?? "") ?? .off {
+        didSet {
+            UserDefaults.standard.set(mainDepthMode.rawValue, forKey: "mainDepthMode")
+            if mainDepthMode != .off, mainDepthMap == nil { makeMainDepthMap() }
+        }
+    }
+    /// The depth map of the current main image, made on-device.
+    private(set) var mainDepthMap: CGImage?
+    private(set) var isMakingDepthMap = false
+
+    func makeMainDepthMap() {
+        guard DepthModelStore.shared.isReady, !isMakingDepthMap, let image,
+              let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let id = image.id
+        isMakingDepthMap = true
+        Task {
+            defer { isMakingDepthMap = false }
+            do {
+                let map = try await DepthEstimator.depthMap(for: cg)
+                if self.image?.id == id { mainDepthMap = map }
+            } catch {
+                self.error = PresentedError(error)
+            }
+        }
+    }
+
+    /// The image parts and note for the depth map, given the parts the photo would send.
+    private func depthParts(photo: [ImagePart], note: String) -> ([ImagePart], String) {
+        guard mainDepthMode != .off, let map = mainDepthMap, let png = ReferenceVision.pngData(map) else { return (photo, note) }
+        let depth = EncodedImage(data: png, mediaType: "image/png")
+        switch mainDepthMode {
+        case .off:
+            return (photo, note)
+        case .withPhoto:
+            return (photo + [ImagePart(caption: "Depth map of the main image, made on-device (brighter = closer)", image: depth)], note + """
+
+
+            The last image is a depth map made from the main image (brighter = closer, darker = farther). Use it \
+            only to get the pose, the body's orientation in the frame, weight distribution, crossed or overlapping \
+            limbs, what reaches toward or away from the camera, head tilt, and camera height and angle exactly \
+            right. Everything else comes from the photo. Never mention a depth map, and never describe the subject \
+            as grey, smooth or a mannequin.
+            """)
+        case .onlyMap:
+            return ([ImagePart(caption: "Depth map of the image (brighter = closer)", image: depth)], """
+
+
+            Only a depth map of the image is provided (brighter = closer, darker = farther); the photo itself is \
+            not sent. Recreate the pose, the body's orientation in the frame, weight distribution, crossed limbs, \
+            what reaches toward or away from the camera, head tilt, composition, framing and camera height and \
+            angle exactly from it. Don't describe it as a depth map, and never call the subject grey, smooth, \
+            featureless or a mannequin. For appearance, clothing, colours, lighting and setting, make natural \
+            fitting choices and don't mention that they were missing; infer nothing from the map beyond \
+            silhouette proportions.
+            """)
         }
     }
 
@@ -483,8 +568,18 @@ final class AnalysisController {
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
-        let (parts, focusNote) = Self.focusParts(for: image, region: focusRegion, only: focusOnly)
-        let fullInstructions = instructions + focusNote + (image.camera?.analysisNote ?? "")
+        if mainDepthMode != .off && mainDepthMap == nil {
+            if !DepthModelStore.shared.isReady {
+                error = PresentedError(DepthEstimatorError.modelMissing)
+            } else {
+                error = PresentedError(title: "The depth map is still being made", suggestion: "Try again in a moment.")
+            }
+            return
+        }
+        let (photoParts, focusNote) = mainDepthMode == .onlyMap
+            ? ([], "") : Self.focusParts(for: image, region: focusRegion, only: focusOnly)
+        let (parts, depthNote) = depthParts(photo: photoParts, note: focusNote)
+        let fullInstructions = instructions + depthNote + (image.camera?.analysisNote ?? "")
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
             let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
@@ -1476,6 +1571,50 @@ final class AnalysisController {
                 Self.applyDepth(depth, to: &references[i])
             }
         }
+    }
+
+    /// Makes an on-device depth map of a reference and adds it as a Depth-tagged reference next to it.
+    /// With `replace`, the photo reference is removed, so the photo never leaves this Mac.
+    func makeDepthReference(from id: UUID, replace: Bool) {
+        guard DepthModelStore.shared.isReady else { error = PresentedError(DepthEstimatorError.modelMissing); return }
+        guard let original = references.first(where: { $0.id == id }), let loaded = referenceImages[id],
+              let cg = loaded.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        isAddingReferences = true
+        Task {
+            defer { isAddingReferences = false }
+            do {
+                let map = try await DepthEstimator.depthMap(for: cg, maxSide: 1536)
+                guard let png = ReferenceVision.pngData(map) else { throw DepthEstimatorError.failed }
+                let base = (original.sourceName as NSString?)?.deletingPathExtension ?? "Reference"
+                let depthImage = try ImageProcessor.load(data: png, name: "\(base) depth.png",
+                                                          originalSize: (original.pixelWidth, original.pixelHeight))
+                var reference = ReferenceImage(sourceName: depthImage.sourceName, pixelWidth: original.pixelWidth,
+                                               pixelHeight: original.pixelHeight)
+                reference.aspects = [ReferenceAspects.depth]
+                // Same framing as the photo, so the pose found on the photo lines up with the map.
+                reference.pose = original.pose
+                reference.perspective = original.perspective
+                if let reading = DepthMap.read(map) { Self.applyDepth(reading, to: &reference) }
+                reference.depthNearIsBright = true
+                referenceImages[reference.id] = depthImage
+                if let i = references.firstIndex(where: { $0.id == id }) {
+                    references.insert(reference, at: i + 1)
+                    if replace { removeReference(id) }
+                } else {
+                    references.append(reference)
+                }
+            } catch {
+                self.error = PresentedError(error)
+            }
+        }
+    }
+
+    /// PNG of a reference image (used to export depth maps).
+    func referencePNG(_ id: UUID) -> Data? {
+        guard let loaded = referenceImages[id],
+              let source = CGImageSourceCreateWithData(loaded.archive as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        return ReferenceVision.pngData(cg)
     }
 
     /// Stores which way round the depth map is and fills limb depth (toward/away) where you haven't set it.

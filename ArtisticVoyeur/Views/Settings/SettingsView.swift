@@ -110,6 +110,16 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                DepthModelControls()
+            } header: {
+                Text("Depth maps")
+            } footer: {
+                Text("Optional. Makes depth maps on this Mac for a more exact pose: at Analyze, or from a reference. Reading depth maps you drop in works without it. " + DepthModelStore.attribution)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 LabeledContent("Saved analyses", value: "\(history.entries.count)")
                 LabeledContent("Storage used", value: ByteCountFormatter.string(fromByteCount: storage, countStyle: .file))
                 HStack {
