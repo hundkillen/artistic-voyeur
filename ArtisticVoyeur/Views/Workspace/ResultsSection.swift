@@ -94,6 +94,7 @@ struct ResultCardView: View {
     @State private var showingCamera = false
     @State private var showingVariations = false
     @State private var showingCharacters = false
+    @State private var showingMidjourney = false
     @Environment(CharacterStore.self) private var characters
     @Environment(\.openSettings) private var openSettings
     @State private var isAddingResult = false
@@ -155,6 +156,9 @@ struct ResultCardView: View {
                 .disabled(controller.isBusy)
                 modsMenu
                 CopyButton(label: "Copy", text: result.prompt)
+                    .contextMenu {
+                        Button("Copy as /imagine…") { showingMidjourney = true }
+                    }
             }
 
             if !result.appliedMods.isEmpty {
@@ -249,6 +253,10 @@ struct ResultCardView: View {
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
+        .sheet(isPresented: $showingMidjourney) {
+            MidjourneySheet(prompt: result.prompt, negative: result.negativePrompt,
+                            aspect: controller.image.map { $0.aspectRatio.description })
+        }
         .sheet(isPresented: $showingCharacters) { CharactersSheet(cardIDs: [result.id]) }
         .sheet(item: Binding(get: { comparing.map(CompareItem.init) }, set: { comparing = $0?.id })) { item in
             CompareSheet(cardID: result.id, generatedID: item.id)
@@ -343,6 +351,7 @@ struct ResultCardView: View {
         Menu {
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
+            Button("Copy as Midjourney /imagine…") { showingMidjourney = true }
             Menu("Insert Character") {
                 ForEach(characters.characters) { character in
                     Button(character.name) {
