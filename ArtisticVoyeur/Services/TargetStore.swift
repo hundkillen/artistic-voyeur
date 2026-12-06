@@ -23,7 +23,17 @@ final class TargetStore {
 
     init() {
         targets = AppFiles.load([GeneratorTarget].self, from: Self.fileName) ?? GeneratorTarget.defaults
+        // Once: give existing setups the new (switched-off) video targets.
+        let key = "addedVideoTargets"
+        if !UserDefaults.standard.bool(forKey: key) {
+            for video in GeneratorTarget.videoDefaults where !targets.contains(where: { $0.name == video.name }) {
+                targets.append(video)
+            }
+            UserDefaults.standard.set(true, forKey: key)
+        }
     }
+
+    var videoTargets: [GeneratorTarget] { sortedTargets.filter(\.isVideo) }
 
     var enabledTargets: [GeneratorTarget] { sortedTargets.filter(\.isEnabled) }
 

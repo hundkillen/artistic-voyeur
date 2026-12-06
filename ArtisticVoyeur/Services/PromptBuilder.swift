@@ -891,4 +891,24 @@ enum PromptBuilder {
         \(jsonFormat)
         """
     }
+
+    /// Turns a still-image prompt into a video prompt for one video target.
+    static func animateInstructions(prompt: String, target: GeneratorTarget, motion: String, camera: String,
+                                    seconds: Int, sound: Bool, tasteful: Bool) -> String {
+        """
+        Turn this still-image prompt into a video prompt for \(target.name): the SAME subject, look, setting, \
+        lighting and style, now as a \(seconds)-second continuous shot that starts from this frame.
+        Motion: \(motion)
+        Camera: \(camera)
+        \(sound ? "Include a short description of fitting sound (ambience, effects or music)." : "No sound description.")
+        Describe what moves, how and how fast, in present tense. Keep the motion physically plausible and the \
+        subject consistent (no morphing). Follow the target's style rules exactly:
+        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Still-image prompt:
+        \(prompt)
+
+        Reply with ONLY a JSON object, no markdown: {"prompt": "<video prompt>", "negative_prompt": \(target.usesNegativePrompt ? "\"<short negative prompt>\"" : "null")}
+        """
+    }
 }

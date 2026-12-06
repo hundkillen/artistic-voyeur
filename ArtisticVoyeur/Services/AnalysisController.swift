@@ -945,6 +945,42 @@ final class AnalysisController {
         }
     }
 
+    // MARK: Animate
+
+    /// Writes a video prompt from a card and adds (or updates) a card for that video target.
+    func animate(
+        _ cardID: PromptResult.ID, target: GeneratorTarget, motion: String, camera: String, seconds: Int, sound: Bool,
+        settings: SettingsStore, provider override: AIProviderKind? = nil
+    ) {
+        guard !isBusy, let index = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[index].commitManualEdit()
+        let source = results[index]
+        let instructions = PromptBuilder.animateInstructions(prompt: source.prompt, target: target, motion: motion, camera: camera,
+                                                             seconds: seconds, sound: sound, tasteful: settings.tasteful)
+        lastAction = .custom { [weak self] in
+            self?.animate(cardID, target: target, motion: motion, camera: camera, seconds: seconds, sound: sound, settings: settings, provider: $0)
+        }
+        perform(.working("Animating for \(target.name)"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await provider.complete(instructions: instructions)
+            try Task.checkCancellation()
+            guard let object = PromptResponseParser.jsonObject(in: reply),
+                  let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+            else { throw ProviderError.unreadableResponse }
+            let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            guard let self else { return }
+            let cause = "Animated from \(source.targetName)"
+            if let i = self.results.firstIndex(where: { $0.targetName == target.name }) {
+                let old = self.results[i]
+                self.results[i].update(prompt: prompt, negativePrompt: negative ?? old.negativePrompt, mods: [],
+                                       cause: cause, provider: provider.kind)
+            } else {
+                var card = PromptResult(targetName: target.name, prompt: prompt, negativePrompt: negative)
+                card.record(cause: cause, provider: provider.kind)
+                self.results.append(card)
+            }
+        }
+    }
+
     // MARK: Length guard
 
     /// Rewrites a card's prompt to fit its target's word limit (a new version).

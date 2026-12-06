@@ -12,6 +12,8 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
     var usesNegativePrompt: Bool = false
     /// Soft length limit in words (nil = use the known default for this generator, 0 = no limit).
     var wordLimit: Int?
+    /// A video generator: prompts describe motion over time (used by "Animate This").
+    var isVideo: Bool = false
 
     init(id: UUID = UUID(), name: String, isEnabled: Bool = true, styleRules: String, usesNegativePrompt: Bool = false) {
         self.id = id
@@ -30,6 +32,7 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
         styleRules = try c.decodeIfPresent(String.self, forKey: .styleRules) ?? ""
         usesNegativePrompt = try c.decodeIfPresent(Bool.self, forKey: .usesNegativePrompt) ?? false
         wordLimit = try c.decodeIfPresent(Int.self, forKey: .wordLimit)
+        isVideo = try c.decodeIfPresent(Bool.self, forKey: .isVideo) ?? false
     }
 }
 
@@ -47,6 +50,35 @@ extension GeneratorTarget {
     var effectiveWordLimit: Int? {
         if let wordLimit { return wordLimit > 0 ? wordLimit : nil }
         return Self.knownWordLimit(for: name)
+    }
+
+    /// Video targets, off by default (turn them on in Settings → Targets, or use Animate This on a card).
+    static var videoDefaults: [GeneratorTarget] {
+        func video(_ name: String, _ rules: String, negative: Bool = false) -> GeneratorTarget {
+            var target = GeneratorTarget(name: name, isEnabled: false, styleRules: rules, usesNegativePrompt: negative)
+            target.isVideo = true
+            return target
+        }
+        return [
+            video("Veo (video)", """
+            Write one paragraph like a director's shot brief, in this order: subject and action, setting, camera \
+            (shot size, angle and movement such as dolly in, pan, tracking, crane), lighting and atmosphere, style \
+            and look. Describe what moves and how over the clip, in present tense, for one continuous shot of about \
+            8 seconds. Then describe sound in separate sentences (ambience, effects, music; dialogue in quotes with \
+            who says it). No parameters.
+            """),
+            video("Kling (video)", """
+            Write one clear paragraph: scene, subject, the subject's movement, then camera language (explicit moves \
+            such as slow push-in, orbit, handheld, tracking shot), lighting and atmosphere, and style. Keep the action \
+            simple and physically plausible for a 5–10 second clip; say how fast things move. Optionally a short \
+            negative prompt for artifacts (flicker, warping, extra limbs).
+            """, negative: true),
+            video("Grok Imagine (video)", """
+            Write a vivid natural-language paragraph for a short clip: the subject and what they do, the setting, \
+            how the camera moves, lighting, mood and style. One continuous shot, a few seconds long, with clear, \
+            simple motion. Mention sound or music in one sentence if it fits. No parameters.
+            """),
+        ]
     }
 
     static var defaults: [GeneratorTarget] {
@@ -123,6 +155,6 @@ extension GeneratorTarget {
                 """,
                 usesNegativePrompt: true
             ),
-        ]
+        ] + videoDefaults
     }
 }

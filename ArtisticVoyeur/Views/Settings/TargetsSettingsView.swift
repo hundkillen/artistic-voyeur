@@ -108,6 +108,8 @@ private struct TargetEditor: View {
                 TextField("Name", text: $target.name)
                 Toggle("Include in analysis", isOn: $target.isEnabled)
                 Toggle("Also write a negative prompt", isOn: $target.usesNegativePrompt)
+                Toggle("Video generator", isOn: $target.isVideo)
+                    .help("Video targets describe motion over time and appear in a card's Animate This.")
                 LabeledContent("Length limit") {
                     HStack(spacing: 6) {
                         TextField("Words", value: Binding(

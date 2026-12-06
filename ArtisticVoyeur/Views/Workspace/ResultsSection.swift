@@ -95,6 +95,7 @@ struct ResultCardView: View {
     @State private var showingVariations = false
     @State private var showingCharacters = false
     @State private var showingMidjourney = false
+    @State private var showingAnimate = false
     @Environment(CharacterStore.self) private var characters
     @Environment(\.openSettings) private var openSettings
     @State private var isAddingResult = false
@@ -140,6 +141,11 @@ struct ResultCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
+                if isVideoCard {
+                    Image(systemName: "film")
+                        .foregroundStyle(.secondary)
+                        .help("Video prompt")
+                }
                 Text(result.targetName)
                     .font(.headline)
                     .lineLimit(1)
@@ -253,6 +259,7 @@ struct ResultCardView: View {
         .sheet(isPresented: $showingMakeMod) { ModFromPromptSheet(prompt: result.prompt) }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
+        .sheet(isPresented: $showingAnimate) { AnimateSheet(cardID: result.id) }
         .sheet(isPresented: $showingMidjourney) {
             MidjourneySheet(prompt: result.prompt, negative: result.negativePrompt,
                             aspect: controller.image.map { $0.aspectRatio.description })
@@ -351,6 +358,9 @@ struct ResultCardView: View {
         Menu {
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
+            if !isVideoCard {
+                Button("Animate This…") { showingAnimate = true }
+            }
             Button("Copy as Midjourney /imagine…") { showingMidjourney = true }
             Menu("Insert Character") {
                 ForEach(characters.characters) { character in
@@ -404,6 +414,10 @@ struct ResultCardView: View {
 
     private var negativeBinding: Binding<String> {
         Binding(get: { result.negativePrompt ?? "" }, set: { result.negativePrompt = $0 })
+    }
+
+    private var isVideoCard: Bool {
+        targets.targets.first { $0.name == result.targetName }?.isVideo ?? false
     }
 
     private var wordLimit: Int? {

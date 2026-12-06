@@ -25,6 +25,7 @@
 		3118D1416E591B42C2B809A6 /* TargetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F237019F0F1EA95EE8152F2D /* TargetStore.swift */; };
 		31E43E8F8A0ACD931AD7C038 /* PromptResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780986FE20D158029145E38F /* PromptResult.swift */; };
 		3529C684A335199D6BE89E3E /* PasteImageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C629050450BEC7306C0983 /* PasteImageMonitor.swift */; };
+		3602C62F647EDE95D0D95C44 /* AnimateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F2DA4A8D0FFF2ACDD6329E /* AnimateSheet.swift */; };
 		3D63B6AB4ECF8DFB26A5A200 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A798C92CB93B57505E253B /* SettingsStore.swift */; };
 		413DDB20E56B46628ADEC899 /* ArtisticVoyeurApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DF802DEA6636D386896A1C /* ArtisticVoyeurApp.swift */; };
 		4488DE67C8EBAD58E5B3F79E /* LoadedWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E0CB2E971ED0DDF8CCB6DD2 /* LoadedWorkspaceView.swift */; };
@@ -175,6 +176,7 @@
 		F2DF802DEA6636D386896A1C /* ArtisticVoyeurApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtisticVoyeurApp.swift; sourceTree = "<group>"; };
 		F4B0C6B763678574D635E391 /* ModsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsSettingsView.swift; sourceTree = "<group>"; };
 		F5BD54A7AA9C422F238C0546 /* CameraSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSetup.swift; sourceTree = "<group>"; };
+		F6F2DA4A8D0FFF2ACDD6329E /* AnimateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimateSheet.swift; sourceTree = "<group>"; };
 		F806FA42F2E2874FBDA7B18E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		FAFC80DF42E51853346BF16B /* MidjourneySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidjourneySheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -251,6 +253,7 @@
 		2566FD0AC1FEED0DB03FF549 /* Workspace */ = {
 			isa = PBXGroup;
 			children = (
+				F6F2DA4A8D0FFF2ACDD6329E /* AnimateSheet.swift */,
 				A37C1ACE6F1FA862508FA674 /* BatchSheet.swift */,
 				7FC65039F1A71A5749B27031 /* DropZoneView.swift */,
 				3E0CB2E971ED0DDF8CCB6DD2 /* LoadedWorkspaceView.swift */,
@@ -467,6 +470,7 @@
 				190ABA03BD764B87A15457BB /* AmbientGradient.swift in Sources */,
 				CC6B2794F4766D35E45B4165 /* AnalysisController.swift in Sources */,
 				9DC59521CCFB9C717AED5993 /* AnalysisPromptSettingsView.swift in Sources */,
+				3602C62F647EDE95D0D95C44 /* AnimateSheet.swift in Sources */,
 				6A01367C60AB71ECC8BCCFB6 /* AnthropicProvider.swift in Sources */,
 				69FBBACDA4CAAAF7E6B58063 /* AppCommands.swift in Sources */,
 				F9FE2CBE1C9055506FD1EFDB /* AppFiles.swift in Sources */,
