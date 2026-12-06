@@ -13,6 +13,11 @@ final class AspectStore {
 
     init() {
         aspects = AppFiles.load([String].self, from: Self.fileName) ?? ReferenceAspects.starter
+        // One-time: add the Depth tag for people whose tag list was saved before it existed.
+        if !UserDefaults.standard.bool(forKey: "aspectDepthAdded") {
+            UserDefaults.standard.set(true, forKey: "aspectDepthAdded")
+            if !aspects.contains(ReferenceAspects.depth) { aspects.append(ReferenceAspects.depth) }
+        }
     }
 
     @discardableResult

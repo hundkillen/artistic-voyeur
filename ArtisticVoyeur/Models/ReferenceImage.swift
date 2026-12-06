@@ -135,6 +135,8 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var detailBoxes: [DetailBox] = []
     var coverStrokes: [CoverStroke] = []
     var pose: PoseData?
+    /// Set on-device for depth maps: true when brighter means closer.
+    var depthNearIsBright: Bool?
     /// Camera angle, body orientation, lean, framing and limb depth for the pose.
     var perspective = PosePerspective()
 
@@ -156,6 +158,7 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
         detailBoxes = try c.decodeIfPresent([DetailBox].self, forKey: .detailBoxes) ?? []
         coverStrokes = try c.decodeIfPresent([CoverStroke].self, forKey: .coverStrokes) ?? []
         pose = try c.decodeIfPresent(PoseData.self, forKey: .pose)
+        depthNearIsBright = try c.decodeIfPresent(Bool.self, forKey: .depthNearIsBright)
         perspective = try c.decodeIfPresent(PosePerspective.self, forKey: .perspective) ?? PosePerspective()
     }
 }
@@ -164,20 +167,23 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
 enum ReferenceAspects {
     static let starter = [
         "Face/Looks", "Pose", "Wardrobe", "Expression", "Hair", "Body type", "Makeup", "Accessories", "Tattoos",
-        "Lighting", "Color palette", "Background/Setting", "Style/Medium", "Composition/Camera",
+        "Lighting", "Color palette", "Background/Setting", "Style/Medium", "Composition/Camera", "Depth",
     ]
 
     /// Sent as a stick figure + text only (never the photo).
     static let pose: Set<String> = ["Pose"]
+    /// The reference is a depth map: sent as is, read only for pose, orientation and 3D shape.
+    static let depth = "Depth"
     /// Sent as a crop around the head.
     static let head: Set<String> = ["Face/Looks", "Hair", "Expression", "Makeup"]
     /// Sent as close-ups of the drawn boxes when there are any.
     static let detail: Set<String> = ["Tattoos", "Accessories"]
 
-    enum Kind { case pose, head, detail, whole }
+    enum Kind { case pose, depth, head, detail, whole }
 
     static func kind(of aspect: String) -> Kind {
         if pose.contains(aspect) { return .pose }
+        if aspect == depth { return .depth }
         if head.contains(aspect) { return .head }
         if detail.contains(aspect) { return .detail }
         // Custom tags are details (boxes) when boxes exist, else the whole (covered) image.

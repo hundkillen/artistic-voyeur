@@ -1430,6 +1430,12 @@ final class AnalysisController {
                     let found = await ReferenceVision.analyze(cg)
                     reference.pose = found.pose
                     reference.headCrop = found.headCrop
+                    // A depth map is tagged Depth right away, with limb depth read from it.
+                    if let depth = DepthMap.read(cg), depth.looksLikeDepthMap {
+                        reference.aspects = [ReferenceAspects.depth]
+                        reference.headCrop = nil
+                        Self.applyDepth(depth, to: &reference)
+                    }
                 }
                 if sourceText != nil && image == nil { sourceText = nil }
                 referenceImages[reference.id] = loaded
@@ -1462,7 +1468,24 @@ final class AnalysisController {
     func toggleAspect(_ aspect: String, on id: UUID) {
         guard let i = references.firstIndex(where: { $0.id == id }) else { return }
         if let a = references[i].aspects.firstIndex(of: aspect) { references[i].aspects.remove(at: a) }
-        else { references[i].aspects.append(aspect) }
+        else {
+            references[i].aspects.append(aspect)
+            if aspect == ReferenceAspects.depth, references[i].depthNearIsBright == nil,
+               let cg = referenceImages[id]?.preview.cgImage(forProposedRect: nil, context: nil, hints: nil),
+               let depth = DepthMap.read(cg) {
+                Self.applyDepth(depth, to: &references[i])
+            }
+        }
+    }
+
+    /// Stores which way round the depth map is and fills limb depth (toward/away) where you haven't set it.
+    private static func applyDepth(_ depth: DepthMap.Reading, to reference: inout ReferenceImage) {
+        reference.depthNearIsBright = depth.nearIsBright
+        guard let pose = reference.pose else { return }
+        for (limb, value) in DepthMap.limbDepth(depth, pose: pose)
+        where (reference.perspective.limbDepth[limb] ?? .neutral) == .neutral {
+            reference.perspective.limbDepth[limb] = value
+        }
     }
 
     /// Aspects claimed by more than one reference: the later reference wins.

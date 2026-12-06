@@ -638,11 +638,20 @@ enum PromptBuilder {
         - Each listed aspect comes only from its reference, described as precisely as if you could see the original.
         - A black image with colored lines is a stick figure: it only shows the pose. Describe a person in exactly \
         that pose (using the pose description); never mention a stick figure or skeleton.
+        - A smooth greyscale image labelled "depth map" shows distance from the camera, not appearance (its \
+        note says which way round it is; if the background is the brightest area it's inverted). Use it ONLY for: \
+        the pose, the body's orientation in the frame, weight distribution, which limbs cross or overlap, which \
+        parts reach toward or away from the camera, head tilt and turn, camera height and angle, and framing. \
+        Ignore its grey colours, smoothness and mannequin-like look: never describe the subject as a mannequin, \
+        grey, smooth or featureless. Don't infer clothing, skin or body details from it beyond silhouette \
+        proportions; appearance, wardrobe and identity come from the main image or the other references, and \
+        if none provide them, choose a natural fitting look without mentioning that it was missing.
         - Close-ups show details (tattoos, accessories…); place them on the body where the notes say.
         - Flat grey areas were covered on purpose. Don't guess or describe what's under them.
         - Blend everything into one believable image: consistent lighting, perspective and style.
         """]
         if tasteful { parts.append(tastefulRule) }
+        parts.append(orientationRule)
         parts.append(size)
         if !Languages.isEnglish(language) {
             parts.append("Write every prompt and negative prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")

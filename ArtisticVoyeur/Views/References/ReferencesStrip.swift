@@ -157,7 +157,7 @@ private struct ReferenceTile: View {
                     Label("Edit What's Sent…", systemImage: "eye")
                         .frame(maxWidth: .infinity)
                 }
-                if reference.aspects.contains("Pose"), reference.pose != nil {
+                if (reference.aspects.contains("Pose") && reference.pose != nil) || reference.aspects.contains(ReferenceAspects.depth) {
                     Button {
                         showingPerspective = true
                     } label: {

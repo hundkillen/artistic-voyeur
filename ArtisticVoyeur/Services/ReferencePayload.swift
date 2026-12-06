@@ -37,6 +37,18 @@ enum ReferencePayload {
             }
         }
 
+        if kinds[.depth] != nil, let scaled = crop(full, CGRect(x: 0, y: 0, width: 1, height: 1), maxSide: 1600),
+           let jpeg = jpeg(scaled) {
+            let polarity = reference.depthNearIsBright == false
+                ? "In this map DARKER means closer (it's inverted: the background is the brightest)."
+                : "In this map brighter means closer and darker means farther (the background is darkest)."
+            var note = "This is a depth map, not a photo. \(polarity)"
+            if let p = reference.pose { note += " On-device pose reading: \(p.description)" }
+            if !reference.perspective.isEmpty { note += " Perspective: \(reference.perspective.sentence)" }
+            parts.append(Part(title: "Reference \(letter): depth map (pose and 3D shape only)",
+                              image: EncodedImage(data: jpeg, mediaType: "image/jpeg"), note: note, preview: scaled))
+        }
+
         if let head = kinds[.head], !head.isEmpty {
             let rect = reference.headCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             if let crop = crop(full, rect, maxSide: 1024), let jpeg = jpeg(crop) {
@@ -72,7 +84,8 @@ enum ReferencePayload {
         }
 
         if !reference.coverStrokes.isEmpty {
-            for i in parts.indices where parts[i].image != nil && !parts[i].title.contains("stick figure") {
+            for i in parts.indices where parts[i].image != nil && !parts[i].title.contains("stick figure")
+                && !parts[i].title.contains("depth map") {
                 parts[i].note = [parts[i].note, "Flat grey areas are intentionally covered; don't guess what's under them."]
                     .compactMap { $0 }.joined(separator: " ")
             }
