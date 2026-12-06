@@ -94,6 +94,7 @@ final class AnalysisController {
             if oldValue?.id != image?.id {
                 focusRegion = nil; focusOnly = false; isDrawingFocus = false
                 mainDepthMap = nil
+                cancelDepthMap()
                 if mainDepthMode != .off { makeMainDepthMap() }
             }
         }
@@ -135,22 +136,60 @@ final class AnalysisController {
 
     /// The depth map of the current main image, made on-device.
     private(set) var mainDepthMap: CGImage?
-    private(set) var isMakingDepthMap = false
+    var isMakingDepthMap: Bool { depthTask != nil }
+    /// True while Analyze waits for the depth map before sending.
+    private(set) var isWaitingForDepth = false
+    private var depthTask: Task<CGImage?, Never>?
+    private var depthToken: UUID?
 
     func makeMainDepthMap() {
-        guard DepthModelStore.shared.isReady, !isMakingDepthMap, !hasDepthReference, let image,
-              let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        _ = startMainDepthMap()
+    }
+
+    /// Starts (or joins) making the main image's depth map.
+    private func startMainDepthMap() -> Task<CGImage?, Never>? {
+        if let depthTask { return depthTask }
+        guard DepthModelStore.shared.isReady, !hasDepthReference, let image,
+              let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let id = image.id
-        isMakingDepthMap = true
-        Task {
-            defer { isMakingDepthMap = false }
+        let token = UUID()
+        depthToken = token
+        let task = Task<CGImage?, Never> { [weak self] in
+            let map: CGImage?
             do {
-                let map = try await DepthEstimator.depthMap(for: cg)
-                if self.image?.id == id { mainDepthMap = map }
+                map = try await DepthEstimator.depthMap(for: cg)
             } catch {
-                self.error = PresentedError(error)
+                map = nil
+                if !Task.isCancelled { self?.error = PresentedError(error) }
             }
+            guard let self else { return map }
+            if self.depthToken == token { self.depthTask = nil; self.depthToken = nil }
+            if self.image?.id == id, let map { self.mainDepthMap = map }
+            return self.image?.id == id ? map : nil
         }
+        depthTask = task
+        return task
+    }
+
+    func cancelDepthMap() {
+        depthTask?.cancel()
+        depthTask = nil
+        depthToken = nil
+    }
+
+    /// Clears a "do this first" error once you've done it, so its banner doesn't linger.
+    func clearResolvedError(enabledTargets: Int) {
+        guard let error else { return }
+        let resolved: Bool
+        switch error.title {
+        case "Choose at least one target": resolved = enabledTargets > 0
+        case "Pick what each reference contributes": resolved = references.contains { !$0.aspects.isEmpty }
+        case DepthEstimatorError.modelMissing.errorDescription: resolved = DepthModelStore.shared.isReady
+        case "Add an xAI or OpenAI key to generate images":
+            resolved = KeychainService.hasKey(for: .xAI) || KeychainService.hasKey(for: .openAI)
+        default: resolved = false
+        }
+        if resolved { self.error = nil }
     }
 
     /// The image parts and note for the depth map, given the parts the photo would send.
@@ -297,6 +336,7 @@ final class AnalysisController {
         let who = workingWith.map { " with \($0.displayName)" } ?? ""
         switch job {
         case .analysis?:
+            if isWaitingForDepth { return "Making depth map…" }
             if references.contains(where: { !$0.aspects.isEmpty }) { return "Combining references\(who)…" }
             if image == nil, sourceText != nil { return "Writing prompts\(who)…" }
             return "Analyzing the image\(who)…"
@@ -573,24 +613,33 @@ final class AnalysisController {
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
-        if effectiveMainDepthMode != .off && mainDepthMap == nil {
-            if !DepthModelStore.shared.isReady {
-                error = PresentedError(DepthEstimatorError.modelMissing)
-            } else {
-                error = PresentedError(title: "The depth map is still being made", suggestion: "Try again in a moment.")
-            }
+        if effectiveMainDepthMode != .off && !DepthModelStore.shared.isReady {
+            error = PresentedError(DepthEstimatorError.modelMissing)
             return
         }
-        let (photoParts, focusNote) = effectiveMainDepthMode == .onlyMap
+        let photo = effectiveMainDepthMode == .onlyMap
             ? ([], "") : Self.focusParts(for: image, region: focusRegion, only: focusOnly)
-        let (parts, depthNote) = depthParts(photo: photoParts, note: focusNote)
-        let fullInstructions = instructions + depthNote + (image.camera?.analysisNote ?? "")
+        let cameraNote = image.camera?.analysisNote ?? ""
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
+            guard let self else { return }
+            // Analyze waits for a depth map that's still being made (Stop cancels both).
+            if self.effectiveMainDepthMode != .off && self.mainDepthMap == nil {
+                self.isWaitingForDepth = true
+                defer { self.isWaitingForDepth = false }
+                let map = await withTaskCancellationHandler {
+                    await self.startMainDepthMap()?.value
+                } onCancel: {
+                    Task { @MainActor in self.cancelDepthMap() }
+                }
+                try Task.checkCancellation()
+                if map == nil { throw DepthEstimatorError.failed }
+            }
+            let (parts, depthNote) = self.depthParts(photo: photo.0, note: photo.1)
+            let fullInstructions = instructions + depthNote + cameraNote
             let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: enabled)
-            guard let self else { return }
             self.mergeAnalysis(parsed, provider: provider.kind, declined: declined)
         }
         if isAnalyzing { pendingTargetNames = enabled.map(\.name) }

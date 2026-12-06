@@ -273,7 +273,9 @@ private struct AnalyzePanel: View {
                     ProgressView()
                         .controlSize(.small)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(controller.image == nil
+                        Text(controller.isWaitingForDepth
+                             ? "Making depth map…"
+                             : controller.image == nil
                              ? "Writing prompts with \(provider.displayName)…"
                              : "Studying the image with \(provider.displayName)…")
                             .font(.headline)

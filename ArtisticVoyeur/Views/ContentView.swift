@@ -3,6 +3,13 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(SettingsStore.self) private var settings
+    @Environment(TargetStore.self) private var targets
+    @Environment(\.controlActiveState) private var activeState
+
+    /// Changes when something a "do this first" error asked for may have been done.
+    private var errorConditions: String {
+        "\(targets.enabledTargets.count)|\(controller.references.map(\.aspects.count))|\(DepthModelStore.shared.isReady)|\(activeState == .key)"
+    }
 
     var body: some View {
         @Bindable var controller = controller
@@ -27,6 +34,7 @@ struct ContentView: View {
                 .accessibilityHidden(!controller.isBusy)
                 .animation(.easeInOut(duration: 0.2), value: controller.isBusy)
         }
+        .onChange(of: errorConditions) { controller.clearResolvedError(enabledTargets: targets.enabledTargets.count) }
         .navigationTitle("Artistic Voyeur")
         .navigationSubtitle(controller.image?.sourceName ?? "")
         .sheet(isPresented: $controller.isBatchPresented) { BatchSheet() }
