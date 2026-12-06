@@ -1505,7 +1505,7 @@ final class AnalysisController {
     // MARK: Multi-reference
 
     /// Adds reference images; pose and head crop are found on-device right away.
-    func addReferences(_ sources: [ImageImporter.Source]) {
+    func addReferences(_ sources: [ImageImporter.Source], forceDepth: Bool = false) {
         guard !sources.isEmpty else { return }
         isAddingReferences = true
         Task {
@@ -1526,7 +1526,7 @@ final class AnalysisController {
                     reference.pose = found.pose
                     reference.headCrop = found.headCrop
                     // A depth map is tagged Depth right away, with limb depth read from it.
-                    if let depth = DepthMap.read(cg), depth.looksLikeDepthMap {
+                    if let depth = DepthMap.read(cg), forceDepth || depth.looksLikeDepthMap {
                         reference.aspects = [ReferenceAspects.depth]
                         reference.headCrop = nil
                         Self.applyDepth(depth, to: &reference)
@@ -1631,7 +1631,9 @@ final class AnalysisController {
     var aspectConflicts: [(aspect: String, letters: [String])] {
         var owners: [String: [String]] = [:]
         for (index, ref) in references.enumerated() {
-            for aspect in ref.aspects { owners[aspect, default: []].append(ReferencePayload.letter(index)) }
+            // A depth map claims the pose, so it conflicts with another reference's Pose.
+            let claimed = Set(ref.aspects.map { $0 == ReferenceAspects.depth ? "Pose" : $0 })
+            for aspect in claimed { owners[aspect, default: []].append(ReferencePayload.letter(index)) }
         }
         return owners.filter { $0.value.count > 1 }.map { ($0.key, $0.value) }.sorted { $0.aspect < $1.aspect }
     }
@@ -1679,7 +1681,12 @@ final class AnalysisController {
                 if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
             }
             summaries.append(PromptBuilder.ReferenceSummary(
-                letter: item.letter, aspects: item.reference.aspects,
+                letter: item.letter,
+                aspects: item.reference.aspects.map {
+                    $0 == ReferenceAspects.depth
+                        ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
+                        : $0
+                },
                 partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
             ))
         }

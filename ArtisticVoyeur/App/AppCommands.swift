@@ -6,6 +6,7 @@ struct AppCommands: Commands {
     let controller: AnalysisController
     let targets: TargetStore
     let settings: SettingsStore
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -26,6 +27,8 @@ struct AppCommands: Commands {
             Button("Paste Image") { controller.pasteFromClipboard() }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
             Button("Analyze Folder…") { controller.isBatchPresented = true }
+            Button("Depth Library…") { openWindow(id: "depthLibrary") }
+                .keyboardShortcut("d", modifiers: [.command, .option])
 
             Divider()
 

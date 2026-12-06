@@ -76,6 +76,7 @@ private struct ReferenceTile: View {
     @State private var customText = ""
     @State private var showingPerspective = false
     @State private var showingDepthDownload = false
+    @Environment(\.openWindow) private var openWindow
     @State private var pendingDepthReplace: Bool?
 
     var body: some View {
@@ -165,6 +166,14 @@ private struct ReferenceTile: View {
             }
             .frame(width: 280, alignment: .leading)
 
+            if reference.aspects.contains(ReferenceAspects.depth) {
+                Label("Sets the pose: overrides the main image's pose and camera angle", systemImage: "figure.stand")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 280, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 6) {
                 Button(action: onEdit) {
                     Label("Edit What's Sent…", systemImage: "eye")
@@ -174,6 +183,8 @@ private struct ReferenceTile: View {
                     Menu {
                         Button("Add Depth Map") { makeDepth(replace: false) }
                         Button("Replace Photo with Depth Map") { makeDepth(replace: true) }
+                        Divider()
+                        Button("Choose from Depth Library…") { openWindow(id: "depthLibrary") }
                     } label: {
                         Image(systemName: "square.3.layers.3d.down.right")
                     }

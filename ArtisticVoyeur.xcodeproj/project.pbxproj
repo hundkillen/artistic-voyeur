@@ -35,6 +35,7 @@
 		565371CC44D6B0E6FF87C7DF /* TargetChipsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F33EA87662CDA091101BA97 /* TargetChipsView.swift */; };
 		587DD01BE3E8840A10FEBF85 /* VariationsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7DD25DC2ADC4AC63D726F1 /* VariationsSheet.swift */; };
 		589D33020D332A5053F0C6DB /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7338EB6E8F6E0BF9D5E4D79 /* KeychainService.swift */; };
+		590050954131191D7A92BA4C /* DepthLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 225F607E9B22F270417CAC8A /* DepthLibraryView.swift */; };
 		5A207FC91E711FD7265EBE84 /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B056DB215003417F2AB0D28C /* WorkspaceView.swift */; };
 		5BF3C2116A265B985812DA97 /* PromptSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98CFA51183C4F7755DDD83AA /* PromptSections.swift */; };
 		5CBB246F08D4741172B5A893 /* CharacterStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63DCD375B4DB38921B8E23B /* CharacterStore.swift */; };
@@ -42,6 +43,7 @@
 		6534762C9CB9A0B7A65C9867 /* TargetsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 425799AD1AB5391D400193A2 /* TargetsSettingsView.swift */; };
 		69FBBACDA4CAAAF7E6B58063 /* AppCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFAAE48AF7F7BC986582EC0F /* AppCommands.swift */; };
 		6A01367C60AB71ECC8BCCFB6 /* AnthropicProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE18CD555B54028F9FFB079 /* AnthropicProvider.swift */; };
+		6AF31B8A98DC041959D73868 /* DepthLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1637017A22D98DE13D6654B9 /* DepthLibrary.swift */; };
 		6BFF93B385361C49A2DEFBAE /* ModFromPromptSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75179C55D2BD5C3BAFACC7FD /* ModFromPromptSheet.swift */; };
 		6D041E997F37B2C6F23EAD16 /* DepthEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3678A902A002B1379C40FDF9 /* DepthEstimator.swift */; };
 		6E2E6C88F3718D1B1E13D7C9 /* QuickMod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7452D23A01EF5041EFA3E2B3 /* QuickMod.swift */; };
@@ -111,8 +113,10 @@
 		0E56B521FB996A4C382777F3 /* ErrorBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorBanner.swift; sourceTree = "<group>"; };
 		10583A51CA0912DC168BBCAD /* CommonThreadsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommonThreadsSheet.swift; sourceTree = "<group>"; };
 		12CE25C7B3ED8BF11E423162 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1637017A22D98DE13D6654B9 /* DepthLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthLibrary.swift; sourceTree = "<group>"; };
 		1FBC62BDB8C848E618286825 /* ResponseSpeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseSpeed.swift; sourceTree = "<group>"; };
 		22417CC1516D3B7ECFA70C82 /* TimelinePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelinePanel.swift; sourceTree = "<group>"; };
+		225F607E9B22F270417CAC8A /* DepthLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthLibraryView.swift; sourceTree = "<group>"; };
 		3278C64CB106448A1C263AE3 /* TraitStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraitStore.swift; sourceTree = "<group>"; };
 		339A18EEE1B506A933511680 /* ResultImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultImages.swift; sourceTree = "<group>"; };
 		33A798C92CB93B57505E253B /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
@@ -216,6 +220,7 @@
 				B63DCD375B4DB38921B8E23B /* CharacterStore.swift */,
 				4B33FDF6EB788C84D09D8485 /* ColorPalette.swift */,
 				3678A902A002B1379C40FDF9 /* DepthEstimator.swift */,
+				1637017A22D98DE13D6654B9 /* DepthLibrary.swift */,
 				9A33483A1A85C14987F3B887 /* DepthMap.swift */,
 				67DBFFA888CD7B16B132379A /* HistoryStore.swift */,
 				882BA7F0CEA7234DD5C5B53D /* ImageImporter.swift */,
@@ -372,6 +377,7 @@
 		C649003BC716B23AF08AC480 /* Depth */ = {
 			isa = PBXGroup;
 			children = (
+				225F607E9B22F270417CAC8A /* DepthLibraryView.swift */,
 				80C100D50383E21AE79D8E5D /* DepthModelViews.swift */,
 			);
 			path = Depth;
@@ -535,6 +541,8 @@
 				6F3870429E4B2F8F1D1929E7 /* CommonThreadsSheet.swift in Sources */,
 				080915AC35FBFB48A232A166 /* ContentView.swift in Sources */,
 				6D041E997F37B2C6F23EAD16 /* DepthEstimator.swift in Sources */,
+				6AF31B8A98DC041959D73868 /* DepthLibrary.swift in Sources */,
+				590050954131191D7A92BA4C /* DepthLibraryView.swift in Sources */,
 				4AE5910B00AB4C194FC372FD /* DepthMap.swift in Sources */,
 				402B90533698CADBCA7F27FB /* DepthModelViews.swift in Sources */,
 				08A29A853C85B54008A7B0D1 /* DropZoneView.swift in Sources */,

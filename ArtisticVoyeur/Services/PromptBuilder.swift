@@ -638,6 +638,8 @@ enum PromptBuilder {
         - Each listed aspect comes only from its reference, described as precisely as if you could see the original.
         - A black image with colored lines is a stick figure: it only shows the pose. Describe a person in exactly \
         that pose (using the pose description); never mention a stick figure or skeleton.
+        - A reference with a depth map provides the POSE: it overrides the main image's pose, body orientation, \
+        limb placement and camera angle completely (the main image still provides everything else).
         - A smooth greyscale image labelled "depth map" shows distance from the camera, not appearance (its \
         note says which way round it is; if the background is the brightest area it's inverted). Use it ONLY for: \
         the pose, the body's orientation in the frame, weight distribution, which limbs cross or overlap, which \

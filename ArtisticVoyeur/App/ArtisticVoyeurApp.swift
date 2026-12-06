@@ -36,6 +36,13 @@ struct ArtisticVoyeurApp: App {
             AppCommands(controller: controller, targets: targets, settings: settings)
         }
 
+        Window("Depth Library", id: "depthLibrary") {
+            DepthLibraryView()
+                .environment(controller)
+                .environment(settings)
+        }
+        .defaultSize(width: 900, height: 640)
+
         MenuBarExtra("Artistic Voyeur", systemImage: "eye", isInserted: Binding(
             get: { settings.showMenuBarIcon }, set: { settings.showMenuBarIcon = $0 }
         )) {
