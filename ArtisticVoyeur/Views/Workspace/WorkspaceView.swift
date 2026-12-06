@@ -145,6 +145,23 @@ struct WorkspaceView: View {
         ToolbarItem(placement: .navigation) {
             SurpriseMenu()
         }
+
+        // A folder batch keeps running when its window is closed: show its progress here.
+        if BatchRunner.shared.isRunning {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    controller.isBatchPresented = true
+                } label: {
+                    let runner = BatchRunner.shared
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Folder \(runner.finishedCount)/\(runner.finishedCount + runner.pendingCount + (runner.items.contains { $0.status == .working } ? 1 : 0))")
+                            .monospacedDigit()
+                    }
+                }
+                .help("A folder is being analyzed. Click to see it or stop it.")
+            }
+        }
     }
 }
 

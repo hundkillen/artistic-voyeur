@@ -18,6 +18,8 @@ final class BatchRunner {
         let id = UUID()
         let url: URL
         var status: Status = .waiting
+        /// Ticked to be analyzed.
+        var included = true
         var results: [PromptResult] = []
         var name: String { url.lastPathComponent }
     }
@@ -31,6 +33,28 @@ final class BatchRunner {
     var failedCount: Int { items.filter { if case .failed = $0.status { true } else { false } }.count }
     var finishedCount: Int { doneCount + failedCount }
 
+    /// Forgets the folder and its list (not what's already saved in History).
+    func clear() {
+        stop()
+        folder = nil
+        items = []
+    }
+
+    func setIncluded(_ included: Bool, for id: Item.ID) {
+        guard !isRunning, let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].included = included
+    }
+
+    func setAllIncluded(_ included: Bool) {
+        guard !isRunning else { return }
+        for i in items.indices where items[i].status == .waiting { items[i].included = included }
+    }
+
+    /// Ticked images not yet done (what Start will analyze).
+    var pendingCount: Int {
+        items.filter { $0.included && ($0.status == .waiting || isFailed($0)) }.count
+    }
+
     func choose(_ folder: URL) {
         stop()
         self.folder = folder
@@ -42,6 +66,8 @@ final class BatchRunner {
             .filter { (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .image)) == true }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             .map { Item(url: $0) }
+        // Big folders start with nothing ticked, so nothing costly runs by accident.
+        if items.count > 10 { for i in items.indices { items[i].included = false } }
     }
 
     func start(targets: [GeneratorTarget], settings: SettingsStore, history: HistoryStore) {
@@ -56,7 +82,7 @@ final class BatchRunner {
                 if scoped { folder.stopAccessingSecurityScopedResource() }
                 isRunning = false
             }
-            for index in items.indices where items[index].status == .waiting || isFailed(items[index]) {
+            for index in items.indices where items[index].included && (items[index].status == .waiting || isFailed(items[index])) {
                 if Task.isCancelled { break }
                 items[index].status = .working
                 do {
