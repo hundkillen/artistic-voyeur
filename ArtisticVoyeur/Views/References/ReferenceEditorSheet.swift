@@ -40,6 +40,7 @@ struct ReferenceEditorSheet: View {
     /// The joint being dragged in the Pose tool.
     @State private var dragJoint: String?
     @State private var poseUndo: [PoseData] = []
+    @State private var showingPerspective = false
     /// The joint under the pointer in the Pose tool, with where to show its name.
     @State private var hoverJoint: (name: String, at: CGPoint)?
 
@@ -319,22 +320,35 @@ struct ReferenceEditorSheet: View {
             }
             .buttonStyle(.glass)
         case .pose:
-            if reference.pose != nil {
-                ScrollView { PerspectivePanel(referenceID: referenceID) }
-                    .frame(maxHeight: 230)
-            }
-            HStack(alignment: .top) {
+            // One compact row, so the image stays as big as in the other tools.
+            HStack(alignment: .center) {
                 Text(reference.pose?.description ?? "No body pose found in this image.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+                    .help(reference.pose?.description ?? "")
                 Spacer()
+                if reference.pose != nil {
+                    Button {
+                        showingPerspective.toggle()
+                    } label: {
+                        Label("Perspective", systemImage: "cube.transparent")
+                    }
+                    .buttonStyle(.glass)
+                    .popover(isPresented: $showingPerspective, arrowEdge: .top) {
+                        ScrollView { PerspectivePanel(referenceID: referenceID).padding(16) }
+                            .frame(width: 420, height: 380)
+                    }
+                    .help("Camera height and which limbs point toward or away from the camera")
+                }
                 Button("Undo Move") {
                     if let index, let last = poseUndo.popLast() { controller.references[index].pose = last }
                 }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(poseUndo.isEmpty)
-                Button(reference.pose == nil ? "Add Default Figure" : "Reset to Default Figure") {
+                Button(reference.pose == nil ? "Add Figure" : "Reset Figure") {
                     if let index {
                         let old = controller.references[index].pose
                         if let old { poseUndo.append(old) }
@@ -347,7 +361,7 @@ struct ReferenceEditorSheet: View {
                 Button {
                     if let data = controller.posePNG(for: referenceID) { exportPose = CardPNGDocument(data: data) }
                 } label: {
-                    Label("Export Pose PNG…", systemImage: "square.and.arrow.up")
+                    Label("Export PNG…", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.glass)
                 .disabled(reference.pose == nil)
@@ -378,7 +392,7 @@ struct ReferenceEditorSheet: View {
                                 Image(nsImage: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
                                     .resizable()
                                     .scaledToFit()
-                                    .frame(maxHeight: 160)
+                                    .frame(maxWidth: .infinity, maxHeight: 240)
                                     .clipShape(.rect(cornerRadius: 10))
                             }
                             Text(part.title).font(.callout.weight(.semibold))
