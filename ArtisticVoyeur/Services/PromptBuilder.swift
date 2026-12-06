@@ -103,8 +103,12 @@ enum PromptBuilder {
     /// How a depth map is read, shared by every path that sends one (Analyze "With Photo"/"Only Map" and Depth references).
     static let depthPoseRule = """
     The depth map decides the POSE. Read from it: the pose, the body's orientation in the frame, weight \
-    distribution, which limbs cross or overlap, which parts reach toward or away from the camera and how far, \
-    head tilt and turn, camera height and angle, and framing. For every hand or foot (and any limb reaching \
+    distribution, which parts reach toward or away from the camera and how far, head tilt and turn, camera \
+    height and angle, and framing. Name EVERY crossing and overlap explicitly: which leg or arm is over which, \
+    where they cross (ankles, shins, knees, thighs, wrists, forearms), which foot or hand is in front, and \
+    whether each foot is on the ground or raised (e.g. "shins crossed, her frame-left leg over the other, \
+    frame-left foot forward and flat on the ground; forearms crossed over the knees at the wrists, hands \
+    hanging loose"). For every hand or foot (and any limb reaching \
     toward or away from the lens), state explicitly which side faces the camera AND which side is hidden, plus \
     the tilt that makes it so: for example "the foot is angled down toward the carpet so its top (the instep) \
     faces the lens and the sole is hidden underneath, toes pointing toward the camera and down", or "the sole \
@@ -611,7 +615,7 @@ enum PromptBuilder {
     /// One request that combines an optional main image with references that each contribute chosen aspects.
     static func referenceInstructions(
         targets: [GeneratorTarget], mainImage: LoadedImage?, references: [ReferenceSummary],
-        tasteful: Bool, guidance: String, language: String
+        tasteful: Bool, guidance: String, language: String, frame: LoadedImage? = nil
     ) -> String {
         let trimmed = guidance.trimmingCharacters(in: .whitespacesAndNewlines)
         let intro = trimmed.isEmpty ? defaultGuidance : trimmed
@@ -638,7 +642,12 @@ enum PromptBuilder {
             let ratio = mainImage.aspectRatio
             size = "The main image is \(mainImage.pixelWidth)×\(mainImage.pixelHeight) pixels, aspect ratio \(ratio) (\(ratio.orientation))."
         } else {
-            size = "Choose an aspect ratio that suits the combined image (2:3 portrait suits a single person)."
+            if let frame {
+                let ratio = frame.aspectRatio
+                size = "Frame the image at \(frame.pixelWidth)×\(frame.pixelHeight) pixels, aspect ratio \(ratio) (\(ratio.orientation)), like the depth map."
+            } else {
+                size = "Choose an aspect ratio that suits the combined image (2:3 portrait suits a single person)."
+            }
         }
 
         let targetList = targets.enumerated().map { index, target in
@@ -667,6 +676,7 @@ enum PromptBuilder {
         """]
         if tasteful { parts.append(tastefulRule) }
         parts.append(orientationRule)
+        parts.append(likenessRule)
         parts.append(size)
         if !Languages.isEnglish(language) {
             parts.append("Write every prompt and negative prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")

@@ -192,35 +192,6 @@ final class AnalysisController {
         if resolved { self.error = nil }
     }
 
-    /// The image parts and note for the depth map, given the parts the photo would send.
-    private func depthParts(photo: [ImagePart], note: String) -> ([ImagePart], String) {
-        guard effectiveMainDepthMode != .off, let map = mainDepthMap, let png = ReferenceVision.pngData(map) else { return (photo, note) }
-        let depth = EncodedImage(data: png, mediaType: "image/png")
-        switch effectiveMainDepthMode {
-        case .off:
-            return (photo, note)
-        case .withPhoto:
-            return (photo + [ImagePart(caption: "Depth map of the main image, made on-device (brighter = closer)", image: depth)], note + """
-
-
-            The last image is a depth map made from the main image (brighter = closer, darker = farther). \
-            \(PromptBuilder.depthPoseRule) Where the photo and the depth map seem to disagree about the pose, \
-            follow the depth map. Everything else (appearance, clothing, colours, light, setting, style) comes \
-            from the photo.
-            """)
-        case .onlyMap:
-            return ([ImagePart(caption: "Depth map of the image (brighter = closer)", image: depth)], """
-
-
-            Only a depth map of the image is provided (brighter = closer, darker = farther); the photo itself is \
-            not sent. \(PromptBuilder.depthPoseRule) Recreate the composition and framing exactly from it too. \
-            For appearance, clothing, colours, lighting and setting, make natural \
-            fitting choices and don't mention that they were missing; infer nothing from the map beyond \
-            silhouette proportions.
-            """)
-        }
-    }
-
     // MARK: Focus area
 
     /// A part of the main image to emphasize (normalized, top-left origin). nil = the whole image.
@@ -614,26 +585,37 @@ final class AnalysisController {
             error = PresentedError(DepthEstimatorError.modelMissing)
             return
         }
-        let photo = effectiveMainDepthMode == .onlyMap
-            ? ([], "") : Self.focusParts(for: image, region: focusRegion, only: focusOnly)
+        let depthMode = effectiveMainDepthMode
+        let (photoParts, focusNote) = Self.focusParts(for: image, region: focusRegion, only: focusOnly)
         let cameraNote = image.camera?.analysisNote ?? ""
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
             guard let self else { return }
-            // Analyze waits for a depth map that's still being made (Stop cancels both).
-            if self.effectiveMainDepthMode != .off && self.mainDepthMap == nil {
-                self.isWaitingForDepth = true
-                defer { self.isWaitingForDepth = false }
-                let map = await withTaskCancellationHandler {
-                    await self.startMainDepthMap()?.value
-                } onCancel: {
-                    Task { @MainActor in self.cancelDepthMap() }
+            let parts: [ImagePart]
+            let fullInstructions: String
+            if depthMode == .off {
+                parts = photoParts
+                fullInstructions = instructions + focusNote + cameraNote
+            } else {
+                // Analyze waits for a depth map that's still being made (Stop cancels both).
+                if self.mainDepthMap == nil {
+                    self.isWaitingForDepth = true
+                    defer { self.isWaitingForDepth = false }
+                    _ = await withTaskCancellationHandler {
+                        await self.startMainDepthMap()?.value
+                    } onCancel: {
+                        Task { @MainActor in self.cancelDepthMap() }
+                    }
+                    try Task.checkCancellation()
                 }
-                try Task.checkCancellation()
-                if map == nil { throw DepthEstimatorError.failed }
+                // Exactly the same request as "main photo + Depth reference": the map is an implicit Depth reference.
+                guard let map = self.mainDepthMap,
+                      let request = self.referenceRequest(targets: enabled, settings: settings, implicitDepth: map,
+                                                          includeMain: depthMode == .withPhoto)
+                else { throw DepthEstimatorError.failed }
+                parts = request.images
+                fullInstructions = request.instructions + (depthMode == .withPhoto ? cameraNote : "")
             }
-            let (parts, depthNote) = self.depthParts(photo: photo.0, note: photo.1)
-            let fullInstructions = instructions + depthNote + cameraNote
             let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: enabled)
@@ -1712,22 +1694,26 @@ final class AnalysisController {
         }
     }
 
-    /// One request: optional main image + only the needed parts of each reference.
-    func analyzeWithReferences(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
-        guard !isBusy else { return }
-        let enabled = targets.filter(\.isEnabled)
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        guard !enabled.isEmpty else {
-            error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
-            return
+    /// The images and instructions for a reference analysis. `implicitDepth` adds the main image's own depth map
+    /// as a Depth reference (Analyze with Depth Map on); without `includeMain` only the map is sent.
+    func referenceRequest(
+        targets enabled: [GeneratorTarget], settings: SettingsStore,
+        built: [(reference: ReferenceImage, letter: String, parts: [ReferencePayload.Part])]? = nil,
+        implicitDepth: CGImage? = nil, includeMain: Bool = true
+    ) -> (images: [ImagePart], instructions: String)? {
+        var built = built ?? referenceParts()
+        if let map = implicitDepth, let png = ReferenceVision.pngData(map) {
+            var reference = ReferenceImage(sourceName: "Depth map of the main image",
+                                           pixelWidth: image?.pixelWidth ?? map.width, pixelHeight: image?.pixelHeight ?? map.height)
+            reference.aspects = [ReferenceAspects.depth]
+            reference.depthNearIsBright = true
+            let letter = ReferencePayload.letter(built.count)
+            built.append((reference, letter, ReferencePayload.parts(for: reference, archive: png, letter: letter)))
         }
-        let built = referenceParts()
-        guard !built.isEmpty else {
-            error = PresentedError(title: "Pick what each reference contributes", suggestion: "Tap chips like Pose, Hair or Wardrobe on a reference.")
-            return
-        }
+        guard !built.isEmpty else { return nil }
+        let main = includeMain ? image : nil
         var images: [ImagePart] = []
-        if let image { images.append(ImagePart(caption: "Main image", image: image.encoded)) }
+        if let main { images.append(ImagePart(caption: "Main image", image: main.encoded)) }
         var summaries: [PromptBuilder.ReferenceSummary] = []
         for item in built {
             for part in item.parts {
@@ -1744,9 +1730,29 @@ final class AnalysisController {
             ))
         }
         let instructions = PromptBuilder.referenceInstructions(
-            targets: enabled, mainImage: image, references: summaries, tasteful: settings.tasteful,
-            guidance: settings.analysisGuidance, language: settings.analysisLanguage
+            targets: enabled, mainImage: main, references: summaries, tasteful: settings.tasteful,
+            guidance: settings.analysisGuidance, language: settings.analysisLanguage,
+            frame: main == nil && implicitDepth != nil ? image : nil
         )
+        return (images, instructions)
+    }
+
+    /// One request: optional main image + only the needed parts of each reference.
+    func analyzeWithReferences(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+        guard !isBusy else { return }
+        let enabled = targets.filter(\.isEnabled)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !enabled.isEmpty else {
+            error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
+            return
+        }
+        let built = referenceParts()
+        guard !built.isEmpty else {
+            error = PresentedError(title: "Pick what each reference contributes", suggestion: "Tap chips like Pose, Hair or Wardrobe on a reference.")
+            return
+        }
+        guard let request = referenceRequest(targets: enabled, settings: settings, built: built) else { return }
+        let images = request.images, instructions = request.instructions
         lastAction = .custom { [weak self] in self?.analyzeWithReferences(targets: targets, settings: settings, provider: $0) }
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
