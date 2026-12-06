@@ -48,6 +48,7 @@ struct SidebarView: View {
     @AppStorage("historyFilter") private var filterRaw = HistoryFilter.all.rawValue
     @State private var taggingIDs: Set<UUID> = []
     @State private var tagText = ""
+    @State private var showingCommonThreads = false
 
     private var filter: HistoryFilter { HistoryFilter(rawValue: filterRaw) ?? .all }
 
@@ -122,9 +123,23 @@ struct SidebarView: View {
             }
 
             if isExpanded {
-                FilterBar(filterRaw: $filterRaw, tags: history.allTags, mods: allMods)
-                    .selectionDisabled()
-                    .listRowSeparator(.hidden)
+                HStack(spacing: 6) {
+                    FilterBar(filterRaw: $filterRaw, tags: history.allTags, mods: allMods)
+                    if filter == .outcome(.works) {
+                        Button {
+                            showingCommonThreads = true
+                        } label: {
+                            Label("What Do They Share?", systemImage: "sparkle.magnifyingglass")
+                                .font(.callout)
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .disabled(CommonThreadsSheet.samples(in: history.entries).works.count < 2)
+                        .help("Ask the AI what your working prompts have in common, and turn it into a mod")
+                    }
+                }
+                .selectionDisabled()
+                .listRowSeparator(.hidden)
             }
 
             if isExpanded || !query.isEmpty {
@@ -188,6 +203,7 @@ struct SidebarView: View {
         .onChange(of: controller.currentEntryID, initial: true) { _, id in
             if let id { if selection != [id] { selection = [id] } } else if !selection.isEmpty { selection = [] }
         }
+        .sheet(isPresented: $showingCommonThreads) { CommonThreadsSheet() }
         .alert("New Collection", isPresented: Binding(get: { !taggingIDs.isEmpty }, set: { if !$0 { taggingIDs = [] } })) {
             TextField("Name", text: $tagText)
             Button("Add") {
@@ -365,6 +381,7 @@ private struct HistoryRow: View {
 /// Smart folders for History. Stored as a string: "all", "rated", "week", "results", "mod:<name>", "tag:<name>".
 enum HistoryFilter: Equatable {
     case all, rated, week, results
+    case outcome(PromptOutcome)
     case mod(String)
     case tag(String)
 
@@ -375,7 +392,8 @@ enum HistoryFilter: Equatable {
         case "week": self = .week
         case "results": self = .results
         default:
-            if rawValue.hasPrefix("mod:") { self = .mod(String(rawValue.dropFirst(4))) }
+            if rawValue.hasPrefix("outcome:"), let o = PromptOutcome(rawValue: String(rawValue.dropFirst(8))) { self = .outcome(o) }
+            else if rawValue.hasPrefix("mod:") { self = .mod(String(rawValue.dropFirst(4))) }
             else if rawValue.hasPrefix("tag:") { self = .tag(String(rawValue.dropFirst(4))) }
             else { return nil }
         }
@@ -387,6 +405,7 @@ enum HistoryFilter: Equatable {
         case .rated: "rated"
         case .week: "week"
         case .results: "results"
+        case .outcome(let o): "outcome:" + o.rawValue
         case .mod(let name): "mod:" + name
         case .tag(let name): "tag:" + name
         }
@@ -398,6 +417,7 @@ enum HistoryFilter: Equatable {
         case .rated: "Rated 8+"
         case .week: "This Week"
         case .results: "With Images"
+        case .outcome(let o): o.title
         case .mod(let name): name
         case .tag(let name): name
         }
@@ -409,6 +429,7 @@ enum HistoryFilter: Equatable {
         case .rated: "star"
         case .week: "calendar"
         case .results: "photo.on.rectangle"
+        case .outcome(let o): o.symbol
         case .mod: "wand.and.stars"
         case .tag: "folder"
         }
@@ -420,6 +441,7 @@ enum HistoryFilter: Equatable {
         case .rated: (entry.bestRating ?? 0) >= 8
         case .week: entry.updatedAt > Date().addingTimeInterval(-7 * 24 * 3600)
         case .results: entry.hasResultImages
+        case .outcome(let o): entry.has(o)
         case .mod(let name): entry.usedMods.contains(name)
         case .tag(let name): entry.tags?.contains(name) == true
         }
@@ -437,6 +459,9 @@ private struct FilterBar: View {
     var body: some View {
         Menu {
             ForEach([HistoryFilter.all, .rated, .week, .results], id: \.rawValue) { item($0) }
+            Section("In the Generator") {
+                ForEach(PromptOutcome.allCases, id: \.self) { item(.outcome($0)) }
+            }
             if !tags.isEmpty {
                 Section("Collections") { ForEach(tags, id: \.self) { item(.tag($0)) } }
             }

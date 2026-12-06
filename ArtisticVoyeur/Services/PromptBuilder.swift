@@ -804,6 +804,49 @@ enum PromptBuilder {
         """
     }
 
+    // MARK: Common threads
+
+    /// Finds what the prompts that worked share (compared with weak ones) and drafts a mod that adds it.
+    static func commonThreadsInstructions(works: [String], weak: [String]) -> String {
+        func list(_ prompts: [String]) -> String {
+            prompts.enumerated().map { "\($0.offset + 1). \($0.element.trimmingCharacters(in: .whitespacesAndNewlines))" }
+                .joined(separator: "\n\n")
+        }
+        var text = """
+        You are an expert prompt engineer for AI image generators. The user marked these prompts as WORKING: the \
+        generator made what they wanted.
+
+        \(list(works))
+        """
+        if !weak.isEmpty {
+            text += """
+
+
+            For contrast, these prompts were marked WEAK: they ran, but the result missed.
+
+            \(list(weak))
+            """
+        }
+        text += """
+
+
+        Find what the working prompts have in common in how they are written, not in their subjects: structure \
+        and order, length, how specific they are, camera and lens language, lighting vocabulary, style and medium \
+        words, composition terms, and anything the weak ones lack or overdo. Be concrete and quote short example \
+        phrases. Ignore patterns that only appear once.
+
+        Then turn the most useful patterns into a reusable "quick modifier": rules another AI follows to rewrite \
+        ANY prompt so it is written the way the working ones are. Leave out specific subjects, people and stories.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"summary": "two or three sentences", "patterns": ["short concrete pattern", "..."], \
+        "avoid": ["what the weak ones do that the working ones don't", "..."], \
+        "mod": {"name": "1 to 3 words", "icon": "SF Symbol name or one emoji", "color": "purple|indigo|blue|teal|green|yellow|orange|red|pink|gray", \
+        "summary": "one sentence", "category": "Style", "rules": "3 to 6 specific sentences", "options": []}}
+        """
+        return text
+    }
+
     // MARK: Camera
 
     /// Re-describes each prompt's scene from a new camera position and lens.

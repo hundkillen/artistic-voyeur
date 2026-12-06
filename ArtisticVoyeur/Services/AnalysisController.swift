@@ -766,6 +766,32 @@ final class AnalysisController {
         return try PromptResponseParser.parseModDraft(reply)
     }
 
+    struct CommonThreads {
+        var summary: String
+        var patterns: [String]
+        var avoid: [String]
+        var mod: QuickMod?
+    }
+
+    /// One call: what the working prompts share, plus a drafted mod that writes prompts that way.
+    func commonThreads(works: [String], weak: [String], settings: SettingsStore) async throws -> CommonThreads {
+        let reply = try await CallContext.$label.withValue("Common threads") {
+            try await firstAnswer(settings: settings) {
+                try await $0.complete(instructions: PromptBuilder.commonThreadsInstructions(works: works, weak: weak))
+            }
+        }
+        guard let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
+        var mod: QuickMod?
+        if let modObject = object["mod"], let data = try? JSONSerialization.data(withJSONObject: modObject),
+           let json = String(data: data, encoding: .utf8) {
+            mod = try? PromptResponseParser.parseModDraft(json)
+        }
+        let summary = (object["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let patterns = PromptResponseParser.stringArray(object["patterns"])
+        guard !summary.isEmpty || !patterns.isEmpty || mod != nil else { throw ProviderError.unreadableResponse }
+        return CommonThreads(summary: summary, patterns: patterns, avoid: PromptResponseParser.stringArray(object["avoid"]), mod: mod)
+    }
+
     /// Drafts a new mod from a plain-language idea.
     func draftMod(idea: String, settings: SettingsStore) async throws -> QuickMod {
         let reply = try await firstAnswer(settings: settings) {

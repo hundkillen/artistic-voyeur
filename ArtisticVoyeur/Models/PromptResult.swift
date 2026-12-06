@@ -25,6 +25,35 @@ struct PromptVersion: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// One generated prompt, tailored to one target, with its version history.
+/// Your verdict after using a prompt in a generator.
+enum PromptOutcome: String, Codable, CaseIterable, Sendable {
+    case works, weak, refused
+
+    var title: String {
+        switch self {
+        case .works: "Works"
+        case .weak: "Weak"
+        case .refused: "Refused"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .works: "checkmark.seal.fill"
+        case .weak: "minus.circle.fill"
+        case .refused: "hand.raised.fill"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .works: "Works: the generator made what you wanted"
+        case .weak: "Weak: it ran, but the result missed"
+        case .refused: "Refused: the generator wouldn't make it"
+        }
+    }
+}
+
 struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var id: UUID = UUID()
     var targetName: String
@@ -43,6 +72,8 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var organizedCache: [OrganizedPrompt]?
     /// Changeable parts of the prompt (optional so older History entries still load).
     var variables: [PromptVariable]?
+    /// How the prompt did in the generator you used it in (nil = not marked).
+    var outcome: PromptOutcome?
 
     /// The cached classification of the current text, if any.
     var currentOrganization: OrganizedPrompt? {

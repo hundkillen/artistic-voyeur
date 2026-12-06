@@ -252,6 +252,7 @@ struct ResultCardView: View {
                 HStack(spacing: 10) {
                     PromptRatingBar(rating: $result.rating)
                         .fixedSize()
+                    OutcomePicker(outcome: $result.outcome)
                     Spacer(minLength: 8)
                     if hasHistory {
                         historyControls
@@ -734,6 +735,44 @@ struct CopyButton: View {
 }
 
 /// Rate a prompt 1–10 with small dots. Clicking the current score clears it.
+/// Three small marks for how the prompt did in the generator: Works, Weak, Refused.
+struct OutcomePicker: View {
+    @Binding var outcome: PromptOutcome?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(PromptOutcome.allCases, id: \.self) { item in
+                let isOn = outcome == item
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { outcome = isOn ? nil : item }
+                } label: {
+                    Image(systemName: item.symbol)
+                        .font(.callout)
+                        .foregroundStyle(isOn ? AnyShapeStyle(color(item)) : AnyShapeStyle(.tertiary))
+                        .frame(width: 22, height: 20)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(item.help + (isOn ? " (click to clear)" : ""))
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .glassEffect(.regular, in: .capsule)
+        .fixedSize()
+    }
+
+    private func color(_ item: PromptOutcome) -> Color {
+        switch item {
+        case .works: .green
+        case .weak: .yellow
+        case .refused: .red
+        }
+    }
+}
+
 struct PromptRatingBar: View {
     @Binding var rating: Int?
     @State private var hovered: Int?
