@@ -128,12 +128,17 @@ final class AnalysisController {
             if mainDepthMode != .off, mainDepthMap == nil { makeMainDepthMap() }
         }
     }
+    /// A Depth reference sets the pose, so the main image's own depth map is then not made or sent
+    /// (your Off / With Photo / Only Map choice is kept and comes back when that reference is removed).
+    var hasDepthReference: Bool { references.contains { $0.aspects.contains(ReferenceAspects.depth) } }
+    var effectiveMainDepthMode: MainDepthMode { hasDepthReference ? .off : mainDepthMode }
+
     /// The depth map of the current main image, made on-device.
     private(set) var mainDepthMap: CGImage?
     private(set) var isMakingDepthMap = false
 
     func makeMainDepthMap() {
-        guard DepthModelStore.shared.isReady, !isMakingDepthMap, let image,
+        guard DepthModelStore.shared.isReady, !isMakingDepthMap, !hasDepthReference, let image,
               let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         let id = image.id
         isMakingDepthMap = true
@@ -150,9 +155,9 @@ final class AnalysisController {
 
     /// The image parts and note for the depth map, given the parts the photo would send.
     private func depthParts(photo: [ImagePart], note: String) -> ([ImagePart], String) {
-        guard mainDepthMode != .off, let map = mainDepthMap, let png = ReferenceVision.pngData(map) else { return (photo, note) }
+        guard effectiveMainDepthMode != .off, let map = mainDepthMap, let png = ReferenceVision.pngData(map) else { return (photo, note) }
         let depth = EncodedImage(data: png, mediaType: "image/png")
-        switch mainDepthMode {
+        switch effectiveMainDepthMode {
         case .off:
             return (photo, note)
         case .withPhoto:
@@ -568,7 +573,7 @@ final class AnalysisController {
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
-        if mainDepthMode != .off && mainDepthMap == nil {
+        if effectiveMainDepthMode != .off && mainDepthMap == nil {
             if !DepthModelStore.shared.isReady {
                 error = PresentedError(DepthEstimatorError.modelMissing)
             } else {
@@ -576,7 +581,7 @@ final class AnalysisController {
             }
             return
         }
-        let (photoParts, focusNote) = mainDepthMode == .onlyMap
+        let (photoParts, focusNote) = effectiveMainDepthMode == .onlyMap
             ? ([], "") : Self.focusParts(for: image, region: focusRegion, only: focusOnly)
         let (parts, depthNote) = depthParts(photo: photoParts, note: focusNote)
         let fullInstructions = instructions + depthNote + (image.camera?.analysisNote ?? "")
@@ -1558,6 +1563,8 @@ final class AnalysisController {
     func removeReference(_ id: UUID) {
         references.removeAll { $0.id == id }
         referenceImages[id] = nil
+        // Your main-image depth choice applies again once no Depth reference is left.
+        if mainDepthMode != .off, mainDepthMap == nil, !hasDepthReference { makeMainDepthMap() }
     }
 
     func toggleAspect(_ aspect: String, on id: UUID) {

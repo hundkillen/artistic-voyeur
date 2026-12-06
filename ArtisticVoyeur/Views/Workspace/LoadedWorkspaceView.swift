@@ -164,7 +164,7 @@ private struct ImagePreview: View {
                 CameraInfoChip(camera: camera)
             }
 
-            if controller.mainDepthMode != .off {
+            if controller.effectiveMainDepthMode != .off {
                 HStack(spacing: 10) {
                     if let map = controller.mainDepthMap {
                         DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth")
@@ -591,7 +591,10 @@ private struct MainDepthPicker: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.small)
-            .help(AnalysisController.MainDepthMode.allCases.map { "\($0.title): \($0.help)" }.joined(separator: "\n"))
+            .disabled(controller.hasDepthReference)
+            .help(controller.hasDepthReference
+                  ? "Pose comes from the depth reference, so no depth map of the main image is made or sent."
+                  : AnalysisController.MainDepthMode.allCases.map { "\($0.title): \($0.help)" }.joined(separator: "\n"))
             .popover(isPresented: $showingDownload, arrowEdge: .bottom) {
                 DepthModelPrompt {
                     showingDownload = false
@@ -600,5 +603,10 @@ private struct MainDepthPicker: View {
             }
         }
         .font(.callout)
+        if controller.hasDepthReference {
+            Label("Pose comes from the depth reference", systemImage: "figure.stand")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }
