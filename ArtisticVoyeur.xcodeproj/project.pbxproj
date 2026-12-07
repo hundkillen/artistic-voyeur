@@ -53,6 +53,7 @@
 		6E2E6C88F3718D1B1E13D7C9 /* QuickMod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7452D23A01EF5041EFA3E2B3 /* QuickMod.swift */; };
 		6F3870429E4B2F8F1D1929E7 /* CommonThreadsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10583A51CA0912DC168BBCAD /* CommonThreadsSheet.swift */; };
 		70495637805FD368EEEDEDFE /* ImageImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882BA7F0CEA7234DD5C5B53D /* ImageImporter.swift */; };
+		70B3F2216B830B9290F792C7 /* AspectChips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619A0EF57C4D8DA6333FA95D /* AspectChips.swift */; };
 		715057436D0AE2E45FC63C0B /* PromptResponseParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1328AD4E44CA4AD2E54F327 /* PromptResponseParser.swift */; };
 		73D1B2B2B77AF9421C1A4656 /* StyleFromImagesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50844D6070FBE45677C2EDD1 /* StyleFromImagesSheet.swift */; };
 		75306AB1C06B753579907E45 /* CharacterCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7653CDF14507F151F28E7F4 /* CharacterCardView.swift */; };
@@ -148,6 +149,7 @@
 		5FC56DFCEB5E545CDBEB4F6C /* ModStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModStore.swift; sourceTree = "<group>"; };
 		6156638B8CD87F273EA8C853 /* CharacterCardPNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterCardPNG.swift; sourceTree = "<group>"; };
 		6156A883265CCB4EE55A0516 /* PromptVariable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptVariable.swift; sourceTree = "<group>"; };
+		619A0EF57C4D8DA6333FA95D /* AspectChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AspectChips.swift; sourceTree = "<group>"; };
 		64B99CB44D99E83E588114FD /* QuickModsBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickModsBar.swift; sourceTree = "<group>"; };
 		67DBFFA888CD7B16B132379A /* HistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryStore.swift; sourceTree = "<group>"; };
 		68A7811196159E2CA4DA4E04 /* WordDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordDiff.swift; sourceTree = "<group>"; };
@@ -415,6 +417,7 @@
 			isa = PBXGroup;
 			children = (
 				6AB8267EAD70ACED0280A0EF /* AmbientGradient.swift */,
+				619A0EF57C4D8DA6333FA95D /* AspectChips.swift */,
 				0E56B521FB996A4C382777F3 /* ErrorBanner.swift */,
 				9BF86CEE975341D602A82196 /* FlowLayout.swift */,
 				C66068EE7B5D9D92F56B9344 /* LanguageMenus.swift */,
@@ -540,6 +543,7 @@
 				69FBBACDA4CAAAF7E6B58063 /* AppCommands.swift in Sources */,
 				F9FE2CBE1C9055506FD1EFDB /* AppFiles.swift in Sources */,
 				413DDB20E56B46628ADEC899 /* ArtisticVoyeurApp.swift in Sources */,
+				70B3F2216B830B9290F792C7 /* AspectChips.swift in Sources */,
 				980701F5F72C9C6A5E8295C9 /* AspectStore.swift in Sources */,
 				C63DA911D91D79A37EA04C1E /* BatchRunner.swift in Sources */,
 				ECFA4D31EB457950E684DDE0 /* BatchSheet.swift in Sources */,

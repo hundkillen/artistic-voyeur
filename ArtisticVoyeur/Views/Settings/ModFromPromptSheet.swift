@@ -29,21 +29,7 @@ struct ModFromPromptSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
 
-            FlowLayout(spacing: 6) {
-                ForEach(PromptBuilder.capturableAspects, id: \.self) { aspect in
-                    let isOn = aspects.contains(aspect)
-                    Button {
-                        if isOn { aspects.remove(aspect) } else { aspects.insert(aspect) }
-                    } label: {
-                        Label(aspect, systemImage: isOn ? "checkmark.circle.fill" : "circle")
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(isOn ? Color.white : Color.primary)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(isOn ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
-                }
-            }
+            AspectChips(selection: $aspects)
 
             HStack {
                 Button {
@@ -90,7 +76,7 @@ struct ModFromPromptSheet: View {
     private func generate() {
         isDrafting = true
         errorText = nil
-        let chosen = PromptBuilder.capturableAspects.filter { aspects.contains($0) }
+        let chosen = AspectChips.ordered(aspects)
         Task {
             defer { isDrafting = false }
             do {
