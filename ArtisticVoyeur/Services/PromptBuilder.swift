@@ -291,7 +291,8 @@ enum PromptBuilder {
         request: String,
         seesImage: Bool,
         tasteful: Bool,
-        hasTools: Bool = false
+        hasTools: Bool = false,
+        language: String = "English"
     ) -> String {
         let list = prompts.enumerated().map { index, item in
             var block = """
@@ -339,6 +340,8 @@ enum PromptBuilder {
         - Keep everything else as it is, including the level of detail.
         - Keep each prompt in its target's format and style rules (parameters such as --ar, weights, negative prompts).
         If the message is a question or small talk, answer it and change nothing.
+        Write "reply" in the same language as the user's new message. Write prompts and negative prompts in \
+        \(Languages.promptName(language)), whatever language the user writes in.
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"reply": "<one or two short, friendly sentences saying what you changed, or your answer>", \

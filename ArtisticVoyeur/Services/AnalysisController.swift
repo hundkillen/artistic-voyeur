@@ -2219,7 +2219,8 @@ final class AnalysisController {
         let seesImage = settings.chatSeesImage && image != nil
         let instructions = PromptBuilder.chatInstructions(
             assistantName: name, prompts: pairs, history: history, request: request,
-            seesImage: seesImage, tasteful: settings.tasteful, hasTools: tools != nil
+            seesImage: seesImage, tasteful: settings.tasteful, hasTools: tools != nil,
+            language: settings.analysisLanguage
         )
         let encoded = image?.encoded
         let ids = Set(cards.map(\.id))
