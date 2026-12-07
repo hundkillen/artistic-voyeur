@@ -937,6 +937,16 @@ final class AnalysisController {
         return try PromptResponseParser.parseModDraft(reply)
     }
 
+    /// "Ask AI…" in the mod editor: the whole mod back, changed the way the user asked.
+    func reviseMod(_ mod: QuickMod, request: String, settings: SettingsStore) async throws -> (mod: QuickMod, note: String?) {
+        let reply = try await CallContext.$label.withValue("Mod edit") {
+            try await firstAnswer(settings: settings) {
+                try await $0.complete(instructions: PromptBuilder.modRevisionInstructions(mod: mod, request: request))
+            }
+        }
+        return try PromptResponseParser.parseModRevision(reply, base: mod)
+    }
+
     /// Drafts a new mod from a plain-language idea.
     func draftMod(idea: String, settings: SettingsStore) async throws -> QuickMod {
         let reply = try await firstAnswer(settings: settings) {

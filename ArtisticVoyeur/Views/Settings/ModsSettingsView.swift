@@ -351,6 +351,8 @@ struct ModEditorForm: View {
             }
 
             ModChoicesEditor(mod: $mod)
+
+            ModAskAIBar(mod: $mod)
         }
     }
 }

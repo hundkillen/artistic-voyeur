@@ -111,6 +111,34 @@ enum PromptResponseParser {
         throw unreadable(text)
     }
 
+    /// A revised mod: {"mod": {...}, "note": "..."} (or the mod object alone). Fields left out keep `base`'s
+    /// values; the id, rating and use count always stay.
+    static func parseModRevision(_ text: String, base: QuickMod) throws -> (mod: QuickMod, note: String?) {
+        guard let outer = jsonObject(in: text) else { throw unreadable(text) }
+        let object = (outer["mod"] as? [String: Any]) ?? outer
+        let note = (outer["note"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var mod = base
+        if let value = string(object, ["name", "title"]), !value.isEmpty { mod.name = value }
+        if let value = string(object, ["icon", "symbol", "emoji"]), !value.isEmpty { mod.icon = value }
+        if let value = string(object, ["color", "colour"])?.lowercased(), QuickMod.colorChoices.contains(where: { $0.name == value }) {
+            mod.colorName = value
+        }
+        if let value = string(object, ["summary", "description"]) { mod.summary = value }
+        if let value = string(object, ["rules", "instructions"]), !value.isEmpty { mod.rules = value }
+        if object["options"] != nil || object["variants"] != nil { mod.options = options(in: object["options"] ?? object["variants"]) }
+        if let value = object["allowCustomOption"] as? Bool { mod.allowCustomOption = value }
+        if let value = string(object, ["askMode"]).flatMap({ ModAskMode(rawValue: $0.lowercased()) }) { mod.askMode = value }
+        if let value = (object["strength"] as? NSNumber)?.intValue ?? string(object, ["strength"]).flatMap({ Int($0) }) {
+            mod.strength = min(max(value, 1), 5)
+        }
+        if let value = string(object, ["speed"])?.lowercased() {
+            mod.speed = ResponseSpeed(rawValue: value)
+        }
+        if mod.options.isEmpty, mod.askMode == .always, !mod.allowCustomOption { mod.askMode = .auto }
+        guard mod.rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { throw unreadable(text) }
+        return (mod, note?.isEmpty == true ? nil : note)
+    }
+
     // MARK: Mod questions
 
     /// A mod run that asks first: {"question": "...", "options": [...]}. Nil for a normal reply (prompts).

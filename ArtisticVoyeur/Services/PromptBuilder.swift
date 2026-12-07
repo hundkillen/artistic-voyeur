@@ -839,6 +839,54 @@ enum PromptBuilder {
         """
     }
 
+    // MARK: Revising a mod
+
+    /// The mod as JSON for revision requests (only the fields the AI may change).
+    static func modJSON(_ mod: QuickMod) -> String {
+        let object: [String: Any] = [
+            "name": mod.name, "icon": mod.icon, "color": mod.colorName, "summary": mod.summary, "rules": mod.rules,
+            "options": mod.options, "allowCustomOption": mod.allowCustomOption, "askMode": mod.askMode.rawValue,
+            "strength": mod.strength, "speed": mod.speed?.rawValue ?? "default",
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// "Ask AI…" in the mod editor: change the mod the way the user asks, return the whole mod.
+    static func modRevisionInstructions(mod: QuickMod, request: String) -> String {
+        """
+        You help people edit "quick modifiers" for an app that writes prompts for AI image generators. A \
+        modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        The current modifier:
+        \(modJSON(mod))
+
+        Fields: name (1 to 3 words); icon (an SF Symbol name or one emoji); color (purple, indigo, blue, teal, \
+        green, yellow, orange, red, pink or gray); summary (one sentence); rules (the instructions, sent verbatim \
+        to the rewriting AI); options (variants the user picks between each time; empty for an ordinary mod; \
+        the rules must work for whichever is picked); allowCustomOption (offer a free-text variant too); \
+        askMode ("always" = ask which variant before applying, "auto" = ask only when needed, "never"); strength \
+        (1 hint, 2 light, 3 normal, 4 strong, 5 max); speed ("default", "fastest", "fast", "balanced", "thorough").
+
+        The user asks:
+        \"\"\"
+        \(request.trimmingCharacters(in: .whitespacesAndNewlines))
+        \"\"\"
+
+        Change only what the request is about and keep everything else exactly as it is (same wording where \
+        nothing needs to change). If the request adds a variant, add it to options and make sure the rules \
+        handle it; if options go from empty to some, set askMode to "always". Keep the rules concrete and \
+        specific. Never add rules asking for explicit sexual content, for minors in any suggestive context, or \
+        for identifying real people; if the request asks for that, return the modifier unchanged and say why in \
+        the note.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"mod": {"name": "...", "icon": "...", "color": "...", "summary": "...", "rules": "...", "options": [], \
+        "allowCustomOption": true, "askMode": "auto", "strength": 3, "speed": "default"}, \
+        "note": "one short sentence on what you changed"}
+        """
+    }
+
     // MARK: Style from images
 
     /// Several images the user collected → one modifier that gives any prompt their shared look.
