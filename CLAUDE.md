@@ -80,3 +80,8 @@ Key types and flows:
 - Analyze has Depth Map Off / With Photo / Only Map (`AnalysisController.mainDepthMode`); references have Add / Replace Photo with Depth Map.
 - **Depth Library** (window id `depthLibrary`, File → Depth Library… ⌥⌘D): `DepthLibrary.shared` makes maps for a whole folder (optionally recursive) into a user-chosen folder (security-scoped bookmarks; `files.bookmarks.app-scope` entitlement), as `<name>-depth.png` plus `depth-index.json`; skips sources already done (path + modification date). Maps become Depth references with `addReferences(_:forceDepth:)`.
 - A Depth reference claims the **Pose** aspect: it overrides the main image's pose/orientation/limbs/camera angle, and counts as Pose in `aspectConflicts`.
+
+## Style from Images
+
+- **Make a Style from Images** (`StyleFromImagesSheet`, `controller.styleSeed: StyleSeed?`): sources are pasted page URLs, dropped/added files and folders, History picks (sidebar "Make Style from These…") and the Chrome extension (`artisticvoyeur://style?page=…&img=…&img=…`, handled in `QuickAnalyze.handleStyle`). Pick 3–10, choose aspects, one call (`draftStyleMod`, images ≤1024px) → mod draft to review.
+- `WebImageCollector` fetches only the given pages (no crawling, no cookies), checks `RobotsRules` first and shows a note when disallowed; Tumblr blogs use the public read API. Logged-in sites aren't supported.

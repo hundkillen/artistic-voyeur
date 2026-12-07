@@ -839,6 +839,42 @@ enum PromptBuilder {
         """
     }
 
+    // MARK: Style from images
+
+    /// Several images the user collected → one modifier that gives any prompt their shared look.
+    static func styleFromImagesInstructions(count: Int, aspects: [String]) -> String {
+        """
+        You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
+        modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        The user collected the \(count) images above as examples of one style they want to reuse. Study what \
+        they have in common visually and turn that shared look into a modifier.
+
+        Capture only these aspects: \(aspects.joined(separator: ", ")).
+        Describe the look, not the content: leave out the specific subjects, people, bodies, poses and stories, \
+        so the modifier works on any image. Keep everything non-explicit. Never name or identify real people. \
+        Where the images disagree, follow what most of them share and ignore one-offs. If they plainly match a \
+        known medium, technique or era, you may name it, but never name a living artist.
+
+        Write:
+        - name: short and catchy, 1 to 3 words.
+        - icon: one SF Symbol name that fits (e.g. film, sunset, camera.aperture, sparkles, moon.stars, \
+        paintbrush.pointed), or a single emoji.
+        - color: one of purple, indigo, blue, teal, green, yellow, orange, red, pink, gray.
+        - summary: one short sentence describing the effect.
+        - category: one word such as Look, Light, Color, Style, Setting, Mood.
+        - rules: detailed, specific instructions (4 to 7 sentences) for rewriting a prompt to get this look: \
+        the concrete visual vocabulary to add (medium, light direction and quality, palette with named colors, \
+        contrast and grain, lens and framing, texture, mood), what to replace or remove because it conflicts, \
+        and what to keep.
+        - options: an empty list, unless the images clearly show a few distinct variants of the style the user \
+        would want to pick between; then 3 to 6 short variant names, and the rules must work for each.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
+        """
+    }
+
     // MARK: Common threads
 
     /// Finds what the prompts that worked share (compared with weak ones) and drafts a mod that adds it.

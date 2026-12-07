@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Analyze in Artistic Voyeur",
-  "version": "1.0",
-  "description": "Right-click an image → Analyze in Artistic Voyeur. Sends only the image's address to the Artistic Voyeur app on this Mac.",
-  "permissions": ["contextMenus"],
+  "name": "Artistic Voyeur",
+  "version": "1.1",
+  "description": "Right-click an image → Analyze in Artistic Voyeur, or right-click a page → Send Page Images to Artistic Voyeur (to make a style). Sends only image addresses to the app on this Mac.",
+  "permissions": ["contextMenus", "activeTab", "scripting"],
   "background": { "service_worker": "background.js" },
   "icons": { "128": "icon128.png" }
 }

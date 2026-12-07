@@ -1,6 +1,12 @@
-# Analyze in Artistic Voyeur (Chrome)
+# Artistic Voyeur for Chrome
 
-Adds **Analyze in Artistic Voyeur** to Chrome's right-click menu on images.
+Adds two items to Chrome's right-click menu:
+
+- **Analyze in Artistic Voyeur** (on images): the app downloads the image and analyzes it with your
+  current targets.
+- **Send Page Images to Artistic Voyeur** (anywhere on a page): sends the addresses of the page's larger
+  images to the app, which opens **Make a Style from Images** so you can pick 3–10 of them and turn their
+  shared look into a Quick Mod.
 
 ## Install (once)
 
@@ -8,9 +14,14 @@ Adds **Analyze in Artistic Voyeur** to Chrome's right-click menu on images.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose this `ChromeExtension` folder.
 
-Then right-click any image → **Analyze in Artistic Voyeur**. The first time, Chrome asks whether to open
-Artistic Voyeur: tick "Always allow" and click Open.
+Updating from the older version: click the ↻ reload button on the extension's card in `chrome://extensions`.
 
-Only the image's address is sent to the app on your Mac. The app downloads the image and analyzes it
-with your current targets. If a site blocks downloads, right-click → Copy Image and use the menu bar icon →
-Analyze Copied Image instead.
+The first time, Chrome asks whether to open Artistic Voyeur: tick "Always allow" and click Open.
+
+## Privacy
+
+Only image addresses (and the page's address) are sent to the app on your Mac, and only when you click a
+menu item. The extension reads the page only in the tab you right-clicked, at that moment (Chrome's
+`activeTab` permission). The app then downloads the images itself, without your cookies, so images that
+need a login won't load. If a site blocks downloads, right-click → Copy Image and use the menu bar icon →
+Analyze Copied Image, or save the images and drop them into Make a Style from Images.

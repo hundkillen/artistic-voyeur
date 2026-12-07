@@ -268,6 +268,13 @@ struct SidebarView: View {
             tagMenu(for: ids)
             Divider()
         }
+        if ids.contains(where: { history.hasImage($0) }) {
+            Button(ids.count == 1 ? "Make Style from This…" : "Make Style from These…") {
+                let ordered = history.entries.map(\.id).filter { ids.contains($0) && history.hasImage($0) }
+                controller.styleSeed = StyleSeed(entryIDs: ordered)
+            }
+            Divider()
+        }
         if !ids.isEmpty {
             Button(ids.count == 1 ? "Delete…" : "Delete \(ids.count) Analyses…", role: .destructive) {
                 pendingDelete = ids

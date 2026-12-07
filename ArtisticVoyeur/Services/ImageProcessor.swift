@@ -109,6 +109,20 @@ enum ImageProcessor {
         return ctx.makeImage()
     }
 
+    /// A smaller copy for requests that send many images at once (e.g. Make a Style from Images).
+    static func encoded(_ data: Data, maxSide: Int) -> EncodedImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ]
+        guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let jpeg = encodeJPEG(flattenOnWhite(scaled) ?? scaled)
+        else { return nil }
+        return EncodedImage(data: jpeg, mediaType: "image/jpeg")
+    }
+
     /// A small JPEG for the History sidebar.
     static func thumbnailJPEG(from data: Data, maxSide: Int = 256) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

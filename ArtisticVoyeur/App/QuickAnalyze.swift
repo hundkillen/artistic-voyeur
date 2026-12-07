@@ -64,6 +64,10 @@ final class QuickAnalyze: NSObject {
 
     /// artisticvoyeur://analyze?url=<image URL>: downloads the image and analyzes it.
     func handle(_ url: URL) {
+        if url.scheme == "artisticvoyeur", url.host() == "style" {
+            handleStyle(url)
+            return
+        }
         guard url.scheme == "artisticvoyeur",
               let item = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" }),
               let value = item.value, let imageURL = URL(string: value),
@@ -84,6 +88,29 @@ final class QuickAnalyze: NSObject {
                     suggestion: "The site may block downloads. Right-click the image → Copy Image, then use the menu bar icon → Analyze Copied Image."
                 )
             }
+        }
+    }
+
+    /// artisticvoyeur://style?page=<page URL>&img=<image URL>&img=…: "Send Page Images to Artistic Voyeur"
+    /// from the Chrome extension. Opens Make a Style from Images with those images to pick from.
+    private func handleStyle(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func web(_ value: String?) -> URL? {
+            guard let value, let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            return url
+        }
+        let images = items.filter { $0.name == "img" }.compactMap { web($0.value) }
+        let page = web(items.first { $0.name == "page" }?.value)
+        guard let controller, !images.isEmpty || page != nil else { return }
+        NSApp.activate()
+        NSApp.windows.first { $0.identifier?.rawValue == "main" || $0.title == "Artistic Voyeur" }?.makeKeyAndOrderFront(nil)
+        // With no image list (e.g. a page that hides its images from scripts), read the page itself.
+        let seed = StyleSeed(imageURLs: Array(images.prefix(120)), pageURLs: images.isEmpty ? [page!] : [], sourcePage: page)
+        if controller.styleSeed != nil {
+            controller.styleSeed = nil
+            Task { @MainActor in controller.styleSeed = seed }
+        } else {
+            controller.styleSeed = seed
         }
     }
 

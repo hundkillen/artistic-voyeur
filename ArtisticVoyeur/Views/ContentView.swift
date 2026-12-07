@@ -38,6 +38,7 @@ struct ContentView: View {
         .navigationTitle("Artistic Voyeur")
         .navigationSubtitle(controller.image?.sourceName ?? "")
         .sheet(isPresented: $controller.isBatchPresented) { BatchSheet() }
+        .sheet(item: $controller.styleSeed) { seed in StyleFromImagesSheet(seed: seed) }
         .sheet(item: $controller.pendingModQuestion) { question in
             ModQuestionSheet(question: question)
         }

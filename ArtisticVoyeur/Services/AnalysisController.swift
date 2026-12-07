@@ -277,6 +277,8 @@ final class AnalysisController {
 
     /// The "Analyze Folder" sheet.
     var isBatchPresented = false
+    /// "Make a Style from Images" sheet, with what it starts from (History picks, browser images).
+    var styleSeed: StyleSeed?
 
     /// A question before or during a mod run ("Which style?"). Answering resumes the run.
     struct ModQuestion: Identifiable {
@@ -918,6 +920,21 @@ final class AnalysisController {
         let patterns = PromptResponseParser.stringArray(object["patterns"])
         guard !summary.isEmpty || !patterns.isEmpty || mod != nil else { throw ProviderError.unreadableResponse }
         return CommonThreads(summary: summary, patterns: patterns, avoid: PromptResponseParser.stringArray(object["avoid"]), mod: mod)
+    }
+
+    /// "Make a Style from Images": one call with all the picked images → a drafted mod.
+    func draftStyleMod(images: [Data], aspects: [String], settings: SettingsStore) async throws -> QuickMod {
+        let parts = images.enumerated().compactMap { index, data in
+            ImageProcessor.encoded(data, maxSide: 1024).map {
+                ImagePart(caption: "Style example \(index + 1) of \(images.count)", image: $0)
+            }
+        }
+        guard parts.count >= 2 else { throw ImageLoadError.unreadable }
+        let instructions = PromptBuilder.styleFromImagesInstructions(count: parts.count, aspects: aspects)
+        let reply = try await CallContext.$label.withValue("Style from images") {
+            try await firstAnswer(settings: settings) { try await $0.send(instructions: instructions, images: parts) }
+        }
+        return try PromptResponseParser.parseModDraft(reply)
     }
 
     /// Drafts a new mod from a plain-language idea.

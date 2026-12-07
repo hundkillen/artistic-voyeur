@@ -111,6 +111,18 @@ struct QuickModsBar: View {
                     .glassEffect(.regular.interactive(), in: .capsule)
 
                     Button {
+                        controller.styleSeed = StyleSeed()
+                    } label: {
+                        Label("Style from Images", systemImage: "photo.stack")
+                            .font(.body.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Make a mod from the shared look of 3 to 10 images: from web pages, files or History")
+
+                    Button {
                         edit(nil)
                     } label: {
                         Label("Manage Mods…", systemImage: "slider.horizontal.3")
