@@ -49,6 +49,7 @@ struct StyleFromImagesSheet: View {
     @State private var isDrafting = false
     @State private var errorText: String?
     @State private var didStart = false
+    @AppStorage(VideoFrames.frameCountKey) private var frameCount = 8
 
     private var canDraft: Bool {
         (Self.minimumPicks...Self.maximumPicks).contains(picked.count) && !aspects.isEmpty && !isDrafting
@@ -70,7 +71,7 @@ struct StyleFromImagesSheet: View {
         .padding(24)
         .frame(width: 860, height: 780)
         .animation(reduceMotion ? nil : .smooth, value: draft == nil)
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.image, .folder], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.image, .movie, .folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { addFiles(urls) }
         }
         .task {
@@ -110,8 +111,20 @@ struct StyleFromImagesSheet: View {
                 Button("Fetch Images", systemImage: "arrow.down.circle", action: fetchPages)
                     .buttonStyle(.glassProminent)
                     .disabled(WebImageCollector.pageURLs(in: urlText).isEmpty || loading > 0)
-                Button("Add Images…", systemImage: "plus") { isImporting = true }
+                Button("Add Images or Video…", systemImage: "plus") { isImporting = true }
                     .buttonStyle(.glass)
+                Menu {
+                    Picker("Frames per Video", selection: $frameCount) {
+                        ForEach(VideoFrames.frameCountChoices, id: \.self) { Text("\($0) frames").tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("\(frameCount)", systemImage: "film.stack")
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.glass)
+                .fixedSize()
+                .help("Frames taken from each video you add, spread evenly over the clip")
             }
             .controlSize(.large)
         }
@@ -142,11 +155,11 @@ struct StyleFromImagesSheet: View {
         ZStack {
             if candidates.isEmpty {
                 ContentUnavailableView {
-                    Label(loading > 0 ? "Finding images…" : "Drop images or a folder here", systemImage: loading > 0 ? "hourglass" : "square.and.arrow.down.on.square")
+                    Label(loading > 0 ? "Finding images…" : "Drop images, a video or a folder here", systemImage: loading > 0 ? "hourglass" : "square.and.arrow.down.on.square")
                 } description: {
                     Text(loading > 0
                          ? "Downloading what the pages show."
-                         : "Or paste gallery addresses above, select analyses in History and choose Make Style from These, or right-click a page in Chrome → Send Page Images to Artistic Voyeur.")
+                         : "Videos (mp4, mov) give \(frameCount) frames each, made on your Mac. Or paste gallery addresses above, select analyses in History and choose Make Style from These, or right-click a page in Chrome → Send Page Images to Artistic Voyeur.")
                 }
             } else {
                 ScrollView {
@@ -427,8 +440,31 @@ struct StyleFromImagesSheet: View {
                 // Read now, while the folder's access is open.
                 for file in files { appendFile(file) }
                 files = []
+            } else if (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .movie) == true {
+                addVideo(url)
             } else {
                 appendFile(url)
+            }
+        }
+    }
+
+    /// A video: `frameCount` frames spread over the clip, made on device; they're picked right away.
+    private func addVideo(_ url: URL) {
+        let count = frameCount
+        Task {
+            loading += 1
+            defer { loading -= 1 }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let frames = try await VideoFrames.extract(from: url, count: count)
+                for frame in frames {
+                    append(data: frame.jpeg, key: "\(url.path)#\(frame.time)",
+                           origin: "\(url.lastPathComponent) · \(VideoFrames.timestamp(frame.time))", autoPick: true)
+                }
+            } catch is CancellationError {
+            } catch {
+                notes.append("\(url.lastPathComponent): couldn't read frames from this video.")
             }
         }
     }
