@@ -290,7 +290,8 @@ enum PromptBuilder {
         history: [ChatMessage],
         request: String,
         seesImage: Bool,
-        tasteful: Bool
+        tasteful: Bool,
+        hasTools: Bool = false
     ) -> String {
         let list = prompts.enumerated().map { index, item in
             var block = """
@@ -308,14 +309,29 @@ enum PromptBuilder {
             "\(message.role == .user ? "User" : assistantName): \(message.text)"
         }.joined(separator: "\n")
 
+        let promptSection = prompts.isEmpty
+            ? "No prompts are open right now, so there is nothing to rewrite; help with the app's settings instead."
+            : "Prompts you may change:\n\n\(list)"
+        let toolSection = hasTools ? """
+
+        You also have tools to look at and change the user's Quick Mods (and their tabs and order), each mod's \
+        strength and speed, the default speed per AI provider, which generator targets are on, the negative-prompt \
+        presets and the saved characters. Use the list and read tools first so names are exact. Every change tool \
+        only PROPOSES the change: it appears as a card the user must Apply, so say what you proposed, never that it \
+        is done. Use tools only when the user asks for such a change or asks about these things; prompt edits still \
+        go in "changes". Mods and characters stay non-explicit; characters are always adults and never real, \
+        identifiable people.
+        Locked, with no tools: the content guardrails (adults only, no identifying real people, the orientation \
+        and depth pose rules), the API keys and the analysis guidance text. If asked to change them, say they are \
+        locked and can only be changed by the user in Settings, where that's possible.
+
+        """ : ""
         return """
         You are \(assistantName), a friendly, concise assistant inside an app that writes prompts for AI image \
         generators. The user is refining prompts that recreate an image\(seesImage ? " (the image is attached)" : "").
 
-        Prompts you may change:
-
-        \(list)
-        \(recent.isEmpty ? "" : "\nConversation so far:\n" + recent + "\n")
+        \(promptSection)
+        \(toolSection)\(recent.isEmpty ? "" : "\nConversation so far:\n" + recent + "\n")
         The user's new message: \(request.trimmingCharacters(in: .whitespacesAndNewlines))
 
         If the message asks for a change to the picture or the prompts, rewrite the affected prompts:

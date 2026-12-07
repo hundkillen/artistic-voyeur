@@ -18,58 +18,94 @@ struct ResponsesAPIProvider: VisionProvider {
     }
 
     func send(instructions: String, images: [ImagePart]) async throws -> String {
+        try await send(instructions: instructions, images: images, tools: [], handler: nil)
+    }
+
+    func send(instructions: String, images: [ImagePart], tools: [ToolSpec], handler: ToolHandler?) async throws -> String {
         var content: [[String: Any]] = []
         for part in images {
             if let caption = part.caption { content.append(["type": "input_text", "text": caption]) }
             content.append(["type": "input_image", "image_url": part.image.dataURL, "detail": "high"])
         }
         content.append(["type": "input_text", "text": instructions])
+        let toolList: [[String: Any]] = tools.map { tool in
+            var item: [String: Any] = ["type": "function", "name": tool.name, "description": tool.description, "parameters": tool.parameters]
+            // OpenAI's Responses API validates schemas strictly unless told not to; optional fields need this.
+            if kind == .openAI { item["strict"] = false }
+            return item
+        }
+        var input: [[String: Any]] = [["role": "user", "content": content]]
+        // After tool calls, the next request continues the stored response and only sends the results.
+        var previousID: String?
 
-        var body: [String: Any] = [
-            "model": model,
-            "input": [["role": "user", "content": content]],
-        ]
-        if let effort { body["reasoning"] = ["effort": effort] }
+        for round in 0..<ToolSpec.maxRounds {
+            var body: [String: Any] = [
+                "model": model,
+                "input": input,
+            ]
+            if let previousID { body["previous_response_id"] = previousID }
+            if !toolList.isEmpty { body["tools"] = toolList }
+            if let effort { body["reasoning"] = ["effort": effort] }
 
-        var request = request(path: "responses", method: "POST")
-        request.httpBody = try HTTP.json(body)
-        let started = ContinuousClock.now
-        let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
-        let waited = started.duration(to: .now)
+            var request = request(path: "responses", method: "POST")
+            request.httpBody = try HTTP.json(body)
+            let started = ContinuousClock.now
+            let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
+            let waited = started.duration(to: .now)
 
-        if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
-            if ProviderError.isContentPolicy(body: (try? HTTP.json(json)) ?? Data(), message: message) {
-                throw ProviderError.refusal(kind)
+            if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
+                if ProviderError.isContentPolicy(body: (try? HTTP.json(json)) ?? Data(), message: message) {
+                    throw ProviderError.refusal(kind)
+                }
+                throw ProviderError.server(kind, 200, message)
             }
-            throw ProviderError.server(kind, 200, message)
-        }
 
-        if let usage = json["usage"] as? [String: Any] {
-            let input = usage["input_tokens"] as? Int ?? 0, output = usage["output_tokens"] as? Int ?? 0
-            await UsageLog.shared.recordText(provider: kind, input: input, output: output)
-        }
-        await logCall(waited: waited, body: request.httpBody, instructions: instructions, usage: json["usage"] as? [String: Any])
-        var texts: [String] = []
-        var refused = false
-        for item in json["output"] as? [[String: Any]] ?? [] where item["type"] as? String == "message" {
-            for part in item["content"] as? [[String: Any]] ?? [] {
-                switch part["type"] as? String {
-                case "output_text": if let text = part["text"] as? String { texts.append(text) }
-                case "refusal": refused = true
-                default: break
+            if let usage = json["usage"] as? [String: Any] {
+                let input = usage["input_tokens"] as? Int ?? 0, output = usage["output_tokens"] as? Int ?? 0
+                await UsageLog.shared.recordText(provider: kind, input: input, output: output)
+            }
+            await logCall(waited: waited, body: request.httpBody, instructions: instructions, usage: json["usage"] as? [String: Any])
+
+            let output = json["output"] as? [[String: Any]] ?? []
+            let calls = output.filter { $0["type"] as? String == "function_call" }
+            if !calls.isEmpty, let handler, let responseID = json["id"] as? String, round < ToolSpec.maxRounds - 1 {
+                try Task.checkCancellation()
+                var results: [[String: Any]] = []
+                for call in calls {
+                    let callID = call["call_id"] as? String ?? ""
+                    let arguments = (call["arguments"] as? String).flatMap { $0.data(using: .utf8) }
+                        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+                    let answer = await handler(ToolCall(id: callID, name: call["name"] as? String ?? "", arguments: arguments))
+                    results.append(["type": "function_call_output", "call_id": callID, "output": answer])
+                }
+                previousID = responseID
+                input = results
+                continue
+            }
+
+            var texts: [String] = []
+            var refused = false
+            for item in output where item["type"] as? String == "message" {
+                for part in item["content"] as? [[String: Any]] ?? [] {
+                    switch part["type"] as? String {
+                    case "output_text": if let text = part["text"] as? String { texts.append(text) }
+                    case "refusal": refused = true
+                    default: break
+                    }
                 }
             }
-        }
-        let text = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if text.isEmpty && refused { throw ProviderError.refusal(kind) }
-        if json["status"] as? String == "incomplete" {
-            let reason = (json["incomplete_details"] as? [String: Any])?["reason"] as? String
-            if reason == "content_filter" { throw ProviderError.refusal(kind) }
-            throw ProviderError.truncated(kind)
+            if text.isEmpty && refused { throw ProviderError.refusal(kind) }
+            if json["status"] as? String == "incomplete" {
+                let reason = (json["incomplete_details"] as? [String: Any])?["reason"] as? String
+                if reason == "content_filter" { throw ProviderError.refusal(kind) }
+                throw ProviderError.truncated(kind)
+            }
+            guard !text.isEmpty else { throw ProviderError.emptyResponse(kind) }
+            return text
         }
-        guard !text.isEmpty else { throw ProviderError.emptyResponse(kind) }
-        return text
+        throw ProviderError.emptyResponse(kind)
     }
 
     func validateKey() async throws {

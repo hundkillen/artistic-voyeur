@@ -85,3 +85,10 @@ Key types and flows:
 
 - **Make a Style from Images** (`StyleFromImagesSheet`, `controller.styleSeed: StyleSeed?`): sources are pasted page URLs, dropped/added files and folders, History picks (sidebar "Make Style from These…") and the Chrome extension (`artisticvoyeur://style?page=…&img=…&img=…`, handled in `QuickAnalyze.handleStyle`). Pick 3–10, choose aspects, one call (`draftStyleMod`, images ≤1024px) → mod draft to review.
 - `WebImageCollector` fetches only the given pages (no crawling, no cookies), checks `RobotsRules` first and shows a note when disallowed; Tumblr blogs use the public read API. Logged-in sites aren't supported.
+
+## AI edits: Ask AI and Tom's tools
+
+- **ChangeLog.shared** (change-log.json): every AI change the user applies is recorded with undo/redo closures (this launch only) and registered with the window's UndoManager (⌘Z). Chat menu → Change Log… lists them.
+- **Ask AI** in `ModEditorForm` (`ModAskAIBar`): `controller.reviseMod` → `PromptResponseParser.parseModRevision` (keeps id/rating/use count), diff preview (`ModFieldChange`, `ModChangesList`), Apply = one ChangeLog step.
+- **Tool calling**: `VisionProvider.send(instructions:images:tools:handler:)` loops up to `ToolSpec.maxRounds`. Claude: sends the whole assistant content back plus `tool_result` blocks. OpenAI/xAI Responses: `function_call` → `function_call_output` with `previous_response_id` (OpenAI tools get `strict: false`).
+- **ChatTools**: reading tools answer at once; change tools only create `ChatProposal`s (stored on the assistant `ChatMessage`) shown as cards with Apply/Cancel, then Undo/Redo. Applying goes through `ChatTools.apply` → ChangeLog. There are deliberately no tools for content guardrails, API keys or the analysis guidance. Mod and character proposals pass `checkContent` / `checkCharacter` (adults only).

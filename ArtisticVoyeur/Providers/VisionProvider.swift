@@ -13,9 +13,33 @@ protocol VisionProvider: Sendable {
     /// Sends one user turn: labelled images (in order), then the instructions. Returns the model's text.
     func send(instructions: String, images: [ImagePart]) async throws -> String
 
+    /// Like `send(instructions:images:)`, but the model may call `tools` first. Each call goes to `handler`, its
+    /// answer is sent back, and this repeats (at most `ToolSpec.maxRounds` requests) until the model answers.
+    func send(instructions: String, images: [ImagePart], tools: [ToolSpec], handler: ToolHandler?) async throws -> String
+
     /// Makes a cheap authenticated request to check that the API key works.
     func validateKey() async throws
 }
+
+/// A function the model may call (provider tool calling). `parameters` is a JSON Schema object.
+struct ToolSpec: @unchecked Sendable {
+    let name: String
+    let description: String
+    let parameters: [String: Any]
+
+    /// Requests per message, tool rounds included.
+    static let maxRounds = 8
+}
+
+/// One tool call from the model; `arguments` is the decoded JSON input.
+struct ToolCall: @unchecked Sendable {
+    let id: String
+    let name: String
+    let arguments: [String: Any]
+}
+
+/// Runs a tool call and returns what to tell the model.
+typealias ToolHandler = @Sendable (ToolCall) async -> String
 
 /// An image in a request, with an optional caption sent just before it ("Image 2: reference A, head crop").
 struct ImagePart: Sendable {

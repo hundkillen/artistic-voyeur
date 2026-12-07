@@ -14,6 +14,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var changedVersionIDs: [UUID] = []
     var changedCardIDs: [UUID] = []
     var undone: Bool = false
+    /// Changes the assistant proposed with tools (mods, targets, …), each waiting for Apply.
+    var proposals: [ChatProposal] = []
 
     init(role: Role, text: String, provider: AIProviderKind? = nil) {
         self.role = role
@@ -32,6 +34,7 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         changedVersionIDs = try c.decodeIfPresent([UUID].self, forKey: .changedVersionIDs) ?? []
         changedCardIDs = try c.decodeIfPresent([UUID].self, forKey: .changedCardIDs) ?? []
         undone = try c.decodeIfPresent(Bool.self, forKey: .undone) ?? false
+        proposals = (try? c.decodeIfPresent([ChatProposal].self, forKey: .proposals)) ?? []
     }
 
     var changeCount: Int { changedCardIDs.count }

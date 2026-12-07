@@ -31,14 +31,21 @@ struct ChatPanel: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(TargetStore.self) private var targets
     @Environment(ModStore.self) private var mods
+    @Environment(CharacterStore.self) private var characters
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
 
     @State private var draft = ""
     @State private var scope: PromptResult.ID?
+    @State private var showingLog = false
     @FocusState private var inputFocused: Bool
 
     private var name: String { settings.displayAssistantName }
+
+    private var tools: ChatTools {
+        ChatTools(mods: mods, targets: targets, settings: settings, characters: characters)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,6 +104,7 @@ struct ChatPanel: View {
                     Divider()
                     Button("Clear Chat") { controller.clearChat() }
                         .disabled(controller.chat.isEmpty || controller.isChatting)
+                    Button("Change Log…") { showingLog = true }
                 } label: {
                     Label((settings.chatProvider ?? settings.activeProvider).displayName,
                           systemImage: (settings.chatProvider ?? settings.activeProvider).symbol)
@@ -110,6 +118,7 @@ struct ChatPanel: View {
             }
         }
         .padding(12)
+        .sheet(isPresented: $showingLog) { ChangeLogSheet() }
     }
 
     // MARK: Messages
@@ -122,7 +131,7 @@ struct ChatPanel: View {
                         emptyState
                     }
                     ForEach(controller.chat) { message in
-                        MessageBubble(message: message, assistantName: name) { action in
+                        MessageBubble(message: message, assistantName: name, tools: tools) { action in
                             handle(action, for: message)
                         }
                         .id(message.id)
@@ -145,13 +154,17 @@ struct ChatPanel: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Ask \(name) to change the prompts", systemImage: "bubble.left.and.text.bubble.right")
+            Label(controller.results.isEmpty ? "Ask \(name) about your mods and settings" : "Ask \(name) to change the prompts",
+                  systemImage: "bubble.left.and.text.bubble.right")
                 .font(.headline)
-            Text("Every change is saved on the timeline, so you can always go back.")
+            Text("Prompt changes land on the timeline. \(name) can also tidy your mods, targets, negatives and characters: each change shows as a card you Apply, and you can undo it.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             FlowLayout(spacing: 6) {
-                ForEach(["Make her hair red", "Set it in Paris at night", "Less saturated, more film-like", "Why 85mm?"], id: \.self) { idea in
+                let ideas = controller.results.isEmpty
+                    ? ["Which mods do I have?", "Make a mod for golden-hour light", "Turn off the video targets"]
+                    : ["Make her hair red", "Set it in Paris at night", "Less saturated, more film-like", "Why 85mm?"]
+                ForEach(ideas, id: \.self) { idea in
                     Button(idea) { send(idea) }
                         .buttonStyle(.glass)
                         .controlSize(.small)
@@ -213,12 +226,22 @@ struct ChatPanel: View {
     private func send(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !controller.isBusy else { return }
-        controller.sendChat(trimmed, scope: scope.map { [$0] }, targets: targets.targets, settings: settings)
+        controller.sendChat(trimmed, scope: scope.map { [$0] }, targets: targets.targets, settings: settings, tools: tools)
         draft = ""
     }
 
     private func handle(_ action: MessageBubble.Action, for message: ChatMessage) {
         switch action {
+        case .apply(let proposal):
+            withAnimation(.snappy) {
+                controller.applyProposal(proposal, in: message.id, tools: tools, undoManager: undoManager, assistantName: name)
+            }
+        case .cancel(let proposal):
+            withAnimation(.snappy) { controller.cancelProposal(proposal, in: message.id) }
+        case .undoChange(let changeID):
+            withAnimation(.snappy) { ChangeLog.shared.undo(changeID, undoManager: undoManager) }
+        case .redoChange(let changeID):
+            withAnimation(.snappy) { ChangeLog.shared.redo(changeID, undoManager: undoManager) }
         case .undo:
             withAnimation(.snappy) { controller.undoChat(message.id) }
         case .timeline:
@@ -243,10 +266,14 @@ struct ChatPanel: View {
 
 /// One chat bubble. Assistant replies that changed prompts get Undo / View in Timeline / Save as Mod.
 private struct MessageBubble: View {
-    enum Action { case undo, timeline, saveAsMod }
+    enum Action {
+        case undo, timeline, saveAsMod
+        case apply(ChatProposal.ID), cancel(ChatProposal.ID), undoChange(UUID), redoChange(UUID)
+    }
 
     let message: ChatMessage
     let assistantName: String
+    let tools: ChatTools
     var onAction: (Action) -> Void
 
     var body: some View {
@@ -295,6 +322,10 @@ private struct MessageBubble: View {
                     .font(.caption)
                     .lineLimit(1)
                 }
+
+                ForEach(message.proposals) { proposal in
+                    ProposalCard(proposal: proposal, changes: tools.changes(for: proposal.action), onAction: onAction)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -327,5 +358,145 @@ private struct TypingIndicator: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A change the assistant proposed: what it does, before → after, and Apply / Cancel (then Undo / Redo).
+private struct ProposalCard: View {
+    let proposal: ChatProposal
+    let changes: [ModFieldChange]
+    var onAction: (MessageBubble.Action) -> Void
+    @State private var expanded = false
+
+    private var log: ChangeLog { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: proposal.action.symbol)
+                    .font(.title3)
+                    .foregroundStyle(proposal.action.isDestructive ? Color.red : Color.accentColor)
+                    .symbolRenderingMode(.hierarchical)
+                Text(proposal.action.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+
+            if !changes.isEmpty, proposal.state == .pending || expanded {
+                ModChangesList(changes: changes, rulesLineLimit: expanded ? nil : 6)
+                    .font(.callout)
+            }
+
+            footer
+        }
+        .padding(12)
+        .background(.regularMaterial, in: .rect(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(proposal.state == .pending && proposal.action.isDestructive ? Color.red.opacity(0.4) : Color.secondary.opacity(0.2), lineWidth: 1)
+        }
+        .opacity(proposal.state == .cancelled ? 0.6 : 1)
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        switch proposal.state {
+        case .pending:
+            HStack {
+                if changes.contains(where: \.isLongText) {
+                    Button(expanded ? "Less" : "Show All") { expanded.toggle() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                Spacer()
+                Button("Cancel") { onAction(.cancel(proposal.id)) }
+                    .buttonStyle(.glass)
+                Button(proposal.action.isDestructive ? "Delete" : "Apply", role: proposal.action.isDestructive ? .destructive : nil) {
+                    onAction(.apply(proposal.id))
+                }
+                .buttonStyle(.glassProminent)
+                .tint(proposal.action.isDestructive ? .red : .accentColor)
+            }
+            .controlSize(.small)
+        case .applied, .undone:
+            let undone = proposal.state == .undone
+            HStack(spacing: 6) {
+                Label(undone ? "Undone" : "Applied", systemImage: undone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                    .foregroundStyle(undone ? Color.secondary : Color.green)
+                Spacer()
+                if let id = proposal.changeID {
+                    if !undone, log.canUndo(id) {
+                        Button("Undo") { onAction(.undoChange(id)) }.buttonStyle(.glass)
+                    } else if undone, log.canRedo(id) {
+                        Button("Redo") { onAction(.redoChange(id)) }.buttonStyle(.glass)
+                    }
+                }
+                if !changes.isEmpty {
+                    Button(expanded ? "Hide" : "Details") { expanded.toggle() }.buttonStyle(.link)
+                }
+            }
+            .font(.caption)
+            .controlSize(.small)
+        case .cancelled:
+            Label("Cancelled", systemImage: "xmark.circle").font(.caption).foregroundStyle(.secondary)
+        case .failed:
+            Label(proposal.problem ?? "Couldn't apply this", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+    }
+}
+
+/// Everything the AI changed for you (Ask AI, chat), newest first, with Undo where it's still possible.
+struct ChangeLogSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.undoManager) private var undoManager
+    private var log: ChangeLog { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Change Log", systemImage: "clock.arrow.circlepath")
+                .font(.title2.weight(.semibold))
+            Text("Changes made with Ask AI and in chat. Undo works for changes made since the app was opened.")
+                .foregroundStyle(.secondary)
+            if log.entries.isEmpty {
+                ContentUnavailableView("No changes yet", systemImage: "checkmark.seal", description: Text("Applied suggestions show up here."))
+                    .frame(maxHeight: .infinity)
+            } else {
+                List(log.entries.reversed()) { entry in
+                    HStack(spacing: 10) {
+                        Image(systemName: entry.undone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                            .foregroundStyle(entry.undone ? Color.secondary : Color.green)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.summary).lineLimit(2)
+                            Text("\(entry.source) · \(entry.date.formatted(date: .abbreviated, time: .shortened))\(entry.undone ? " · undone" : "")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if log.canUndo(entry.id) {
+                            Button("Undo") { log.undo(entry.id, undoManager: undoManager) }
+                        } else if log.canRedo(entry.id) {
+                            Button("Redo") { log.redo(entry.id, undoManager: undoManager) }
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+            }
+            HStack {
+                Button("Clear Log", role: .destructive) { log.clear() }
+                    .disabled(log.entries.isEmpty)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(.glassProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 560, height: 520)
     }
 }

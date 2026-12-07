@@ -279,6 +279,8 @@ final class AnalysisController {
     var isBatchPresented = false
     /// "Make a Style from Images" sheet, with what it starts from (History picks, browser images).
     var styleSeed: StyleSeed?
+    /// The tools of the last chat message, so a retry with another provider keeps them.
+    @ObservationIgnored var chatTools: ChatTools?
 
     /// A question before or during a mod run ("Which style?"). Answering resumes the run.
     struct ModQuestion: Identifiable {
@@ -2198,13 +2200,16 @@ final class AnalysisController {
     /// Sends a chat request. `scope` nil means every card; `provider` overrides the chat provider for this message.
     func sendChat(
         _ text: String, scope: Set<PromptResult.ID>?, targets: [GeneratorTarget], settings: SettingsStore,
-        provider override: AIProviderKind? = nil, isRetry: Bool = false
+        tools: ChatTools? = nil, provider override: AIProviderKind? = nil, isRetry: Bool = false
     ) {
         let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !request.isEmpty, !isBusy, !results.isEmpty else { return }
+        // With tools, chat also works without prompts (managing mods, targets, characters…).
+        guard !request.isEmpty, !isBusy, !results.isEmpty || tools != nil else { return }
+        if tools != nil { chatTools = tools }
+        let tools = tools ?? chatTools
         for i in results.indices { results[i].commitManualEdit() }
         let cards = results.filter { scope?.contains($0.id) ?? true }
-        guard !cards.isEmpty else { return }
+        guard !cards.isEmpty || tools != nil else { return }
         let pairs = cards.map { (result: $0, target: Self.target(for: $0, in: targets)) }
         let history = isRetry ? Array(chat.dropLast()) : chat
         if !isRetry { chat.append(ChatMessage(role: .user, text: request)) }
@@ -2214,24 +2219,28 @@ final class AnalysisController {
         let seesImage = settings.chatSeesImage && image != nil
         let instructions = PromptBuilder.chatInstructions(
             assistantName: name, prompts: pairs, history: history, request: request,
-            seesImage: seesImage, tasteful: settings.tasteful
+            seesImage: seesImage, tasteful: settings.tasteful, hasTools: tools != nil
         )
         let encoded = image?.encoded
         let ids = Set(cards.map(\.id))
         let cause = "\(name): " + Self.shortened(request, to: 40)
 
         perform(.chat, override: override ?? settings.chatProvider, settings: settings) { [weak self] provider, _ in
-            let reply: String
-            if seesImage, let encoded {
-                reply = try await provider.analyze(image: encoded, instructions: instructions)
-            } else {
-                reply = try await provider.complete(instructions: instructions)
+            let images = seesImage ? encoded.map { [ImagePart(caption: nil, image: $0)] } ?? [] : []
+            // Proposals from this attempt only (a provider that declines midway leaves none behind).
+            let box = ProposalBox()
+            let handler: ToolHandler? = tools.map { tools in
+                { @Sendable call in await MainActor.run { tools.run(call, proposals: &box.items) } }
             }
+            let reply = try await provider.send(
+                instructions: instructions, images: images, tools: tools == nil ? [] : ChatTools.specs, handler: handler
+            )
             try Task.checkCancellation()
             guard let self else { return }
             let parsed = PromptResponseParser.parseChat(reply, targets: pairs.map(\.target))
 
             var message = ChatMessage(role: .assistant, text: parsed.reply, provider: provider.kind)
+            message.proposals = box.items
             for change in parsed.changes {
                 guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == change.targetName })
                 else { continue }
@@ -2265,6 +2274,43 @@ final class AnalysisController {
         chat[m].undone = true
     }
 
+    // MARK: Chat proposals (tools)
+
+    /// Applies a proposal the user confirmed; one undoable step in the change log.
+    func applyProposal(_ proposalID: ChatProposal.ID, in messageID: ChatMessage.ID, tools: ChatTools, undoManager: UndoManager?, assistantName: String) {
+        guard let m = chat.firstIndex(where: { $0.id == messageID }),
+              let p = chat[m].proposals.firstIndex(where: { $0.id == proposalID }),
+              chat[m].proposals[p].state == .pending
+        else { return }
+        let action = chat[m].proposals[p].action
+        do {
+            let steps = try tools.apply(action)
+            let messageID = messageID
+            let changeID = ChangeLog.shared.record(
+                source: assistantName, summary: action.title, undoManager: undoManager,
+                undo: { [weak self] in steps.undo(); self?.setProposalState(.undone, proposalID, in: messageID) },
+                redo: { [weak self] in steps.redo(); self?.setProposalState(.applied, proposalID, in: messageID) }
+            )
+            chat[m].proposals[p].state = .applied
+            chat[m].proposals[p].changeID = changeID
+        } catch {
+            chat[m].proposals[p].state = .failed
+            chat[m].proposals[p].problem = error.localizedDescription
+        }
+    }
+
+    func cancelProposal(_ proposalID: ChatProposal.ID, in messageID: ChatMessage.ID) {
+        setProposalState(.cancelled, proposalID, in: messageID, onlyIf: .pending)
+    }
+
+    private func setProposalState(_ state: ChatProposal.State, _ proposalID: ChatProposal.ID, in messageID: ChatMessage.ID, onlyIf: ChatProposal.State? = nil) {
+        guard let m = chat.firstIndex(where: { $0.id == messageID }),
+              let p = chat[m].proposals.firstIndex(where: { $0.id == proposalID }),
+              onlyIf.map({ chat[m].proposals[p].state == $0 }) ?? true
+        else { return }
+        chat[m].proposals[p].state = state
+    }
+
     func clearChat() {
         chat = []
     }
@@ -2279,4 +2325,10 @@ final class AnalysisController {
         guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
         results[i].restore(versionAt: index)
     }
+}
+
+/// Collects the proposals of one chat request while its tool calls run.
+@MainActor
+final class ProposalBox {
+    var items: [ChatProposal] = []
 }
