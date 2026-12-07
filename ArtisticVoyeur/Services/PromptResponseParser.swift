@@ -10,7 +10,7 @@ enum PromptResponseParser {
             if targets.count == 1, !plain.isEmpty, !plain.hasPrefix("[") && !plain.hasPrefix("{") {
                 return [PromptResult(targetName: targets[0].name, prompt: plain)]
             }
-            throw ProviderError.unreadableResponse
+            throw unreadable(text)
         }
 
         var results: [PromptResult] = []
@@ -22,7 +22,7 @@ enum PromptResponseParser {
             let negative = string(item, ["negative_prompt", "negativePrompt", "negative"])
             results.append(PromptResult(targetName: name, prompt: prompt, negativePrompt: negative?.isEmpty == false ? negative : nil))
         }
-        guard !results.isEmpty else { throw ProviderError.unreadableResponse }
+        guard !results.isEmpty else { throw unreadable(text) }
 
         // Keep the order of the targets list.
         let order = Dictionary(targets.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -108,7 +108,7 @@ enum PromptResponseParser {
             if mod.hasOptions { mod.askMode = .always }
             return mod
         }
-        throw ProviderError.unreadableResponse
+        throw unreadable(text)
     }
 
     // MARK: Mod questions
@@ -180,8 +180,32 @@ enum PromptResponseParser {
             if let value = item[key] as? String {
                 return value.trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            // Some models return rules or prompts as a list of sentences.
+            if let list = item[key] as? [Any] {
+                let joined = list.compactMap { $0 as? String }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }.joined(separator: " ")
+                if !joined.isEmpty { return joined }
+            }
         }
         return nil
+    }
+
+    /// The error for a reply that couldn't be parsed. A prose reply (no JSON at all, or a {"refusal": …} object)
+    /// is shown as the provider declining, with its short reason, instead of a parse error.
+    /// The raw reply is kept on this Mac (last-unreadable-reply.txt) to help diagnose.
+    static func unreadable(_ text: String) -> ProviderError {
+        AppFiles.saveText(text, to: "last-unreadable-reply.txt")
+        let cleaned = stripFences(text)
+        if let object = jsonObject(in: cleaned), let reason = object["refusal"] as? String ?? object["error"] as? String {
+            return .declinedWithReason(shortReason(reason))
+        }
+        guard !cleaned.isEmpty, !cleaned.contains("{"), !cleaned.contains("[") else { return .unreadableResponse }
+        return .declinedWithReason(shortReason(cleaned))
+    }
+
+    private static func shortReason(_ text: String) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return flat.count > 220 ? String(flat.prefix(220)) + "…" : flat
     }
 
     private static func canonicalName(_ name: String?, targets: [GeneratorTarget]) -> String? {

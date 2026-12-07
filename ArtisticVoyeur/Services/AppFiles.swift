@@ -23,4 +23,9 @@ enum AppFiles {
         guard let data = try? encoder.encode(value) else { return }
         try? data.write(to: url(name), options: .atomic)
     }
+
+    /// Writes a small text file (debug notes such as the last unreadable reply).
+    static func saveText(_ text: String, to name: String) {
+        try? text.write(to: url(name), atomically: true, encoding: .utf8)
+    }
 }

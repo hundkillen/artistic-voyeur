@@ -13,6 +13,8 @@ enum ProviderError: LocalizedError, Equatable {
     case truncated(AIProviderKind)
     case emptyResponse(AIProviderKind)
     case unreadableResponse
+    /// The model answered in prose instead of the asked-for JSON, e.g. a policy refusal. Carries its short reason.
+    case declinedWithReason(String)
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +29,7 @@ enum ProviderError: LocalizedError, Equatable {
         case .truncated(let p): "\(p.displayName)'s answer was cut off"
         case .emptyResponse(let p): "\(p.displayName) returned an empty answer"
         case .unreadableResponse: "Couldn't read the prompts from the answer"
+        case .declinedWithReason: "The provider declined this request"
         }
     }
 
@@ -35,6 +38,7 @@ enum ProviderError: LocalizedError, Equatable {
         switch self {
         case .invalidKey(_, let m), .rateLimited(_, let m), .badRequest(_, let m), .server(_, _, let m): m
         case .network(let m): m
+        case .declinedWithReason(let reason): "“\(reason)”"
         default: nil
         }
     }
@@ -51,6 +55,7 @@ enum ProviderError: LocalizedError, Equatable {
         case .refusal: "Try a different image or another provider."
         case .truncated: "Try again with fewer targets selected."
         case .emptyResponse, .unreadableResponse: "Try again. If it keeps happening, try another provider or model."
+        case .declinedWithReason: "Rephrase it, or try another provider."
         }
     }
 
