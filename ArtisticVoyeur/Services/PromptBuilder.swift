@@ -458,6 +458,7 @@ enum PromptBuilder {
     Rules:
     - Every character must be an adult (18 or older). If the person in the image appears to be under 18, do not \
     create the character: reply with {"refusal": "minor"} and nothing else.
+    - Always give the subject(s) name(s) according to their gender.
     - Never identify a real person from their appearance or use a real person's name. Treat the subject as an \
     original character, unless the name hint names a fictional character, in which case write that character.
     """
