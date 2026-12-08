@@ -112,6 +112,7 @@
 		F870B5AB5AF8F480A86B2D0D /* SavedCharacter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E95BE3AC6F8D1E08336FB087 /* SavedCharacter.swift */; };
 		F9FE2CBE1C9055506FD1EFDB /* AppFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1262D6B2EA36BB5B954B179 /* AppFiles.swift */; };
 		FC326DCEF0F34EA14C5A35F0 /* AIProviderKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887F07C42A4D29647C022B72 /* AIProviderKind.swift */; };
+		FCFB8C65827B8F8DF4B96B9E /* VideoTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FCED79E99384FEF7392981 /* VideoTabView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -140,6 +141,7 @@
 		4451A454339EC51920091112 /* HistoryEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryEntry.swift; sourceTree = "<group>"; };
 		4904083005682FBA14F33C52 /* AnalysisController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisController.swift; sourceTree = "<group>"; };
 		491BDB5466EC95AF4A0D47C9 /* VideoFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoFrames.swift; sourceTree = "<group>"; };
+		49FCED79E99384FEF7392981 /* VideoTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTabView.swift; sourceTree = "<group>"; };
 		4B33FDF6EB788C84D09D8485 /* ColorPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPalette.swift; sourceTree = "<group>"; };
 		4D47FDBDF45A886BAAF4B120 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
 		4E4ED884A7DDA7554483B961 /* BrowserTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTabs.swift; sourceTree = "<group>"; };
@@ -322,6 +324,7 @@
 				0DBED0C048AF46D8543A984D /* ResultsSection.swift */,
 				4F33EA87662CDA091101BA97 /* TargetChipsView.swift */,
 				DF7DD25DC2ADC4AC63D726F1 /* VariationsSheet.swift */,
+				49FCED79E99384FEF7392981 /* VideoTabView.swift */,
 				B056DB215003417F2AB0D28C /* WorkspaceView.swift */,
 			);
 			path = Workspace;
@@ -639,6 +642,7 @@
 				876388FF08D98CBFA67448BF /* UsageSettingsView.swift in Sources */,
 				587DD01BE3E8840A10FEBF85 /* VariationsSheet.swift in Sources */,
 				B0E63F8DD69B8F26A619454D /* VideoFrames.swift in Sources */,
+				FCFB8C65827B8F8DF4B96B9E /* VideoTabView.swift in Sources */,
 				06A25CD72DF3251E32916F48 /* VisionProvider.swift in Sources */,
 				CA3D1A94952108D40B1BCDB1 /* WebImageCollector.swift in Sources */,
 				F7858DF28A386C9C2D9CC1B8 /* WordDiff.swift in Sources */,

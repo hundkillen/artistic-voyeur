@@ -84,6 +84,12 @@ struct WorkspaceView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        if controller.hasWork {
+            ToolbarItem(placement: .principal) {
+                WorkspaceTabPicker()
+            }
+        }
+
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 controller.isImporterPresented = true

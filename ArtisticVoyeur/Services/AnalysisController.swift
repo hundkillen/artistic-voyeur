@@ -81,7 +81,27 @@ final class AnalysisController {
     enum ErrorSource { case main, chat, card }
 
     /// The workspace tab for image sessions.
-    enum WorkspaceTab: String { case prompts, card }
+    /// The main window's tabs (toolbar, ⌘1–⌘4). The same session shows in all of them.
+    enum WorkspaceTab: String, CaseIterable, Identifiable {
+        case analysis, mods, video, card
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .analysis: "Analysis"
+            case .mods: "Mods"
+            case .video: "Video"
+            case .card: "Character Card"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .analysis: "text.viewfinder"
+            case .mods: "wand.and.stars"
+            case .video: "film"
+            case .card: "person.crop.rectangle"
+            }
+        }
+    }
 
     /// How a new session starts on the empty screen.
     enum StartMode: String { case image, text, references }
@@ -225,7 +245,7 @@ final class AnalysisController {
     /// Where the current error should be shown.
     private(set) var errorSource: ErrorSource = .main
     var errorIsFromChat: Bool { errorSource == .chat }
-    var workspaceTab: WorkspaceTab = .prompts
+    var workspaceTab: WorkspaceTab = .analysis
     /// The character card for the current session.
     var card = CharacterCard() {
         didSet {
@@ -458,7 +478,8 @@ final class AnalysisController {
             )
             return
         }
-        let enabled = targets.filter(\.isEnabled)
+        // Image targets only: video prompts are made in the Video tab.
+        let enabled = targets.filter { $0.isEnabled && !$0.isVideo }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
@@ -552,7 +573,7 @@ final class AnalysisController {
         chat = []
         cardBeforeTranslation = nil
         card = CharacterCard()
-        workspaceTab = .prompts
+        workspaceTab = .analysis
         results = []
         resultProvider = nil
         resultDeclined = []
@@ -571,7 +592,8 @@ final class AnalysisController {
             return
         }
         guard let image, !isBusy else { return }
-        let enabled = targets.filter(\.isEnabled)
+        // Image targets only: video prompts are made in the Video tab.
+        let enabled = targets.filter { $0.isEnabled && !$0.isVideo }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
@@ -955,6 +977,22 @@ final class AnalysisController {
             try await $0.complete(instructions: PromptBuilder.modDraftInstructions(idea: idea))
         }
         return try PromptResponseParser.parseModDraft(reply)
+    }
+
+    /// Still-image prompts (Analysis and Mods tabs) or video prompts (Video tab).
+    enum CardKind { case image, video }
+
+    func isVideo(_ card: PromptResult, in targets: [GeneratorTarget]) -> Bool {
+        Self.target(for: card, in: targets).isVideo
+    }
+
+    /// The cards of one kind, in order.
+    func cards(_ kind: CardKind, in targets: [GeneratorTarget]) -> [PromptResult] {
+        results.filter { isVideo($0, in: targets) == (kind == .video) }
+    }
+
+    func cardIDs(_ kind: CardKind, in targets: [GeneratorTarget]) -> Set<PromptResult.ID> {
+        Set(cards(kind, in: targets).map(\.id))
     }
 
     static func target(for result: PromptResult, in targets: [GeneratorTarget]) -> GeneratorTarget {
@@ -1865,7 +1903,8 @@ final class AnalysisController {
     /// One request: optional main image + only the needed parts of each reference.
     func analyzeWithReferences(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
         guard !isBusy else { return }
-        let enabled = targets.filter(\.isEnabled)
+        // Image targets only: video prompts are made in the Video tab.
+        let enabled = targets.filter { $0.isEnabled && !$0.isVideo }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
@@ -2112,7 +2151,8 @@ final class AnalysisController {
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isBusy else { return }
-        let enabled = targets.filter(\.isEnabled)
+        // Image targets only: video prompts are made in the Video tab.
+        let enabled = targets.filter { $0.isEnabled && !$0.isVideo }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
@@ -2220,7 +2260,7 @@ final class AnalysisController {
             cardBeforeTranslation = nil
             referenceImages = refImages
             references = (entry.references ?? []).filter { refImages[$0.id] != nil }
-            workspaceTab = .prompts
+            workspaceTab = .analysis
             resultProvider = entry.provider
             resultDeclined = entry.declined
             error = nil

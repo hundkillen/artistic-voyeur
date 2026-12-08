@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Target generators as toggleable glass chips.
 struct TargetChipsView: View {
+    /// Video generators (Video tab) instead of image generators (Analysis tab).
+    var video = false
     @Environment(TargetStore.self) private var store
     @Environment(SettingsStore.self) private var settings
 
@@ -12,7 +14,7 @@ struct TargetChipsView: View {
         VStack(alignment: .leading, spacing: 10) {
             GlassEffectContainer(spacing: 8) {
                 FlowLayout(spacing: 8) {
-                    ForEach(store.sortedTargets) { target in
+                    ForEach(store.targets(video: video)) { target in
                         if let i = store.index(of: target.id) {
                             TargetChip(target: $store.targets[i])
                         }
@@ -21,8 +23,8 @@ struct TargetChipsView: View {
             }
 
             HStack(spacing: 14) {
-                Button("Select All") { store.setAll(enabled: true) }
-                Button("Select None") { store.setAll(enabled: false) }
+                Button("Select All") { store.setAll(enabled: true, video: video) }
+                Button("Select None") { store.setAll(enabled: false, video: video) }
                 SettingsLink { Text("Edit Targets…") }
 
                 Spacer(minLength: 12)

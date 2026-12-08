@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Image on the left, targets and the Analyze button on the right, prompts below.
+/// The main window's four tabs (picked in the toolbar, ⌘1–⌘4). Each shows the same session:
+/// Analysis (image, targets, Analyze, prompts), Mods (compact image, a big Quick Mods area, prompts),
+/// Video (video prompts) and Character Card.
 struct LoadedWorkspaceView: View {
     /// nil for a session that started from text.
     let image: LoadedImage?
@@ -9,60 +11,97 @@ struct LoadedWorkspaceView: View {
     @State private var isWide = true
 
     var body: some View {
-        @Bindable var controller = controller
-        let showsCard = image != nil && controller.workspaceTab == .card
-
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                if image != nil {
-                    Picker("View", selection: $controller.workspaceTab) {
-                        Label("Prompts", systemImage: "text.alignleft").tag(AnalysisController.WorkspaceTab.prompts)
-                        Label("Character Card", systemImage: "person.crop.rectangle").tag(AnalysisController.WorkspaceTab.card)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 320)
-                    .frame(maxWidth: .infinity)
-                }
-
-                if isWide {
-                    HStack(alignment: .top, spacing: 36) {
-                        source
-                            .frame(width: showsCard ? 340 : 400)
-                        Group {
-                            if showsCard { CharacterCardView() } else { AnalyzePanel() }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 28) {
-                        source
-                            .frame(maxWidth: 520, alignment: .leading)
-                        if showsCard { CharacterCardView() } else { AnalyzePanel() }
-                    }
-                }
-
-                if !showsCard {
-                    ResultsSection()
+                switch controller.workspaceTab {
+                case .analysis: analysisTab
+                case .mods: modsTab
+                case .video: VideoTabView(source: { compactSource })
+                case .card: cardTab
                 }
             }
             .padding(32)
             .frame(maxWidth: 1400)
             .frame(maxWidth: .infinity)
+            .animation(.smooth(duration: 0.25), value: controller.workspaceTab)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: Bool.self) { $0.size.width >= 880 } action: { isWide = $0 }
     }
 
     @ViewBuilder
-    private var source: some View {
+    private var analysisTab: some View {
+        sideBySide(sourceWidth: 400) { source(compact: false) } panel: { AnalyzePanel() }
+        ResultsSection(kind: .image)
+    }
+
+    @ViewBuilder
+    private var modsTab: some View {
+        sideBySide(sourceWidth: 260) { compactSource } panel: { QuickModsBar(scope: .image, maxListHeight: 420) }
+        ResultsSection(kind: .image, emptyHint: "Analyze the image in the Analysis tab (⌘1) to get prompts to mod.")
+    }
+
+    @ViewBuilder
+    private var cardTab: some View {
+        if image != nil {
+            sideBySide(sourceWidth: 340) { source(compact: false) } panel: { CharacterCardView() }
+        } else {
+            ContentUnavailableView {
+                Label("Character Cards need an image", systemImage: "person.crop.rectangle")
+            } description: {
+                Text("Open or drop an image to build a roleplay character card from it.")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+        }
+    }
+
+    private var compactSource: some View { source(compact: true) }
+
+    @ViewBuilder
+    private func sideBySide<Source: View, Panel: View>(sourceWidth: CGFloat, @ViewBuilder source: () -> Source,
+                                                     @ViewBuilder panel: () -> Panel) -> some View {
+        if isWide {
+            HStack(alignment: .top, spacing: 36) {
+                source().frame(width: sourceWidth)
+                panel().frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 28) {
+                source().frame(maxWidth: 520, alignment: .leading)
+                panel()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func source(compact: Bool) -> some View {
         if let image {
-            ImagePreview(image: image)
+            ImagePreview(image: image, compact: compact)
         } else if let text = controller.sourceText {
-            TextSourceCard(text: text)
+            TextSourceCard(text: text, compact: compact)
         } else {
             CastingBoardCard()
         }
+    }
+}
+
+/// The toolbar's tab picker (centered, glass, ⌘1–⌘4 in the View menu).
+struct WorkspaceTabPicker: View {
+    @Environment(AnalysisController.self) private var controller
+
+    var body: some View {
+        @Bindable var controller = controller
+        Picker("Tab", selection: $controller.workspaceTab) {
+            ForEach(AnalysisController.WorkspaceTab.allCases) { tab in
+                Label(tab.title, systemImage: tab.symbol).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.titleAndIcon)
+        .labelsHidden()
+        .fixedSize()
+        .help("Analysis ⌘1 · Mods ⌘2 · Video ⌘3 · Character Card ⌘4")
     }
 }
 
@@ -102,6 +141,7 @@ private struct CastingBoardCard: View {
 /// The left-hand card of a text session: the prompt it started from.
 private struct TextSourceCard: View {
     let text: String
+    var compact = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -114,7 +154,7 @@ private struct TextSourceCard: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 360)
+            .frame(maxHeight: compact ? 200 : 360)
             HStack {
                 Text("\(text.split(whereSeparator: \.isWhitespace).count) words")
                     .font(.caption)
@@ -131,6 +171,8 @@ private struct TextSourceCard: View {
 
 private struct ImagePreview: View {
     let image: LoadedImage
+    /// Mods and Video tabs: just the picture and its name.
+    var compact = false
     @Environment(AnalysisController.self) private var controller
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
@@ -142,71 +184,84 @@ private struct ImagePreview: View {
                 .aspectRatio(contentMode: .fit)
                 .overlay { FocusRegionOverlay() }
                 .clipShape(.rect(cornerRadius: 18))
-                .frame(maxWidth: .infinity, maxHeight: 440, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: compact ? 320 : 440, alignment: .leading)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
 
-            FocusRegionControls()
-
-            HStack(spacing: 6) {
+            if compact {
                 Text(image.sourceName ?? "Pasted image")
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("·")
-                Text(verbatim: "\(image.pixelWidth) × \(image.pixelHeight)")
-                    .monospacedDigit()
-                Text("·")
-                Text(image.aspectRatio.description)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                details
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+        }
+    }
 
-            if let camera = image.camera {
-                CameraInfoChip(camera: camera)
-            }
+    @ViewBuilder
+    private var details: some View {
+        FocusRegionControls()
 
-            if controller.effectiveMainDepthMode != .off {
-                HStack(spacing: 10) {
-                    if let map = controller.mainDepthMap {
-                        DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth")
-                    } else if controller.isMakingDepthMap {
-                        ProgressView().controlSize(.small)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(controller.isMakingDepthMap ? "Making depth map…" : "Depth map")
-                            .font(.callout.weight(.medium))
-                        Text(controller.mainDepthMode == .onlyMap ? "Only the map is sent; the photo stays here" : "Sent with the photo for an exact pose")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let map = controller.mainDepthMap {
-                        Spacer(minLength: 0)
-                        Button {
-                            DepthLibraryActions.save(ReferenceVision.pngData(map), sourceName: image.sourceName ?? "Image", controller: controller)
-                        } label: {
-                            Label("Save", systemImage: "square.and.arrow.down")
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                        .help("Save this depth map to the Depth Library")
-                    }
+        HStack(spacing: 6) {
+            Text(image.sourceName ?? "Pasted image")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("·")
+            Text(verbatim: "\(image.pixelWidth) × \(image.pixelHeight)")
+                .monospacedDigit()
+            Text("·")
+            Text(image.aspectRatio.description)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+
+        if let camera = image.camera {
+            CameraInfoChip(camera: camera)
+        }
+
+        if controller.effectiveMainDepthMode != .off {
+            HStack(spacing: 10) {
+                if let map = controller.mainDepthMap {
+                    DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth")
+                } else if controller.isMakingDepthMap {
+                    ProgressView().controlSize(.small)
                 }
-                .transition(.opacity)
-            }
-
-            PaletteStrip(image: image)
-
-            if controller.workspaceTab == .prompts {
-                Button {
-                    controller.openCharacterCard(targets: targets.targets, settings: settings)
-                } label: {
-                    Label("Character Card", systemImage: "person.crop.rectangle")
-                        .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(controller.isMakingDepthMap ? "Making depth map…" : "Depth map")
+                        .font(.callout.weight(.medium))
+                    Text(controller.mainDepthMode == .onlyMap ? "Only the map is sent; the photo stays here" : "Sent with the photo for an exact pose")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .padding(.top, 4)
-                .help("Build a roleplay character card from this image")
+                if let map = controller.mainDepthMap {
+                    Spacer(minLength: 0)
+                    Button {
+                        DepthLibraryActions.save(ReferenceVision.pngData(map), sourceName: image.sourceName ?? "Image", controller: controller)
+                    } label: {
+                        Label("Save", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .help("Save this depth map to the Depth Library")
+                }
             }
+            .transition(.opacity)
+        }
+
+        PaletteStrip(image: image)
+
+        if controller.workspaceTab == .analysis {
+            Button {
+                controller.openCharacterCard(targets: targets.targets, settings: settings)
+            } label: {
+                Label("Character Card", systemImage: "person.crop.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .padding(.top, 4)
+            .help("Build a roleplay character card from this image")
         }
     }
 }
@@ -265,7 +320,7 @@ private struct AnalyzePanel: View {
 
     @ViewBuilder
     private var analyzeControl: some View {
-        let enabledCount = targets.enabledTargets.count
+        let enabledCount = targets.enabledTargets.filter { !$0.isVideo }.count
 
         VStack(alignment: .leading, spacing: 10) {
             if let provider = controller.analyzingWith {

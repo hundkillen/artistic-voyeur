@@ -1,42 +1,52 @@
 import AppKit
 import SwiftUI
 
-/// The generated prompts, one card per target, with the Quick Mods bar.
+/// The generated prompts of one kind (image or video), one card per target.
 struct ResultsSection: View {
+    var kind: AnalysisController.CardKind = .image
+    var emptyHint: String?
     @Environment(AnalysisController.self) private var controller
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
 
     private let columns = [GridItem(.adaptive(minimum: 380), spacing: 20, alignment: .top)]
 
-    var body: some View {
-        @Bindable var controller = controller
+    private var cards: [PromptResult] { controller.cards(kind, in: targets.targets) }
 
-        if controller.isAnalyzing {
+    /// Placeholders only for the targets of this kind that are being written.
+    private var pendingNames: [String] {
+        controller.pendingTargetNames.filter { name in
+            (targets.targets.first { $0.name == name }?.isVideo ?? false) == (kind == .video)
+        }
+    }
+
+    var body: some View {
+        if controller.isAnalyzing, !pendingNames.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 LazyVGrid(columns: columns, spacing: 20) {
-                    ForEach(controller.pendingTargetNames, id: \.self) { name in
+                    ForEach(pendingNames, id: \.self) { name in
                         PlaceholderCard(targetName: name)
                     }
                 }
             }
-        } else if !controller.results.isEmpty {
+        } else if !cards.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
                 header
-                QuickModsBar()
                 LazyVGrid(columns: columns, spacing: 20) {
-                    ForEach($controller.results) { $result in
-                        ResultCardView(result: $result)
+                    ForEach(cards) { card in
+                        ResultCardView(result: binding(for: card))
                     }
                 }
             }
         } else {
             HStack(spacing: 12) {
-                Image(systemName: "text.bubble")
+                Image(systemName: kind == .video ? "film" : "text.bubble")
                     .font(.title2)
                     .foregroundStyle(.tertiary)
-                Text("Your prompts will appear here after you analyze the image.")
+                Text(emptyHint ?? (kind == .video
+                     ? "Your video prompts will appear here."
+                     : "Your prompts will appear here after you analyze the image."))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .center)
@@ -44,9 +54,18 @@ struct ResultsSection: View {
         }
     }
 
+    /// A live binding to one card (looked up by id, so filtering never binds to the wrong card).
+    private func binding(for card: PromptResult) -> Binding<PromptResult> {
+        Binding {
+            controller.results.first { $0.id == card.id } ?? card
+        } set: { new in
+            if let i = controller.results.firstIndex(where: { $0.id == card.id }) { controller.results[i] = new }
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("Prompts")
+            Text(kind == .video ? "Video Prompts" : "Prompts")
                 .font(.title2.weight(.semibold))
             if let via = viaText, !controller.isAnalyzing {
                 Text(via)
@@ -54,9 +73,9 @@ struct ResultsSection: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if !controller.results.isEmpty {
+            if !cards.isEmpty {
                 TranslateMenu(title: "Translate all to…", note: "Most image generators work best with English prompts.") { language in
-                    controller.translatePrompts(to: language, targets: targets.targets, settings: settings)
+                    controller.translatePrompts(Set(cards.map(\.id)), to: language, targets: targets.targets, settings: settings)
                 }
                 .disabled(controller.isBusy)
                 CopyButton(label: "Copy All", text: allPromptsText)
@@ -74,7 +93,7 @@ struct ResultsSection: View {
     }
 
     private var allPromptsText: String {
-        controller.results.map { result in
+        cards.map { result in
             var block = "## \(result.targetName)\n\(result.prompt)"
             if let negative = result.negativePrompt { block += "\n\nNegative prompt: \(negative)" }
             return block

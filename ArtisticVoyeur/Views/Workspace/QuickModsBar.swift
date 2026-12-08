@@ -1,8 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Mod tabs and glass chips. One click on a chip rewrites all prompts with that mod.
+/// Mod tabs and glass chips. One click on a chip rewrites all prompts of the bar's kind with that mod.
 struct QuickModsBar: View {
+    /// Image prompts (Mods tab) or video prompts (Video tab).
+    var scope: AnalysisController.CardKind = .image
+    /// How tall the chip area may grow before it scrolls.
+    var maxListHeight: CGFloat = 260
     @Environment(AnalysisController.self) private var controller
     @Environment(ModStore.self) private var mods
     @Environment(TargetStore.self) private var targets
@@ -58,7 +62,7 @@ struct QuickModsBar: View {
             ModTabBar()
 
             if !mods.stack.isEmpty {
-                ModStackTray()
+                ModStackTray(scope: scope)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
@@ -72,13 +76,13 @@ struct QuickModsBar: View {
                                     withAnimation(.snappy) { mods.toggleInStack(mod.id) }
                                 } else {
                                     mods.recordUse(mod.id)
-                                    controller.apply(mod, targets: targets.targets, settings: settings)
+                                    controller.apply(mod, to: scopeIDs, targets: targets.targets, settings: settings)
                                 }
                             } onEdit: {
                                 edit(mod.id)
                             } onChoice: { choice in
                                 mods.recordUse(mod.id)
-                                controller.apply(mod.with(choice: choice), targets: targets.targets, settings: settings)
+                                controller.apply(mod.with(choice: choice), to: scopeIDs, targets: targets.targets, settings: settings)
                             }
                             .disabled(controller.isBusy)
                         }
@@ -138,7 +142,7 @@ struct QuickModsBar: View {
                 }
             }
             // Wraps freely; past a few rows it scrolls instead of growing forever.
-            .frame(maxHeight: 260)
+            .frame(maxHeight: maxListHeight)
             .fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -151,13 +155,18 @@ struct QuickModsBar: View {
         }
     }
 
+    /// The cards a mod click rewrites: the image prompts (Mods tab) or the video prompts (Video tab).
+    private var scopeIDs: Set<PromptResult.ID> { controller.cardIDs(scope, in: targets.targets) }
+
     private var statusText: String {
         if let applying = controller.applyingMod {
             let who = controller.workingWith.map { " with \($0.displayName)" } ?? ""
             return "Applying \(applying.name)\(who)…"
         }
         if mods.stackMode { return "Stack mode: click mods to queue them, then Apply Stack." }
-        return "Click a mod to rewrite every prompt. ⌘-click to stack several."
+        return scope == .video
+            ? "Click a mod to rewrite every video prompt. ⌘-click to stack several."
+            : "Click a mod to rewrite every image prompt. ⌘-click to stack several."
     }
 
     private func edit(_ id: QuickMod.ID?) {
@@ -543,6 +552,7 @@ struct ModFilterMenus: View {
 
 /// The queued mods, in order: drag to reorder, ✕ to remove, Suggest Order, Save as Mod, Apply Stack.
 struct ModStackTray: View {
+    var scope: AnalysisController.CardKind = .image
     @Environment(AnalysisController.self) private var controller
     @Environment(ModStore.self) private var mods
     @Environment(TargetStore.self) private var targets
@@ -586,7 +596,7 @@ struct ModStackTray: View {
                 Button {
                     let stack = mods.stackedMods
                     for mod in stack { mods.recordUse(mod.id) }
-                    controller.applyStackAsking(stack, targets: targets.targets, settings: settings)
+                    controller.applyStackAsking(stack, to: controller.cardIDs(scope, in: targets.targets), targets: targets.targets, settings: settings)
                 } label: {
                     Label("Apply Stack", systemImage: "wand.and.stars")
                 }

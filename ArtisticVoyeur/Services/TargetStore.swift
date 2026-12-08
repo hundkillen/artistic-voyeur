@@ -63,9 +63,12 @@ final class TargetStore {
         targets.move(fromOffsets: source, toOffset: destination)
     }
 
-    func setAll(enabled: Bool) {
-        for i in targets.indices { targets[i].isEnabled = enabled }
+    func setAll(enabled: Bool, video: Bool? = nil) {
+        for i in targets.indices where video == nil || targets[i].isVideo == video { targets[i].isEnabled = enabled }
     }
+
+    /// Image generators (Analysis tab) or video generators (Video tab).
+    func targets(video: Bool) -> [GeneratorTarget] { sortedTargets.filter { $0.isVideo == video } }
 
     func restoreDefaults() {
         targets = GeneratorTarget.defaults

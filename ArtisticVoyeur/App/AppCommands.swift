@@ -20,6 +20,14 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(controller.isBusy)
         }
+        CommandGroup(before: .sidebar) {
+            ForEach(Array(AnalysisController.WorkspaceTab.allCases.enumerated()), id: \.element) { index, tab in
+                Button(tab.title) { controller.workspaceTab = tab }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    .disabled(!controller.hasWork)
+            }
+            Divider()
+        }
         CommandGroup(after: .newItem) {
             Button("Open Image…") { controller.isImporterPresented = true }
                 .keyboardShortcut("o")
