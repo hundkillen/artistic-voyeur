@@ -263,6 +263,11 @@ struct ModEditorForm: View {
                     .help("Images: shown in the Mods tab. Video: shown in the Video tab. Both: in both.")
                 }
                 GridRow {
+                    Text("Pose").foregroundStyle(.secondary)
+                    Toggle("May change pose and action", isOn: $mod.changesPose)
+                        .help("On: the mod can replace the subject's pose, action and body orientation as its rules say. Off: rewrites keep the pose as it is.")
+                }
+                GridRow {
                     Text("Color").foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         ForEach(QuickMod.colorChoices, id: \.name) { choice in

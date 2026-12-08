@@ -198,9 +198,11 @@ enum PromptBuilder {
         - Weave the modifier in naturally. Do not just append words to the end.
         - Remove or replace anything that conflicts with the modifier (for example, color words under a black \
         and white modifier, or daylight under a night modifier).
+        \(mod.changesPose ? poseChangeRule : """
         - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
         - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
         unless this mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
+        """)
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists (update the negative prompt too if the modifier calls for it).
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
@@ -782,6 +784,16 @@ enum PromptBuilder {
         return parts.joined(separator: "\n\n")
     }
 
+    /// Replaces "keep the pose" for mods allowed to change pose and action.
+    static let poseChangeRule = """
+    - This modifier may change the pose and action: replace the subject's pose, action and body orientation \
+    with a fresh pose you improvise within the range its rules describe (don't reuse the original pose or a \
+    stock one; vary it), fitting each prompt's subject and setting. Then write it out concretely: which way \
+    the body, knees, head and gaze face in frame terms (frame left/right) and what each arm, hand and leg \
+    does. Remove any old pose, hand or gaze wording that no longer fits. Keep the subject and their appearance, the setting \
+    unless the rules change it, and the level of detail. Keep the pose non-explicit.
+    """
+
     // MARK: Mod stacks
 
     /// Applies several mods in order in one rewrite. Later mods win when they conflict.
@@ -814,9 +826,11 @@ enum PromptBuilder {
         from earlier modifiers that doesn't conflict.
         - Weave the result in naturally; don't just append words. Remove anything that conflicts with the final result.
         - \(namedStyleRule)
+        \(mods.contains(where: \.changesPose) ? poseChangeRule : """
         - Keep the subject, pose, composition, details and level of detail.
         - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
         unless a mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
+        """)
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists.
         \(ask.text)
@@ -845,7 +859,31 @@ enum PromptBuilder {
 
     // MARK: Mod from a prompt
 
-    static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Wardrobe"]
+    static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Wardrobe",
+                                    "Pose", "Action", "Body language"]
+
+    /// Whether the chosen aspects are about how people pose and move (built-in or the user's own words).
+    static func touchesPose(_ aspects: [String]) -> Bool {
+        let words = ["pose", "posing", "action", "behavio", "body language", "gesture", "movement", "motion"]
+        return aspects.contains { aspect in words.contains { aspect.lowercased().contains($0) } }
+    }
+
+    /// What a drafted mod should say about pose and action when those aspects are chosen.
+    static func poseCaptureRule(_ aspects: [String], source: String) -> String {
+        let chosen = aspects.filter { touchesPose([$0]) }.joined(separator: ", ")
+        return """
+        The user chose \(chosen), so DO capture how people pose, act and move in \(source), as ONE open \
+        description of their pose language, not a list of fixed poses and not a copy of one image: the range of \
+        body positions and weight, what the arms, hands, head and gaze tend to do, how they move, and how they \
+        relate to the camera, in general terms (for example "arms loose and unguarded, often crossing or \
+        touching the body" rather than "left arm on the hip"). In the rules, tell the rewriting AI to REPLACE \
+        the prompt's pose, action and body orientation with a fresh pose it improvises within that range, a \
+        different one each time, that fits the prompt's subject and setting, and then to write that pose out \
+        concretely: which way the body, head and gaze face in frame terms (frame left/right) and what each arm, \
+        hand and leg does. Keep the subject's identity and appearance. Keep every pose non-explicit: everyday, \
+        editorial or fine-art body language only, never sexual positions or acts, adults only.
+        """
+    }
 
     /// Turns a prompt the user loves into a reusable modifier that captures the chosen aspects, not the subject.
     static func modFromPromptInstructions(prompt: String, aspects: [String]) -> String {
@@ -859,7 +897,9 @@ enum PromptBuilder {
         \"\"\"
 
         Capture only these aspects: \(aspects.joined(separator: ", ")).
-        Leave out the specific subject, people, pose and story, so the modifier works on any image.
+        \(touchesPose(aspects)
+            ? "Leave out the specific subject, people and story, so the modifier works on any image. " + poseCaptureRule(aspects, source: "this prompt")
+            : "Leave out the specific subject, people, pose and story, so the modifier works on any image.")
 
         Write:
         - name: short and catchy, 1 to 3 words.
@@ -887,7 +927,7 @@ enum PromptBuilder {
         let object: [String: Any] = [
             "name": mod.name, "icon": mod.icon, "color": mod.colorName, "summary": mod.summary, "rules": mod.rules,
             "options": mod.options, "allowCustomOption": mod.allowCustomOption, "allowsMultiple": mod.allowsMultiple,
-            "askMode": mod.askMode.rawValue,
+            "askMode": mod.askMode.rawValue, "changesPose": mod.changesPose,
             "strength": mod.strength, "speed": mod.speed?.rawValue ?? "default",
         ]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
@@ -908,7 +948,8 @@ enum PromptBuilder {
         to the rewriting AI); options (variants the user picks between each time; empty for an ordinary mod; \
         the rules must work for whichever is picked); allowCustomOption (offer a free-text variant too); \
         allowsMultiple (several variants can be ticked at once and applied together; the rules must work for any \
-        combination); \
+        combination); changesPose (the mod may replace the subject's pose and action; otherwise rewrites keep \
+        the pose); \
         askMode ("always" = ask which variant before applying, "auto" = ask only when needed, "never"); strength \
         (1 hint, 2 light, 3 normal, 4 strong, 5 max); speed ("default", "fastest", "fast", "balanced", "thorough").
 
@@ -926,7 +967,7 @@ enum PromptBuilder {
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"mod": {"name": "...", "icon": "...", "color": "...", "summary": "...", "rules": "...", "options": [], \
-        "allowCustomOption": true, "allowsMultiple": false, "askMode": "auto", "strength": 3, "speed": "default"}, \
+        "allowCustomOption": true, "allowsMultiple": false, "changesPose": false, "askMode": "auto", "strength": 3, "speed": "default"}, \
         "note": "one short sentence on what you changed"}
         """
     }
@@ -943,8 +984,10 @@ enum PromptBuilder {
         they have in common visually and turn that shared look into a modifier.
 
         Capture only these aspects: \(aspects.joined(separator: ", ")).
-        Describe the look, not the content: leave out the specific subjects, people, bodies, poses and stories, \
-        so the modifier works on any image. Keep everything non-explicit. Never name or identify real people. \
+        \(touchesPose(aspects)
+            ? "Describe the look and the way people are posed, not the specific content: leave out the specific subjects, people and stories, so the modifier works on any image. " + poseCaptureRule(aspects, source: "these images")
+            : "Describe the look, not the content: leave out the specific subjects, people, bodies, poses and stories, so the modifier works on any image.") \
+        Keep everything non-explicit. Never name or identify real people. \
         Where the images disagree, follow what most of them share and ignore one-offs. If they plainly match a \
         known medium, technique or era, you may name it, but never name a living artist.
 
@@ -955,7 +998,7 @@ enum PromptBuilder {
         - color: one of purple, indigo, blue, teal, green, yellow, orange, red, pink, gray.
         - summary: one short sentence describing the effect.
         - category: one word such as Look, Light, Color, Style, Setting, Mood.
-        - rules: detailed, specific instructions (4 to 7 sentences) for rewriting a prompt to get this look: \
+        - rules: detailed, specific instructions (\(touchesPose(aspects) ? "6 to 10" : "4 to 7") sentences) for rewriting a prompt to get this look: \
         the concrete visual vocabulary to add (medium, light direction and quality, palette with named colors, \
         contrast and grain, lens and framing, texture, mood), what to replace or remove because it conflicts, \
         and what to keep.

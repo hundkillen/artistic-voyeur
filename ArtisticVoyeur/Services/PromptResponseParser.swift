@@ -128,6 +128,7 @@ enum PromptResponseParser {
         if object["options"] != nil || object["variants"] != nil { mod.options = options(in: object["options"] ?? object["variants"]) }
         if let value = object["allowCustomOption"] as? Bool { mod.allowCustomOption = value }
         if let value = object["allowsMultiple"] as? Bool { mod.allowsMultiple = value }
+        if let value = object["changesPose"] as? Bool { mod.changesPose = value }
         if let value = string(object, ["askMode"]).flatMap({ ModAskMode(rawValue: $0.lowercased()) }) { mod.askMode = value }
         if let value = (object["strength"] as? NSNumber)?.intValue ?? string(object, ["strength"]).flatMap({ Int($0) }) {
             mod.strength = min(max(value, 1), 5)

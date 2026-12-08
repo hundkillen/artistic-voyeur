@@ -24,6 +24,7 @@ struct ModFieldChange: Identifiable, Hashable {
         add("Options", old.options.joined(separator: ", "), new.options.joined(separator: ", "))
         add("Ask", old.askMode.title, new.askMode.title)
         add("Pick several", old.allowsMultiple ? "On" : "Off", new.allowsMultiple ? "On" : "Off")
+        add("Changes pose", old.changesPose ? "On" : "Off", new.changesPose ? "On" : "Off")
         add("Own variant", old.allowCustomOption ? "Allowed" : "Off", new.allowCustomOption ? "Allowed" : "Off")
         add("Rules", old.rules, new.rules, long: true)
         return list

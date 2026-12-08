@@ -939,7 +939,9 @@ final class AnalysisController {
         let reply = try await firstAnswer(settings: settings) {
             try await $0.complete(instructions: PromptBuilder.modFromPromptInstructions(prompt: prompt, aspects: aspects))
         }
-        return try PromptResponseParser.parseModDraft(reply)
+        var mod = try PromptResponseParser.parseModDraft(reply)
+        mod.changesPose = PromptBuilder.touchesPose(aspects)
+        return mod
     }
 
     struct CommonThreads {
@@ -997,7 +999,9 @@ final class AnalysisController {
         let reply = try await CallContext.$label.withValue("Style from images") {
             try await firstAnswer(settings: settings) { try await $0.send(instructions: instructions, images: parts) }
         }
-        return try PromptResponseParser.parseModDraft(reply)
+        var mod = try PromptResponseParser.parseModDraft(reply)
+        mod.changesPose = PromptBuilder.touchesPose(aspects)
+        return mod
     }
 
     /// "Ask AI…" in the mod editor: the whole mod back, changed the way the user asked.

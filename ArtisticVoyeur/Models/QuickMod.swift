@@ -36,6 +36,8 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var lastChoices: [String] = []
     /// Which prompts the mod is for: image prompts (Mods tab), video prompts (Video tab) or both.
     var kind: ModKind = .image
+    /// The mod may replace the subject's pose and action (otherwise rewrites keep the pose as it is).
+    var changesPose = false
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -73,6 +75,7 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         lastChoices = (try? c.decodeIfPresent([String].self, forKey: .lastChoices)) ?? []
         // Mods saved before video mods existed are image mods.
         kind = (try? c.decodeIfPresent(ModKind.self, forKey: .kind)) ?? .image
+        changesPose = (try? c.decodeIfPresent(Bool.self, forKey: .changesPose)) ?? false
     }
 }
 

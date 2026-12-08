@@ -11,7 +11,10 @@ struct AspectChips: View {
 
     /// The user's own aspects, in the order they were added.
     static func custom(from stored: String) -> [String] {
-        stored.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let builtIn = Set(PromptBuilder.capturableAspects.map { $0.lowercased() })
+        // Own aspects that are now built in (e.g. "pose") are shown once, as the built-in one.
+        return stored.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !builtIn.contains($0.lowercased()) }
     }
 
     /// Built-in and custom aspects, in display order, limited to the selected ones.

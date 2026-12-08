@@ -112,3 +112,8 @@ Key types and flows:
 
 - **Make Video Prompt** (Style sheet): picked frames in grid order → `makeVideoPrompts` loads the first frame as the image, one call (`PromptBuilder.videoFramesInstructions` + lockedSection) → prompts for enabled video targets. Frames come from `VideoFrames.extract` (AVFoundation, on device).
 - **Add Action…** (card menu, `AddActionSheet` → `controller.addAction`): the action is added on top of everything the subject does (nothing replaced, hands stated, video actions placed in time). If it can't all happen at once the model returns `{"conflict", "options"}` and the app asks via `pendingModQuestion`; the answer re-runs with `resolution`. Tom follows the same rule in chat (in `chatInstructions`).
+
+## Pose-changing mods
+
+- `QuickMod.changesPose` (editor: "May change pose and action"; Ask AI and Tom can set it). The rewrite prompts swap "keep the pose" for `PromptBuilder.poseChangeRule`: improvise a fresh pose within the rules' range each time, then state orientation and limbs concretely.
+- Built-in aspects now include Pose, Action and Body language (`touchesPose` also matches the user's own words). With those, `poseCaptureRule` makes the draft describe the pose language in open, general terms (not fixed poses), and the draft gets `changesPose = true`. Non-explicit, adults only. Own aspects that match a built-in name are hidden.
