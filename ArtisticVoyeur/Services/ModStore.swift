@@ -268,6 +268,7 @@ final class ModStore {
         copy.name = uniqueName("\(mod.name) Copy")
         mods.insert(copy, at: (mods.firstIndex(of: mod) ?? mods.count - 1) + 1)
         for i in tabs.indices where tabs[i].modIDs.contains(mod.id) { tabs[i].modIDs.append(copy.id) }
+        if let thumbnail = ModThumbnails.shared.image(for: mod.id) { ModThumbnails.shared.set(thumbnail, for: copy.id) }
         return copy
     }
 

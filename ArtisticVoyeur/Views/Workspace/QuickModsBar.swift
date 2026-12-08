@@ -477,6 +477,12 @@ struct ModChip: View {
                 }
             }
             Divider()
+            Button("Paste Thumbnail") { ModThumbnails.shared.paste(for: mod.id) }
+                .disabled(!ModThumbnails.clipboardHasImage)
+            if ModThumbnails.shared.has(mod.id) {
+                Button("Remove Thumbnail") { ModThumbnails.shared.remove(mod.id) }
+            }
+            Divider()
             Button("Rename…") { renameText = mod.name; isRenaming = true }
             Button("Edit Mod…", action: onEdit)
         }

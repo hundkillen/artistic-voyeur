@@ -28,6 +28,8 @@ enum SettingsTransfer {
         var defaults: [String: Data] = [:]
         /// Character thumbnails (Characters/<file>).
         var characterImages: [String: Data] = [:]
+        /// Mod thumbnails (ModThumbnails/<file>). Optional so older files still open.
+        var modThumbnails: [String: Data]?
     }
 
     static func makeBundle() -> Bundle {
@@ -45,6 +47,12 @@ enum SettingsTransfer {
         for url in (try? FileManager.default.contentsOfDirectory(at: characters, includingPropertiesForKeys: nil)) ?? [] {
             if let data = try? Data(contentsOf: url) { bundle.characterImages[url.lastPathComponent] = data }
         }
+        var thumbnails: [String: Data] = [:]
+        for url in (try? FileManager.default.contentsOfDirectory(at: ModThumbnails.directory, includingPropertiesForKeys: nil)) ?? []
+        where url.pathExtension == "png" {
+            if let data = try? Data(contentsOf: url) { thumbnails[url.lastPathComponent] = data }
+        }
+        if !thumbnails.isEmpty { bundle.modThumbnails = thumbnails }
         return bundle
     }
 
@@ -76,6 +84,10 @@ enum SettingsTransfer {
         for (name, data) in bundle.characterImages where !name.contains("/") {
             try? data.write(to: characters.appending(path: name), options: .atomic)
         }
+        for (name, data) in bundle.modThumbnails ?? [:] where !name.contains("/") && name.hasSuffix(".png") {
+            try? data.write(to: ModThumbnails.directory.appending(path: name), options: .atomic)
+        }
+        ModThumbnails.shared.reload()
     }
 
     // MARK: UI

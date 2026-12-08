@@ -100,6 +100,10 @@ Key types and flows:
 - `QuickMod.kind` (`ModKind` image/video/both, old mods decode as image). Starter video mods (`QuickMod.videoStarters`) are added once to existing libraries in a "Video" tab (`addedVideoStarterMods`).
 - **Video tab** (`VideoTabView`): source card (`videoSourceID`), actions (`videoActions`), motion/camera/length/sound → `controller.makeVideo(from:actions:…)` (one text call, `PromptBuilder.videoFromPromptInstructions` + lockedSection; conflicts ask via `pendingModQuestion`). Video cards get a new version or are added. "Make Video Prompt…" on an image card calls `startVideo(from:)`. "From a Clip…" opens the Style sheet with `StyleSeed(forVideo: true)`. Animate This was merged into this.
 
+## Mod thumbnails
+
+- `ModThumbnails.shared` keeps `ModThumbnails/<mod id>.png` (center square crop, 256 px) with an in-memory cache and a `revision` for redraws; never sent to providers. `ModIcon` shows the thumbnail when there is one (`size:` for a clipped circle, otherwise an 18 pt round image that also works in menus). Editor: `ModThumbnailWell` (drop, paste, choose, remove); chip menu: Paste/Remove Thumbnail. Duplicates copy it, deletes keep the file (so undo works). Export/Import carries them in `Bundle.modThumbnails`.
+
 ## Video prompts and Add Action
 
 - **Make Video Prompt** (Style sheet): picked frames in grid order → `makeVideoPrompts` loads the first frame as the image, one call (`PromptBuilder.videoFramesInstructions` + lockedSection) → prompts for enabled video targets. Frames come from `VideoFrames.extract` (AVFoundation, on device).

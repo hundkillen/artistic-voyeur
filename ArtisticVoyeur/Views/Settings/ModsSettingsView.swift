@@ -216,11 +216,7 @@ struct ModEditorForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
-                ModIcon(mod: mod)
-                    .font(.system(size: 26))
-                    .foregroundStyle(mod.color)
-                    .frame(width: 56, height: 56)
-                    .glassEffect(.regular.tint(mod.color.opacity(0.25)), in: .circle)
+                ModThumbnailWell(mod: mod)
                 VStack(alignment: .leading, spacing: 6) {
                     TextField("Name", text: $mod.name, prompt: Text("Mod name"))
                         .font(.title3.weight(.semibold))
@@ -561,5 +557,87 @@ private struct ModChoicesEditor: View {
         guard !text.isEmpty, !mod.options.contains(text) else { return }
         mod.options.append(text)
         newOption = ""
+    }
+}
+
+/// The mod's icon, or its thumbnail: paste (from the menu), drop or choose a picture.
+/// Pictures stay on this Mac.
+struct ModThumbnailWell: View {
+    let mod: QuickMod
+    @State private var thumbnails = ModThumbnails.shared
+    @State private var isTargeted = false
+    @State private var isChoosing = false
+    @State private var failed = false
+
+    private var hasThumbnail: Bool { thumbnails.has(mod.id) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                if hasThumbnail {
+                    ModIcon(mod: mod, size: 64)
+                } else {
+                    ModIcon(mod: mod)
+                        .font(.system(size: 28))
+                        .foregroundStyle(mod.color)
+                        .frame(width: 64, height: 64)
+                        .glassEffect(.regular.tint(mod.color.opacity(0.25)), in: .circle)
+                }
+            }
+            .overlay {
+                Circle()
+                    .strokeBorder(isTargeted ? Color.accentColor : .clear, lineWidth: 2.5)
+                    .padding(-3)
+            }
+            .contentShape(.circle)
+            .onDrop(of: ImageImporter.dropTypes, isTargeted: $isTargeted) { providers in
+                let id = mod.id
+                Task {
+                    guard let source = await ImageImporter.source(from: providers) else { failed = true; return }
+                    failed = !set(source, for: id)
+                }
+                return true
+            }
+            .contextMenu { menuItems }
+            .help("Drop or paste a picture to use as this mod's thumbnail")
+            .accessibilityLabel(hasThumbnail ? "Thumbnail" : "Icon")
+
+            Menu {
+                menuItems
+            } label: {
+                Text(hasThumbnail ? "Thumbnail" : "Add Picture")
+                    .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .foregroundStyle(failed ? Color.orange : Color.secondary)
+            .help(failed ? "That couldn't be read as an image" : "Use a picture instead of the icon")
+        }
+        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image]) { result in
+            if case .success(let url) = result { failed = !set(.file(url), for: mod.id) }
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("Paste Picture") { failed = !thumbnails.paste(for: mod.id) }
+            .disabled(!ModThumbnails.clipboardHasImage)
+        Button("Choose Picture…") { isChoosing = true }
+        if hasThumbnail {
+            Divider()
+            Button("Remove Picture", role: .destructive) { thumbnails.remove(mod.id) }
+        }
+    }
+
+    private func set(_ source: ImageImporter.Source, for id: UUID) -> Bool {
+        switch source {
+        case .data(let data, _):
+            return thumbnails.set(data, for: id)
+        case .file(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let image = NSImage(contentsOf: url) else { return false }
+            return thumbnails.set(image, for: id)
+        }
     }
 }

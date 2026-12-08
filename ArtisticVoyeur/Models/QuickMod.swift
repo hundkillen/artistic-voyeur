@@ -204,9 +204,21 @@ extension QuickMod {
 /// The icon of a mod: SF Symbol or emoji.
 struct ModIcon: View {
     let mod: QuickMod
+    /// A fixed size for a thumbnail; nil = text size (also works in menus).
+    var size: CGFloat?
 
     var body: some View {
-        if mod.iconIsSymbol {
+        if let thumbnail = ModThumbnails.shared.image(for: mod.id) {
+            if let size {
+                Image(nsImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(.circle)
+            } else {
+                Image(nsImage: ModThumbnails.round(thumbnail, points: 18))
+            }
+        } else if mod.iconIsSymbol {
             Image(systemName: mod.icon)
         } else {
             Text(mod.icon.isEmpty ? "✨" : String(mod.icon.prefix(2)))

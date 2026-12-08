@@ -27,6 +27,7 @@ The window has four tabs, picked in the toolbar (⌘1–⌘4). History (left) an
 ### Quick Mods
 - Presets that **rewrite** prompts with their rules (Cinematic, Black & White, Golden Hour, 35mm Film Grain, Studio Portrait, Anime, Oil Painting, Night Neon, and your own). The AI weaves each mod in and removes anything that clashes, while keeping each generator's format. Apply one to all prompts (chip) or to a single card (wand menu). Mods stack and show as tags on the card.
 - Each mod is for **Images**, **Video** or **Both** (set in the mod editor): image mods show in the Mods tab, video mods (Slow Motion, Slow Push In, Orbit, Handheld, Locked Off, Faster Pacing…) in the Video tab.
+- **Thumbnails:** give a mod a picture instead of its icon: drop, paste or choose one in the mod editor, or right-click a chip → Paste Thumbnail. Pictures are cropped square, stay on your Mac and are never sent to the AI.
 - **Tabs:** "All" plus your own tabs. Drag mods onto a tab to sort them; a mod can be in several tabs.
 - **Ratings:** 1–5 stars, with filter, sort (My Order, Rating, Name, Most Used, Recently Used) and search.
 - **Mod manager** (Settings → Quick Mods): create, edit, duplicate, delete and reorder mods, preview a mod on a current prompt ("Try on current prompt"), and **"Help me make a mod"** (describe it, the AI drafts it).
