@@ -1289,6 +1289,55 @@ final class AnalysisController {
         }
     }
 
+    // MARK: Video frames
+
+    /// Frames picked from a video (in clip order): the first becomes the session's image, and one request with
+    /// all frames writes prompts for the video targets.
+    func makeVideoPrompts(frames: [(data: Data, caption: String)], targets: [GeneratorTarget], settings: SettingsStore) {
+        guard frames.count >= 2, !isBusy else { return }
+        let video = targets.filter(\.isVideo)
+        let chosen = (video.contains(where: \.isEnabled) ? video.filter(\.isEnabled) : video)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !chosen.isEmpty else {
+            error = PresentedError(title: "No video targets", suggestion: "Add or restore a video target (Veo, Kling…) in Settings → Targets.")
+            return
+        }
+        Task {
+            await load(.data(frames[0].data, name: frames[0].caption)).value
+            guard image != nil else { return }
+            analyzeVideoFrames(frames, targets: chosen, settings: settings)
+        }
+    }
+
+    private func analyzeVideoFrames(
+        _ frames: [(data: Data, caption: String)], targets: [GeneratorTarget], settings: SettingsStore,
+        provider override: AIProviderKind? = nil
+    ) {
+        guard let image, !isBusy else { return }
+        let captions = frames.enumerated().map { "frame \($0.offset + 1): \($0.element.caption)" }
+        let instructions = PromptBuilder.videoFramesInstructions(
+            frameCaptions: captions, targets: targets, image: image, tasteful: settings.tasteful, language: settings.analysisLanguage
+        )
+        let parts = frames.enumerated().compactMap { index, frame in
+            ImageProcessor.encoded(frame.data, maxSide: 1024).map {
+                ImagePart(caption: "Frame \(index + 1) of \(frames.count) (\(frame.caption))", image: $0)
+            }
+        }
+        lastAction = .custom { [weak self] in self?.analyzeVideoFrames(frames, targets: targets, settings: settings, provider: $0) }
+        entryTargetNames = targets.map(\.name)
+        entryTasteful = settings.tasteful
+        perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
+            let reply = try await CallContext.$label.withValue("Video from frames") {
+                try await provider.analyze(images: parts, instructions: instructions)
+            }
+            try Task.checkCancellation()
+            let parsed = try PromptResponseParser.parse(reply, targets: targets)
+            self?.mergeAnalysis(parsed, provider: provider.kind, declined: declined,
+                                firstCause: "Video from \(frames.count) frames", againCause: "Video Again")
+        }
+        if isAnalyzing { pendingTargetNames = targets.map(\.name) }
+    }
+
     // MARK: Animate
 
     /// Writes a video prompt from a card and adds (or updates) a card for that video target.

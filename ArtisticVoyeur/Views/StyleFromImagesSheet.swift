@@ -30,6 +30,7 @@ struct StyleFromImagesSheet: View {
     @Environment(HistoryStore.self) private var history
     @Environment(ModStore.self) private var store
     @Environment(SettingsStore.self) private var settings
+    @Environment(TargetStore.self) private var targets
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -322,6 +323,12 @@ struct StyleFromImagesSheet: View {
             Spacer()
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             if draft == nil {
+                Button("Make Video Prompt", systemImage: "film", action: makeVideoPrompt)
+                    .buttonStyle(.glass)
+                    .disabled(picked.count < 2 || isDrafting || targets.videoTargets.isEmpty || controller.isBusy)
+                    .help(targets.videoTargets.isEmpty
+                          ? "Add a video target (Veo, Kling…) in Settings → Targets first"
+                          : "Writes prompts for your video targets from the picked frames, in the order they appear here. The first frame becomes the image of a new analysis.")
                 Button("Draft Mod", systemImage: "sparkles", action: generate)
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
@@ -489,6 +496,14 @@ struct StyleFromImagesSheet: View {
         guard candidates.count < Self.candidateLimit, !candidates.contains(where: { $0.key == candidate.key }) else { return }
         candidates.append(candidate)
         if autoPick, picked.count < Self.maximumPicks { picked.append(candidate.id) }
+    }
+
+    /// The picked frames in grid order (clip order for a video) → prompts for the video targets.
+    private func makeVideoPrompt() {
+        let frames = candidates.filter { picked.contains($0.id) }.map { (data: $0.data, caption: $0.origin) }
+        guard frames.count >= 2 else { return }
+        controller.makeVideoPrompts(frames: frames, targets: targets.targets, settings: settings)
+        dismiss()
     }
 
     private func generate() {

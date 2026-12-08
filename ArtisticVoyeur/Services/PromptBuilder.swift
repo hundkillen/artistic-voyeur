@@ -59,6 +59,23 @@ enum PromptBuilder {
         return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language)
     }
 
+    /// Frames from one video clip → prompts for video generators that recreate the clip.
+    static func videoFramesInstructions(frameCaptions: [String], targets: [GeneratorTarget], image: LoadedImage?,
+                                        tasteful: Bool, language: String) -> String {
+        let intro = """
+        You are an expert prompt engineer for AI video generators. The \(frameCaptions.count) images are frames taken \
+        in order from ONE video clip (\(frameCaptions.joined(separator: "; "))). Write a prompt for each target that \
+        recreates this clip as a video, not as a slideshow of the frames.
+
+        Describe: the subject and setting; the look, style and medium; lighting and color; framing, lens feel and \
+        the camera movement you can infer between the frames; the action and how it develops over time, in order, \
+        in present tense; the pace; and a length that matches the clip (from the frame times). Keep the subject \
+        consistent from start to end (no morphing). Describe people by appearance only; never name or identify \
+        real people.
+        """
+        return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language)
+    }
+
     /// The part the app always adds after the guidance.
     static func lockedSection(targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool, language: String = "English") -> String {
         let sizeLine: String
