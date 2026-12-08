@@ -81,6 +81,24 @@ extension GeneratorTarget {
         ]
     }
 
+    /// Image targets added after launch, switched off until the user turns them on.
+    static var newImageDefaults: [GeneratorTarget] {
+        [
+            GeneratorTarget(
+                name: "Z-Image Turbo", isEnabled: false,
+                styleRules: """
+                Write a detailed descriptive prompt in natural language (short sentences or descriptive phrases, not \
+                a bare tag list), in this order: subject and appearance, action and pose, setting and background, \
+                lighting and color, camera and composition, then style or medium. Be concrete; avoid vague praise \
+                words such as "beautiful" or "masterpiece" and never mix contradictory styles. There is no negative \
+                prompt (the Turbo model runs without guidance), so state wanted qualities positively ("sharp focus", \
+                "clean background") instead of "no …". Quote any visible text exactly in double quotes (English or \
+                Chinese) and say where it is. No parameters.
+                """
+            ),
+        ]
+    }
+
     static var defaults: [GeneratorTarget] {
         [
             GeneratorTarget(
@@ -155,6 +173,6 @@ extension GeneratorTarget {
                 """,
                 usesNegativePrompt: true
             ),
-        ] + videoDefaults
+        ] + newImageDefaults + videoDefaults
     }
 }

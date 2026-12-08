@@ -31,6 +31,16 @@ final class TargetStore {
             }
             UserDefaults.standard.set(true, forKey: key)
         }
+        // Once: newer image targets (switched off).
+        let imageKey = "addedZImageTurbo"
+        if !UserDefaults.standard.bool(forKey: imageKey) {
+            for target in GeneratorTarget.newImageDefaults where !targets.contains(where: { $0.name == target.name }) {
+                targets.append(target)
+            }
+            UserDefaults.standard.set(true, forKey: imageKey)
+            // didSet doesn't run in init: save so the addition survives the next launch.
+            AppFiles.save(targets, to: Self.fileName)
+        }
     }
 
     var videoTargets: [GeneratorTarget] { sortedTargets.filter(\.isVideo) }

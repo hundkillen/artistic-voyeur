@@ -13,7 +13,7 @@ The window has four tabs, picked in the toolbar (⌘1–⌘4). History (left) an
 
 ### Analyze an image
 - Drop an image on the window, paste it (⌘V), open it (⌘O), or use Finder's "Open With".
-- Pick **targets**, the generators you want prompts for: Midjourney, Flux, Stable Diffusion, Seedream, Grok Imagine, ChatGPT (GPT Image), Nano Banana / Imagen and Ideogram. Targets are listed alphabetically. Each one has editable **style rules** (Settings → Targets), and you can add your own.
+- Pick **targets**, the generators you want prompts for: Midjourney, Flux, Stable Diffusion, Seedream, Grok Imagine, ChatGPT (GPT Image), Nano Banana / Imagen, Ideogram and Z-Image Turbo (off until you turn it on). Targets are listed alphabetically. Each one has editable **style rules** (Settings → Targets), and you can add your own.
 - Click **Analyze Image** (⌘↩). One request returns a tailored prompt per target, plus a negative prompt where the target uses one. Every prompt is editable and has a Copy button.
 - The image is shrunk to 2000px and sent as JPEG.
 
