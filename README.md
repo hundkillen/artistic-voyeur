@@ -45,6 +45,7 @@ The window has four tabs, picked in the toolbar (⌘1–⌘4). History (left) an
 - **Variations** (3–5, subtle or wild), **Character Lock** (save an adult character's look and insert it anywhere), **mod strength** 1–5, a **negative-prompt library** with auto-add, a **length guard** with Shorten, **Copy as Midjourney /imagine**, an on-device **colour palette** with Use in Prompts, **Add Action…** (adds an action on top of what the subject already does) and **Make Video Prompt…** (opens the Video tab with that prompt).
 
 ### Workflow
+- **Prompt Insights:** mark prompts Works, Weak or Refused on their cards, then filter History by one of them and click Prompt Insights. Pick all generators or one: one AI call (prompt text only) finds what your hits share and drafts a mod. For one generator it also lists wording that seems to get allowed content refused (adults, implied or covered nudity, editorial) with neutral alternatives, and can add tips to that generator's style rules (undoable). Explicit content is only labelled as over the line, never rewritten.
 - **Smart History folders** (Rated 8+, This Week, With Images, by mod) and collections.
 - **Analyze from anywhere:** right-click → Services → Analyze in Artistic Voyeur, or ⌃⌥⌘A for the image on the clipboard.
 - **Analyze Folder…**: batch analysis into History, with Markdown or CSV export.

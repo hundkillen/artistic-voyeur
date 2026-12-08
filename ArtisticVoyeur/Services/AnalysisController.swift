@@ -921,18 +921,26 @@ final class AnalysisController {
     }
 
     struct CommonThreads {
+        struct Trigger: Hashable {
+            var phrase: String
+            var alternative: String
+            var note: String
+        }
         var summary: String
         var patterns: [String]
         var avoid: [String]
+        var triggers: [Trigger] = []
+        var notAllowed: [String] = []
+        var tips: String = ""
         var mod: QuickMod?
     }
 
     /// One call: what the working prompts share, plus a drafted mod that writes prompts that way.
-    func commonThreads(works: [String], weak: [String], settings: SettingsStore) async throws -> CommonThreads {
-        let reply = try await CallContext.$label.withValue("Common threads") {
-            try await firstAnswer(settings: settings) {
-                try await $0.complete(instructions: PromptBuilder.commonThreadsInstructions(works: works, weak: weak))
-            }
+    func commonThreads(works: [String], weak: [String], refused: [String] = [], generator: String? = nil,
+                       settings: SettingsStore) async throws -> CommonThreads {
+        let instructions = PromptBuilder.commonThreadsInstructions(works: works, weak: weak, refused: refused, generator: generator)
+        let reply = try await CallContext.$label.withValue("Prompt insights") {
+            try await firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
         }
         guard let object = PromptResponseParser.jsonObject(in: reply) else { throw ProviderError.unreadableResponse }
         var mod: QuickMod?
@@ -943,7 +951,16 @@ final class AnalysisController {
         let summary = (object["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let patterns = PromptResponseParser.stringArray(object["patterns"])
         guard !summary.isEmpty || !patterns.isEmpty || mod != nil else { throw ProviderError.unreadableResponse }
-        return CommonThreads(summary: summary, patterns: patterns, avoid: PromptResponseParser.stringArray(object["avoid"]), mod: mod)
+        let triggers = (object["triggers"] as? [[String: Any]] ?? []).compactMap { item -> CommonThreads.Trigger? in
+            func text(_ key: String) -> String { ((item[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard !text("phrase").isEmpty, !text("alternative").isEmpty else { return nil }
+            return CommonThreads.Trigger(phrase: text("phrase"), alternative: text("alternative"), note: text("note"))
+        }
+        return CommonThreads(
+            summary: summary, patterns: patterns, avoid: PromptResponseParser.stringArray(object["avoid"]),
+            triggers: triggers, notAllowed: PromptResponseParser.stringArray(object["not_allowed"]),
+            tips: ((object["tips"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines), mod: mod
+        )
     }
 
     /// "Make a Style from Images": one call with all the picked images → a drafted mod.

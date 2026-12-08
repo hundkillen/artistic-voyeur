@@ -125,17 +125,17 @@ struct SidebarView: View {
             if isExpanded {
                 HStack(spacing: 6) {
                     FilterBar(filterRaw: $filterRaw, tags: history.allTags, mods: allMods)
-                    if filter == .outcome(.works) {
+                    if case .outcome = filter {
                         Button {
                             showingCommonThreads = true
                         } label: {
-                            Label("What Do They Share?", systemImage: "sparkle.magnifyingglass")
+                            Label("Prompt Insights", systemImage: "sparkle.magnifyingglass")
                                 .font(.callout)
                         }
                         .buttonStyle(.glass)
                         .controlSize(.small)
-                        .disabled(CommonThreadsSheet.samples(in: history.entries).works.count < 2)
-                        .help("Ask the AI what your working prompts have in common, and turn it into a mod")
+                        .disabled(CommonThreadsSheet.markedGenerators(in: history.entries).isEmpty)
+                        .help("What your marked prompts have in common, per generator, plus wording that seems to get allowed content refused")
                     }
                 }
                 .selectionDisabled()

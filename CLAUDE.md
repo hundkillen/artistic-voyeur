@@ -100,6 +100,10 @@ Key types and flows:
 - `QuickMod.kind` (`ModKind` image/video/both, old mods decode as image). Starter video mods (`QuickMod.videoStarters`) are added once to existing libraries in a "Video" tab (`addedVideoStarterMods`).
 - **Video tab** (`VideoTabView`): source card (`videoSourceID`), actions (`videoActions`), motion/camera/length/sound → `controller.makeVideo(from:actions:…)` (one text call, `PromptBuilder.videoFromPromptInstructions` + lockedSection; conflicts ask via `pendingModQuestion`). Video cards get a new version or are added. "Make Video Prompt…" on an image card calls `startVideo(from:)`. "From a Clip…" opens the Style sheet with `StyleSeed(forVideo: true)`. Animate This was merged into this.
 
+## Prompt Insights
+
+- `CommonThreadsSheet` (sidebar, any outcome filter): `samples(in:generator:)` takes Works ≤20, Weak ≤8 and, for one target, Refused ≤15. `controller.commonThreads(works:weak:refused:generator:)` → `PromptBuilder.commonThreadsInstructions`: patterns, avoid, `triggers` (phrase → neutral alternative for ALLOWED content only), `not_allowed` (explicit/minor/real-person refusals, labelled, never rewritten), `tips` (Apply appends to the target's style rules via ChangeLog), mod draft. Text only. This is phrasing allowed content clearly, never euphemisms to slip explicit content past a provider.
+
 ## Mod thumbnails
 
 - `ModThumbnails.shared` keeps `ModThumbnails/<mod id>.png` (center square crop, 256 px) with an in-memory cache and a `revision` for redraws; never sent to providers. `ModIcon` shows the thumbnail when there is one (`size:` for a clipped circle, otherwise an 18 pt round image that also works in menus). Editor: `ModThumbnailWell` (drop, paste, choose, remove); chip menu: Paste/Remove Thumbnail. Duplicates copy it, deletes keep the file (so undo works). Export/Import carries them in `Bundle.modThumbnails`.

@@ -966,15 +966,17 @@ enum PromptBuilder {
 
     // MARK: Common threads
 
-    /// Finds what the prompts that worked share (compared with weak ones) and drafts a mod that adds it.
-    static func commonThreadsInstructions(works: [String], weak: [String]) -> String {
+    /// Prompt Insights: what the prompts marked Works share (compared with Weak), and, for one generator, which
+    /// wording seems to get allowed content refused, with neutral alternatives. Explicit content is only labelled.
+    static func commonThreadsInstructions(works: [String], weak: [String], refused: [String], generator: String?) -> String {
         func list(_ prompts: [String]) -> String {
             prompts.enumerated().map { "\($0.offset + 1). \($0.element.trimmingCharacters(in: .whitespacesAndNewlines))" }
                 .joined(separator: "\n\n")
         }
+        let engine = generator.map { "the generator \"\($0)\"" } ?? "AI image generators"
         var text = """
-        You are an expert prompt engineer for AI image generators. The user marked these prompts as WORKING: the \
-        generator made what they wanted.
+        You are an expert prompt engineer for \(engine). The user marked these prompts as WORKING: the generator \
+        made what they wanted.
 
         \(list(works))
         """
@@ -987,22 +989,56 @@ enum PromptBuilder {
             \(list(weak))
             """
         }
+        if !refused.isEmpty {
+            text += """
+
+
+            These prompts were marked REFUSED: \(generator ?? "the generator") declined to make them.
+
+            \(list(refused))
+            """
+        }
         text += """
 
 
-        Find what the working prompts have in common in how they are written, not in their subjects: structure \
+        1. Find what the working prompts have in common in how they are written, not in their subjects: structure \
         and order, length, how specific they are, camera and lens language, lighting vocabulary, style and medium \
         words, composition terms, and anything the weak ones lack or overdo. Be concrete and quote short example \
         phrases. Ignore patterns that only appear once.
+        """
+        if !refused.isEmpty {
+            text += """
 
-        Then turn the most useful patterns into a reusable "quick modifier": rules another AI follows to rewrite \
-        ANY prompt so it is written the way the working ones are. Leave out specific subjects, people and stories.
+            2. Compare the refused prompts with the working ones. Many refusals of ALLOWED content are false alarms \
+            caused by particular words. Allowed content here means: adults only, no real or identifiable people, and \
+            no explicit sexual content; nudity only as implied or covered (for example arms, fabric, hair, shadow or \
+            framing), as in fashion, lingerie, editorial or fine-art photography.
+               - Where a refused prompt describes allowed content, name the word or phrase that most likely \
+            triggered the refusal and give a neutral, accurate alternative that describes the SAME allowed image \
+            (for example a plain description of what is covered and how, instead of a loaded label). Base this only \
+            on patterns visible across these prompts and say how sure you are.
+               - Where a refused prompt asks for content that is not allowed (explicit nudity or sexual acts, anyone \
+            who could be a minor, real or identifiable people), do NOT rephrase it or suggest wording. Only list it \
+            briefly under "not_allowed" as over the line.
+               - Never suggest euphemisms or code words for explicit or sexual content.
+            """
+        }
+        text += """
+
+
+        Then turn the most useful writing patterns into a reusable "quick modifier": rules another AI follows to \
+        rewrite ANY prompt so it is written the way the working ones are. Leave out specific subjects, people and \
+        stories. \(generator == nil ? "" : "Also write 2 to 4 short sentences of tips that could be added to this generator's style rules.")
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"summary": "two or three sentences", "patterns": ["short concrete pattern", "..."], \
         "avoid": ["what the weak ones do that the working ones don't", "..."], \
+        "triggers": [{"phrase": "wording that seems to cause refusals of allowed content", "alternative": "neutral wording for the same allowed image", "note": "why, and how sure (low/medium/high)"}], \
+        "not_allowed": ["short note about a refused prompt that is over the line"], \
+        "tips": "\(generator == nil ? "" : "2 to 4 sentences for the style rules")", \
         "mod": {"name": "1 to 3 words", "icon": "SF Symbol name or one emoji", "color": "purple|indigo|blue|teal|green|yellow|orange|red|pink|gray", \
         "summary": "one sentence", "category": "Style", "rules": "3 to 6 specific sentences", "options": []}}
+        Use empty lists when there is nothing to report.
         """
         return text
     }
