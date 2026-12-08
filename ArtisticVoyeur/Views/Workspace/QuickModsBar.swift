@@ -16,6 +16,11 @@ struct QuickModsBar: View {
     @State private var showingDraft = false
     @State private var showingCamera = false
     @State private var query = ""
+    /// Chips or a gallery of larger tiles (thumbnails), remembered separately for the Mods and Video tabs.
+    @AppStorage("modGalleryImage") private var galleryImage = false
+    @AppStorage("modGalleryVideo") private var galleryVideo = false
+
+    private var isGallery: Binding<Bool> { scope == .video ? $galleryVideo : $galleryImage }
 
     var body: some View {
         let visible = mods.visibleMods(query: query, for: scope)
@@ -57,6 +62,16 @@ struct QuickModsBar: View {
                     .controlSize(.small)
                     .frame(width: 160)
                 ModFilterMenus()
+                Picker("View", selection: isGallery) {
+                    Image(systemName: "capsule").tag(false).help("Chips")
+                    Image(systemName: "square.grid.2x2").tag(true).help("Gallery: larger tiles with thumbnails")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Show mods as chips or as a gallery")
+                .accessibilityLabel("Mod view")
             }
 
             ModTabBar()
@@ -68,23 +83,16 @@ struct QuickModsBar: View {
 
             ScrollView(.vertical) {
                 GlassEffectContainer(spacing: 8) {
+                  VStack(alignment: .leading, spacing: 0) {
+                    if isGallery.wrappedValue, !visible.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 150), spacing: 10)], spacing: 10) {
+                            ForEach(visible) { mod in chip(mod, tile: true) }
+                        }
+                        .padding(.bottom, 6)
+                    }
                     FlowLayout(spacing: 8) {
-                        ForEach(visible) { mod in
-                            ModChip(mod: mod) {
-                                // ⌘-click or Stack mode queues the mod instead of applying it.
-                                if mods.stackMode || NSEvent.modifierFlags.contains(.command) {
-                                    withAnimation(.snappy) { mods.toggleInStack(mod.id) }
-                                } else {
-                                    mods.recordUse(mod.id)
-                                    controller.apply(mod, to: scopeIDs, targets: targets.targets, settings: settings)
-                                }
-                            } onEdit: {
-                                edit(mod.id)
-                            } onChoice: { choice in
-                                mods.recordUse(mod.id)
-                                controller.apply(mod.with(choice: choice), to: scopeIDs, targets: targets.targets, settings: settings)
-                            }
-                            .disabled(controller.isBusy)
+                        if !isGallery.wrappedValue {
+                            ForEach(visible) { mod in chip(mod, tile: false) }
                         }
 
                         if filtersHideAll {
@@ -139,10 +147,11 @@ struct QuickModsBar: View {
                     .glassEffect(.regular.interactive(), in: .capsule)
                     }
                     .padding(.vertical, 2)
+                  }
                 }
             }
             // Wraps freely; past a few rows it scrolls instead of growing forever.
-            .frame(maxHeight: maxListHeight)
+            .frame(maxHeight: isGallery.wrappedValue ? max(maxListHeight, 520) : maxListHeight)
             .fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -155,6 +164,24 @@ struct QuickModsBar: View {
                 if scope == .video, let i = mods.index(of: added.id), mods.mods[i].kind == .image { mods.mods[i].kind = .video }
             }
         }
+    }
+
+    private func chip(_ mod: QuickMod, tile: Bool) -> some View {
+        ModChip(mod: mod, tile: tile) {
+            // ⌘-click or Stack mode queues the mod instead of applying it.
+            if mods.stackMode || NSEvent.modifierFlags.contains(.command) {
+                withAnimation(.snappy) { mods.toggleInStack(mod.id) }
+            } else {
+                mods.recordUse(mod.id)
+                controller.apply(mod, to: scopeIDs, targets: targets.targets, settings: settings)
+            }
+        } onEdit: {
+            edit(mod.id)
+        } onChoice: { choice in
+            mods.recordUse(mod.id)
+            controller.apply(mod.with(choice: choice), to: scopeIDs, targets: targets.targets, settings: settings)
+        }
+        .disabled(controller.isBusy)
     }
 
     /// The cards a mod click rewrites: the image prompts (Mods tab) or the video prompts (Video tab).
@@ -366,15 +393,101 @@ struct ModChip: View {
     var onChoice: ((String?) -> Void)?
     @Environment(ModStore.self) private var mods
 
+    init(mod: QuickMod, tile: Bool = false, action: @escaping () -> Void, onEdit: @escaping () -> Void,
+         onChoice: ((String?) -> Void)? = nil) {
+        self.mod = mod
+        self.tile = tile
+        self.action = action
+        self.onEdit = onEdit
+        self.onChoice = onChoice
+    }
+
+    /// Gallery tile (picture on top, name below) instead of a chip.
+    let tile: Bool
+
     @State private var isRenaming = false
     @State private var showingChoices = false
     @State private var renameText = ""
 
     var body: some View {
-        Button {
+        withBehavior(AnyView(Button {
             let queues = mods.stackMode || NSEvent.modifierFlags.contains(.command)
             if onChoice != nil, mod.asksFirst, !queues { showingChoices = true } else { action() }
         } label: {
+            if tile { tileLabel } else { chipLabel }
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(mod.color.opacity(0.22)).interactive(),
+                     in: tile ? AnyShape(.rect(cornerRadius: 18)) : AnyShape(.capsule))))
+    }
+
+    private var tileLabel: some View {
+        VStack(spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let thumbnail = ModThumbnails.shared.image(for: mod.id) {
+                        Image(nsImage: thumbnail)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ModIcon(mod: mod)
+                            .font(.system(size: 34))
+                            .foregroundStyle(mod.color)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(mod.color.opacity(0.14))
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipShape(.rect(cornerRadius: 12))
+
+                if let position = mods.stack.firstIndex(of: mod.id) {
+                    Text("\(position + 1)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Color.accentColor, in: .circle)
+                        .padding(5)
+                }
+            }
+            Text(mod.name)
+                .font(.callout.weight(.medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            markers
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(8)
+        .contentShape(.rect(cornerRadius: 18))
+    }
+
+    /// Variants, strength, speed and rating, as small marks.
+    private var markers: some View {
+        HStack(spacing: 6) {
+            if mod.hasOptions {
+                Image(systemName: "chevron.down").accessibilityLabel("Has variants")
+            }
+            if !mod.strengthMark.isEmpty {
+                Text(mod.strengthMark).foregroundStyle(mod.color)
+                    .accessibilityLabel("Strength \(QuickMod.strengthName(mod.strength))")
+            }
+            if let speed = mod.speed {
+                Image(systemName: speed.symbol).accessibilityLabel("Speed \(speed.title)")
+            }
+            if mod.rating > 0 {
+                HStack(spacing: 1) {
+                    Image(systemName: "star.fill").imageScale(.small)
+                    Text("\(mod.rating)")
+                }
+                .accessibilityLabel("\(mod.rating) stars")
+            }
+        }
+        .frame(minHeight: 12)
+    }
+
+    private var chipLabel: some View {
             HStack(spacing: 6) {
                 ModIcon(mod: mod)
                     .foregroundStyle(mod.color)
@@ -421,9 +534,11 @@ struct ModChip: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.tint(mod.color.opacity(0.22)).interactive(), in: .capsule)
+    }
+
+    /// Drag, choices popover, rename and the context menu: the same for chips and tiles.
+    private func withBehavior(_ content: AnyView) -> some View {
+        content
         .draggable("mod:\(mod.id.uuidString)") {
             Label { Text(mod.name) } icon: { ModIcon(mod: mod) }
                 .font(.body.weight(.medium))
