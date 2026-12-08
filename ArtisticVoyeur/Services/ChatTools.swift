@@ -34,6 +34,8 @@ struct ChatTools {
             "askMode": ["type": "string", "enum": ["always", "auto", "never"], "description": "When to ask which variant."],
             "strength": ["type": "integer", "minimum": 1, "maximum": 5, "description": "1 hint, 2 light, 3 normal, 4 strong, 5 max."],
             "speed": speed,
+            "kind": ["type": "string", "enum": ["image", "video", "both"],
+                     "description": "Which prompts the mod is for: image prompts, video prompts (camera moves, pacing, motion) or both. Default image."],
         ]
         var editFields = modFields
         editFields["mod"] = modRef
@@ -118,6 +120,7 @@ struct ChatTools {
                     var item: [String: Any] = [
                         "name": mod.name, "summary": mod.summary, "tabs": tabNames(of: mod.id),
                         "strength": QuickMod.strengthName(mod.strength), "speed": mod.speed?.rawValue ?? "default",
+                        "kind": mod.kind.rawValue,
                     ]
                     if mod.rating > 0 { item["rating"] = mod.rating }
                     if !mod.options.isEmpty { item["options"] = mod.options }
@@ -446,6 +449,7 @@ struct ChatTools {
         if let value = a.string("askMode").flatMap({ ModAskMode(rawValue: $0.lowercased()) }) { mod.askMode = value }
         if let value = a.int("strength") { mod.strength = min(max(value, 1), 5) }
         if let value = a.string("speed")?.lowercased() { mod.speed = ResponseSpeed(rawValue: value) }
+        if let value = a.string("kind").flatMap({ ModKind(rawValue: $0.lowercased()) }) { mod.kind = value }
         return mod
     }
 

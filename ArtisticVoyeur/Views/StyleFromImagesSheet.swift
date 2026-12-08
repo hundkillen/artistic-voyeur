@@ -9,6 +9,8 @@ struct StyleSeed: Identifiable {
     var pageURLs: [URL] = []
     /// The page the browser images came from, for the caption.
     var sourcePage: URL?
+    /// Opened from the Video tab: asks for a clip right away and leads with Make Video Prompt.
+    var forVideo = false
 }
 
 /// One image the user can pick.
@@ -86,9 +88,11 @@ struct StyleFromImagesSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Make a Style from Images", systemImage: "photo.stack")
+            Label(seed.forVideo ? "Video from Frames" : "Make a Style from Images", systemImage: seed.forVideo ? "film.stack" : "photo.stack")
                 .font(.title2.weight(.semibold))
-            Text(draft == nil
+            Text(seed.forVideo && draft == nil
+                 ? "Add a clip (or frames in order), keep the frames you want, then Make Video Prompt writes prompts for your video generators."
+                 : draft == nil
                  ? "Collect images that share a look, pick \(Self.minimumPicks) to \(Self.maximumPicks), and one AI call turns what they have in common into a Quick Mod."
                  : "Here's the mod drafted from your \(picked.count) images. Tweak anything, then add it.")
                 .foregroundStyle(.secondary)
@@ -363,6 +367,7 @@ struct StyleFromImagesSheet: View {
     }
 
     private func start() async {
+        if seed.forVideo { isImporting = true }
         if !seed.entryIDs.isEmpty {
             for id in seed.entryIDs where history.hasImage(id) {
                 if let data = try? Data(contentsOf: history.imageURL(for: id)) {

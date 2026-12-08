@@ -93,6 +93,13 @@ Key types and flows:
 - **Tool calling**: `VisionProvider.send(instructions:images:tools:handler:)` loops up to `ToolSpec.maxRounds`. Claude: sends the whole assistant content back plus `tool_result` blocks. OpenAI/xAI Responses: `function_call` → `function_call_output` with `previous_response_id` (OpenAI tools get `strict: false`).
 - **ChatTools**: reading tools answer at once; change tools only create `ChatProposal`s (stored on the assistant `ChatMessage`) shown as cards with Apply/Cancel, then Undo/Redo. Applying goes through `ChatTools.apply` → ChangeLog. There are deliberately no tools for content guardrails, API keys or the analysis guidance. Mod and character proposals pass `checkContent` / `checkCharacter` (adults only).
 
+## Main window tabs (Dec 2026)
+
+- `AnalysisController.workspaceTab` (`WorkspaceTab`: analysis, mods, video, card) drives `LoadedWorkspaceView`; the picker is `WorkspaceTabPicker` in the toolbar (`.principal`), ⌘1–⌘4 in the View menu.
+- Cards are split by kind (`CardKind` image/video via the target's `isVideo`): `controller.cards(_:in:)`, `cardIDs(_:in:)`. `ResultsSection(kind:)`, `QuickModsBar(scope:)` and `TargetChipsView(video:)` show one kind. Image analysis paths use only enabled non-video targets.
+- `QuickMod.kind` (`ModKind` image/video/both, old mods decode as image). Starter video mods (`QuickMod.videoStarters`) are added once to existing libraries in a "Video" tab (`addedVideoStarterMods`).
+- **Video tab** (`VideoTabView`): source card (`videoSourceID`), actions (`videoActions`), motion/camera/length/sound → `controller.makeVideo(from:actions:…)` (one text call, `PromptBuilder.videoFromPromptInstructions` + lockedSection; conflicts ask via `pendingModQuestion`). Video cards get a new version or are added. "Make Video Prompt…" on an image card calls `startVideo(from:)`. "From a Clip…" opens the Style sheet with `StyleSeed(forVideo: true)`. Animate This was merged into this.
+
 ## Video prompts and Add Action
 
 - **Make Video Prompt** (Style sheet): picked frames in grid order → `makeVideoPrompts` loads the first frame as the image, one call (`PromptBuilder.videoFramesInstructions` + lockedSection) → prompts for enabled video targets. Frames come from `VideoFrames.extract` (AVFoundation, on device).

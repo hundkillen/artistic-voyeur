@@ -255,6 +255,18 @@ struct ModEditorForm: View {
                     }
                 }
                 GridRow {
+                    Text("Use for").foregroundStyle(.secondary)
+                    Picker("Use for", selection: $mod.kind) {
+                        ForEach(ModKind.allCases) { kind in
+                            Label(kind.title, systemImage: kind.symbol).tag(kind)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Images: shown in the Mods tab. Video: shown in the Video tab. Both: in both.")
+                }
+                GridRow {
                     Text("Color").foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         ForEach(QuickMod.colorChoices, id: \.name) { choice in

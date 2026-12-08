@@ -4,6 +4,13 @@ A native macOS app that looks at an image and writes prompts detailed enough to 
 
 ## What it does
 
+### Tabs
+The window has four tabs, picked in the toolbar (⌘1–⌘4). History (left) and the assistant chat (right) stay in all of them, and every tab shows the same session.
+- **Analysis** (⌘1): the image, references, depth map, targets, Analyze and the image prompts.
+- **Mods** (⌘2): a compact image, a big Quick Mods area (tabs, stack, strength) and the image prompts.
+- **Video** (⌘3): pick one of your prompts, add actions, choose motion, camera, length and sound, and **Make Video Prompt** writes one for each video generator (Veo, Kling, Grok Imagine video…). Actions are added **on top of** what the subject already does (smoking + talking on the phone = both); if they can't all happen at once you get a few ways to combine them. **From a Clip…** makes a video prompt from frames of a video file. Video mods and the video prompts sit below.
+- **Character Card** (⌘4): build a roleplay character card from the image.
+
 ### Analyze an image
 - Drop an image on the window, paste it (⌘V), open it (⌘O), or use Finder's "Open With".
 - Pick **targets**, the generators you want prompts for: Midjourney, Flux, Stable Diffusion, Seedream, Grok Imagine, ChatGPT (GPT Image), Nano Banana / Imagen and Ideogram. Targets are listed alphabetically. Each one has editable **style rules** (Settings → Targets), and you can add your own.
@@ -19,6 +26,7 @@ A native macOS app that looks at an image and writes prompts detailed enough to 
 
 ### Quick Mods
 - Presets that **rewrite** prompts with their rules (Cinematic, Black & White, Golden Hour, 35mm Film Grain, Studio Portrait, Anime, Oil Painting, Night Neon, and your own). The AI weaves each mod in and removes anything that clashes, while keeping each generator's format. Apply one to all prompts (chip) or to a single card (wand menu). Mods stack and show as tags on the card.
+- Each mod is for **Images**, **Video** or **Both** (set in the mod editor): image mods show in the Mods tab, video mods (Slow Motion, Slow Push In, Orbit, Handheld, Locked Off, Faster Pacing…) in the Video tab.
 - **Tabs:** "All" plus your own tabs. Drag mods onto a tab to sort them; a mod can be in several tabs.
 - **Ratings:** 1–5 stars, with filter, sort (My Order, Rating, Name, Most Used, Recently Used) and search.
 - **Mod manager** (Settings → Quick Mods): create, edit, duplicate, delete and reorder mods, preview a mod on a current prompt ("Try on current prompt"), and **"Help me make a mod"** (describe it, the AI drafts it).
@@ -33,7 +41,7 @@ A native macOS app that looks at an image and writes prompts detailed enough to 
 
 ### Working with prompts
 - **Organize view:** Text | Organized | Highlight on each card. One AI call per prompt sorts the phrases into Subject, Wardrobe, Pose, Setting, Lighting, Camera, Style and Other. Sections can be collapsed, copied and edited.
-- **Variations** (3–5, subtle or wild), **Character Lock** (save an adult character's look and insert it anywhere), **mod strength** 1–5, a **negative-prompt library** with auto-add, a **length guard** with Shorten, **Copy as Midjourney /imagine**, an on-device **colour palette** with Use in Prompts, and **Animate This** for video targets (Veo, Kling, Grok Imagine video).
+- **Variations** (3–5, subtle or wild), **Character Lock** (save an adult character's look and insert it anywhere), **mod strength** 1–5, a **negative-prompt library** with auto-add, a **length guard** with Shorten, **Copy as Midjourney /imagine**, an on-device **colour palette** with Use in Prompts, **Add Action…** (adds an action on top of what the subject already does) and **Make Video Prompt…** (opens the Video tab with that prompt).
 
 ### Workflow
 - **Smart History folders** (Rated 8+, This Week, With Images, by mod) and collections.

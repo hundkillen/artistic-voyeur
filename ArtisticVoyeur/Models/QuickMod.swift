@@ -30,11 +30,14 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var askMode: ModAskMode = .auto
     /// The variant picked last time, offered first.
     var lastChoice: String?
+    /// Which prompts the mod is for: image prompts (Mods tab), video prompts (Video tab) or both.
+    var kind: ModKind = .image
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
-        rules: String, summary: String = "", category: String = ""
+        rules: String, summary: String = "", category: String = "", kind: ModKind = .image
     ) {
+        self.kind = kind
         self.id = id
         self.name = name
         self.icon = icon
@@ -62,6 +65,40 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         allowCustomOption = (try? c.decodeIfPresent(Bool.self, forKey: .allowCustomOption)) ?? true
         askMode = (try? c.decodeIfPresent(ModAskMode.self, forKey: .askMode)) ?? .auto
         lastChoice = try? c.decodeIfPresent(String.self, forKey: .lastChoice)
+        // Mods saved before video mods existed are image mods.
+        kind = (try? c.decodeIfPresent(ModKind.self, forKey: .kind)) ?? .image
+    }
+}
+
+// MARK: Kind
+
+/// Whether a mod is for still-image prompts, video prompts or both.
+enum ModKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case image, video, both
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .image: "Images"
+        case .video: "Video"
+        case .both: "Both"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .image: "photo"
+        case .video: "film"
+        case .both: "photo.on.rectangle"
+        }
+    }
+
+    /// Shown for (and applied to) prompts of this kind.
+    func fits(_ cards: AnalysisController.CardKind) -> Bool {
+        switch self {
+        case .both: true
+        case .image: cards == .image
+        case .video: cards == .video
+        }
     }
 }
 
@@ -180,7 +217,66 @@ struct ModIcon: View {
 // MARK: Starter mods
 
 extension QuickMod {
+    /// Starter mods for video prompts (camera moves and pacing), in a "Video" tab.
+    static var videoStarters: [QuickMod] {
+        [
+            QuickMod(
+                name: "Slow Motion", icon: "tortoise", colorName: "blue",
+                rules: """
+                Play the action in smooth slow motion (a high-frame-rate look, roughly 4× slower): describe every \
+                movement as slow, fluid and detailed, with hair, fabric, liquid or particles drifting. Keep the \
+                subject, all their actions, the setting and the camera.
+                """,
+                summary: "High-frame-rate slow motion.", category: "Video", kind: .video
+            ),
+            QuickMod(
+                name: "Slow Push In", icon: "arrow.up.forward.and.arrow.down.backward", colorName: "indigo",
+                rules: """
+                Camera: one slow, steady dolly push-in toward the subject over the whole clip, ending noticeably \
+                closer. Replace any other camera movement. Keep the subject, actions, setting and look.
+                """,
+                summary: "A slow dolly move toward the subject.", category: "Video", kind: .video
+            ),
+            QuickMod(
+                name: "Orbit", icon: "arrow.trianglehead.2.clockwise.rotate.90", colorName: "teal",
+                rules: """
+                Camera: a smooth orbit of about 90 degrees around the subject at a constant distance and height, \
+                keeping them centered. Replace any other camera movement. Keep the subject, actions and setting.
+                """,
+                summary: "The camera circles the subject.", category: "Video", kind: .video
+            ),
+            QuickMod(
+                name: "Handheld", icon: "hand.raised", colorName: "orange",
+                rules: """
+                Camera: handheld, like a documentary: subtle natural shake, small reframing and a little focus \
+                breathing, never jerky. Replace any locked-off or rig movement. Keep everything else.
+                """,
+                summary: "Documentary-style handheld camera.", category: "Video", kind: .video
+            ),
+            QuickMod(
+                name: "Locked Off", icon: "camera.metering.center.weighted", colorName: "gray",
+                rules: """
+                Camera: completely static, locked off on a tripod for the whole clip; only the subject and the \
+                scene move. Remove every camera movement. Keep everything else.
+                """,
+                summary: "A static camera; only the scene moves.", category: "Video", kind: .video
+            ),
+            QuickMod(
+                name: "Faster Pacing", icon: "hare", colorName: "red",
+                rules: """
+                Raise the pacing: quicker, more energetic movement and snappier timing, so the actions land sooner \
+                and the clip feels lively. Keep the same actions in the same order, the subject, setting and camera.
+                """,
+                summary: "Snappier, more energetic timing.", category: "Video", kind: .video
+            ),
+        ]
+    }
+
     static var defaults: [QuickMod] {
+        imageStarters + videoStarters
+    }
+
+    static var imageStarters: [QuickMod] {
         [
             QuickMod(
                 name: "Cinematic", icon: "film", colorName: "indigo",

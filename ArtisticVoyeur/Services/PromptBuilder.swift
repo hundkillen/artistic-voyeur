@@ -1253,23 +1253,61 @@ enum PromptBuilder {
         return text
     }
 
-    /// Turns a still-image prompt into a video prompt for one video target.
-    static func animateInstructions(prompt: String, target: GeneratorTarget, motion: String, camera: String,
-                                    seconds: Int, sound: Bool, tasteful: Bool) -> String {
-        """
-        Turn this still-image prompt into a video prompt for \(target.name): the SAME subject, look, setting, \
-        lighting and style, now as a \(seconds)-second continuous shot that starts from this frame.
+    /// Video tab: a still-image prompt → video prompts for the chosen video targets, with actions added ON TOP of
+    /// what the subject already does. `resolution` is the user's pick after a conflict ("" = let the AI choose).
+    static func videoFromPromptInstructions(
+        prompt: String, negative: String?, actions: [String], motion: String, camera: String, seconds: Int, sound: Bool,
+        resolution: String?, targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool, language: String
+    ) -> String {
+        var text = """
+        You are an expert prompt engineer for AI video generators. Turn this still-image prompt into a video prompt \
+        for each target below: the SAME subject, appearance, look, setting, lighting and style, now as a \
+        \(seconds)-second continuous shot that starts from this frame.
+
+        Still-image prompt:
+        \(prompt)
+        \(negative.map { "\nIts negative prompt:\n\($0)\n" } ?? "")
         Motion: \(motion)
         Camera: \(camera)
         \(sound ? "Include a short description of fitting sound (ambience, effects or music)." : "No sound description.")
-        Describe what moves, how and how fast, in present tense. Keep the motion physically plausible and the \
-        subject consistent (no morphing). Follow the target's style rules exactly:
-        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
-        Still-image prompt:
-        \(prompt)
-
-        Reply with ONLY a JSON object, no markdown: {"prompt": "<video prompt>", "negative_prompt": \(target.usesNegativePrompt ? "\"<short negative prompt>\"" : "null")}
         """
+        if actions.isEmpty {
+            text += "\n\nThe subject keeps doing what they do in the still prompt, with natural movement that fits the scene."
+        } else {
+            text += """
+
+
+            Actions to add, in this order:
+            \(actions.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+
+            Rules for the actions:
+            - Add them ON TOP of everything the subject already does or holds in the still prompt. Never replace, \
+            drop or weaken an existing action, prop or held object (for example, if they smoke and should also talk \
+            on the phone: the cigarette stays in one hand and the phone is held to the ear with the other).
+            - Work out physically which hand, arm or body part does what, and say it explicitly.
+            - Place the actions in time within the clip: overlap them when they can happen at once, otherwise put \
+            them in a natural order.
+            """
+            if let resolution {
+                text += resolution.isEmpty
+                    ? "\n- The user saw that not everything fits at once and asked you to choose the most natural way to combine the actions. Do that now and describe it clearly."
+                    : "\n- The user saw that not everything fits at once and chose this way to combine them: \(resolution). Do exactly that."
+            } else {
+                text += """
+
+                - If the actions are physically impossible together with what the subject already does, even one \
+                after another (for example both hands must stay busy the whole time), do NOT silently swap anything. \
+                Instead reply with ONLY {"conflict": "<short note>", "options": ["...", "..."]}: 2 to 3 concrete ways \
+                to combine them (each one short line), and no prompts.
+                """
+            }
+        }
+        text += """
+
+
+        Describe what moves, how and how fast, in present tense. Keep the motion physically plausible and the subject \
+        consistent from start to end (no morphing).
+        """
+        return text + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language)
     }
 }

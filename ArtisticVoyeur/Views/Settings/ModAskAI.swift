@@ -19,6 +19,7 @@ struct ModFieldChange: Identifiable, Hashable {
         add("Color", old.colorName.capitalized, new.colorName.capitalized)
         add("Summary", old.summary, new.summary)
         add("Strength", QuickMod.strengthName(old.strength), QuickMod.strengthName(new.strength))
+        add("Use for", old.kind.title, new.kind.title)
         add("Speed", old.speed?.title ?? "Default", new.speed?.title ?? "Default")
         add("Options", old.options.joined(separator: ", "), new.options.joined(separator: ", "))
         add("Ask", old.askMode.title, new.askMode.title)

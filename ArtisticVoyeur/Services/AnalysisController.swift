@@ -1343,6 +1343,7 @@ final class AnalysisController {
         Task {
             await load(.data(frames[0].data, name: frames[0].caption)).value
             guard image != nil else { return }
+            workspaceTab = .video
             analyzeVideoFrames(frames, targets: chosen, settings: settings)
         }
     }
@@ -1376,38 +1377,76 @@ final class AnalysisController {
         if isAnalyzing { pendingTargetNames = targets.map(\.name) }
     }
 
-    // MARK: Animate
+    // MARK: Video tab
 
-    /// Writes a video prompt from a card and adds (or updates) a card for that video target.
-    func animate(
-        _ cardID: PromptResult.ID, target: GeneratorTarget, motion: String, camera: String, seconds: Int, sound: Bool,
-        settings: SettingsStore, provider override: AIProviderKind? = nil
+    /// The Video tab's source card (a still prompt) and the actions to add.
+    var videoSourceID: PromptResult.ID?
+    var videoActions: [String] = [""]
+
+    /// "Make Video Prompt…" on an image card: opens the Video tab with that card as the source.
+    func startVideo(from cardID: PromptResult.ID) {
+        videoSourceID = cardID
+        workspaceTab = .video
+    }
+
+    /// Writes video prompts (one per enabled video target, or all video targets if none is enabled) from a still
+    /// prompt, with the actions added on top of what the subject already does. If they can't all happen at once,
+    /// asks how to combine them first. Existing video cards get a new version; missing ones are added.
+    func makeVideo(
+        from cardID: PromptResult.ID, actions: [String], motion: String, camera: String, seconds: Int, sound: Bool,
+        targets: [GeneratorTarget], settings: SettingsStore, resolution: String? = nil, provider override: AIProviderKind? = nil
     ) {
         guard !isBusy, let index = results.firstIndex(where: { $0.id == cardID }) else { return }
+        let video = targets.filter(\.isVideo)
+        let chosen = (video.contains(where: \.isEnabled) ? video.filter(\.isEnabled) : video)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard !chosen.isEmpty else {
+            error = PresentedError(title: "No video targets", suggestion: "Add or restore a video target (Veo, Kling…) in Settings → Targets.")
+            errorSource = .main
+            return
+        }
         results[index].commitManualEdit()
         let source = results[index]
-        let instructions = PromptBuilder.animateInstructions(prompt: source.prompt, target: target, motion: motion, camera: camera,
-                                                             seconds: seconds, sound: sound, tasteful: settings.tasteful)
+        let actions = actions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let instructions = PromptBuilder.videoFromPromptInstructions(
+            prompt: source.prompt, negative: source.negativePrompt, actions: actions, motion: motion, camera: camera,
+            seconds: seconds, sound: sound, resolution: resolution, targets: chosen, image: image,
+            tasteful: settings.tasteful, language: settings.analysisLanguage
+        )
         lastAction = .custom { [weak self] in
-            self?.animate(cardID, target: target, motion: motion, camera: camera, seconds: seconds, sound: sound, settings: settings, provider: $0)
+            self?.makeVideo(from: cardID, actions: actions, motion: motion, camera: camera, seconds: seconds, sound: sound,
+                            targets: targets, settings: settings, resolution: resolution, provider: $0)
         }
-        perform(.working("Animating for \(target.name)"), override: override, settings: settings) { [weak self] provider, _ in
-            let reply = try await provider.complete(instructions: instructions)
+        let cause = actions.isEmpty
+            ? "Video from \(source.targetName)"
+            : "Video from \(source.targetName) + " + Self.shortened(actions.joined(separator: ", "), to: 40)
+        perform(.working("Writing video prompts"), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await CallContext.$label.withValue("Make video prompt") {
+                try await provider.complete(instructions: instructions)
+            }
             try Task.checkCancellation()
-            guard let object = PromptResponseParser.jsonObject(in: reply),
-                  let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
-            else { throw ProviderError.unreadableResponse }
-            let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             guard let self else { return }
-            let cause = "Animated from \(source.targetName)"
-            if let i = self.results.firstIndex(where: { $0.targetName == target.name }) {
-                let old = self.results[i]
-                self.results[i].update(prompt: prompt, negativePrompt: negative ?? old.negativePrompt, mods: [],
-                                       cause: cause, provider: provider.kind)
-            } else {
-                var card = PromptResult(targetName: target.name, prompt: prompt, negativePrompt: negative)
-                card.record(cause: cause, provider: provider.kind)
-                self.results.append(card)
+            if resolution == nil, let object = PromptResponseParser.jsonObject(in: reply),
+               let note = (object["conflict"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                let options = PromptResponseParser.stringArray(object["options"])
+                self.pendingModQuestion = ModQuestion(
+                    modID: nil, modName: "Make Video Prompt", question: note, options: options, allowsCustom: true, lastChoice: nil
+                ) { [weak self] answer in
+                    self?.makeVideo(from: cardID, actions: actions, motion: motion, camera: camera, seconds: seconds, sound: sound,
+                                    targets: targets, settings: settings, resolution: answer ?? "")
+                }
+                return
+            }
+            let parsed = try PromptResponseParser.parse(reply, targets: chosen)
+            for card in parsed {
+                if let i = self.results.firstIndex(where: { $0.targetName == card.targetName }) {
+                    self.results[i].update(prompt: card.prompt, negativePrompt: card.negativePrompt ?? self.results[i].negativePrompt,
+                                           mods: [], cause: cause, provider: provider.kind)
+                } else {
+                    var new = card
+                    new.record(cause: cause, provider: provider.kind)
+                    self.results.append(new)
+                }
             }
         }
     }

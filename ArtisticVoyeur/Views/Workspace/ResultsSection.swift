@@ -114,7 +114,6 @@ struct ResultCardView: View {
     @State private var showingVariations = false
     @State private var showingCharacters = false
     @State private var showingMidjourney = false
-    @State private var showingAnimate = false
     @State private var showingAddAction = false
     @Environment(CharacterStore.self) private var characters
     @Environment(\.openSettings) private var openSettings
@@ -324,7 +323,6 @@ struct ResultCardView: View {
         }
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
-        .sheet(isPresented: $showingAnimate) { AnimateSheet(cardID: result.id) }
         .sheet(isPresented: $showingAddAction) { AddActionSheet(cardID: result.id) }
         .sheet(isPresented: $showingMidjourney) {
             MidjourneySheet(prompt: result.prompt, negative: result.negativePrompt,
@@ -426,7 +424,7 @@ struct ResultCardView: View {
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
             if !isVideoCard {
-                Button("Animate This…") { showingAnimate = true }
+                Button("Make Video Prompt…") { controller.startVideo(from: result.id) }
             }
             Button("Copy as Midjourney /imagine…") { showingMidjourney = true }
             Menu("Insert Character") {
@@ -452,7 +450,9 @@ struct ResultCardView: View {
                 }
                 Divider()
             }
-            let favorites = mods.mods.filter { $0.rating >= 4 }
+            let kind: AnalysisController.CardKind = isVideoCard ? .video : .image
+            let fitting = mods.mods.filter { $0.kind.fits(kind) }
+            let favorites = fitting.filter { $0.rating >= 4 }
                 .sorted { $0.rating == $1.rating ? $0.name < $1.name : $0.rating > $1.rating }
             if !favorites.isEmpty {
                 Section("Favorites") {
@@ -460,7 +460,7 @@ struct ResultCardView: View {
                 }
             }
             Section("Apply to this prompt only") {
-                ForEach(mods.mods.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { mod in
+                ForEach(fitting.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { mod in
                     modButton(mod)
                 }
             }

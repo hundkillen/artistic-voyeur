@@ -120,10 +120,28 @@ final class ModStore {
             tabs = migrated.tabs
             save()
         }
+        addVideoStartersOnce()
         minRating = UserDefaults.standard.integer(forKey: "modMinRating")
         sort = ModSort(rawValue: UserDefaults.standard.string(forKey: "modSort") ?? "") ?? .manual
         let saved = UserDefaults.standard.string(forKey: Self.selectedTabKey).flatMap(UUID.init(uuidString:))
         selectedTabID = tabs.contains { $0.id == saved } ? saved : nil
+    }
+
+    /// Libraries from before video mods get the starter video mods once, in a "Video" tab.
+    private func addVideoStartersOnce() {
+        let key = "addedVideoStarterMods"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let missing = QuickMod.videoStarters.filter { starter in !mods.contains { $0.name == starter.name } }
+        guard !missing.isEmpty else { return }
+        let added = missing.map { var m = $0; m.category = ""; return m }
+        mods.append(contentsOf: added)
+        if let t = tabs.firstIndex(where: { $0.name.caseInsensitiveCompare("Video") == .orderedSame }) {
+            tabs[t].modIDs.append(contentsOf: added.map(\.id))
+        } else {
+            tabs.append(ModTab(name: "Video", modIDs: added.map(\.id)))
+        }
+        save()
     }
 
     private func save() {
@@ -159,8 +177,9 @@ final class ModStore {
     }
 
     /// Mods for the Quick Mods bar: selected tab, star filter, search and sort applied.
-    func visibleMods(query: String = "") -> [QuickMod] {
-        arrange(search(query, in: selectedTabID))
+    func visibleMods(query: String = "", for cards: AnalysisController.CardKind? = nil) -> [QuickMod] {
+        let found = search(query, in: selectedTabID)
+        return arrange(cards.map { kind in found.filter { $0.kind.fits(kind) } } ?? found)
     }
 
     /// Applies the star filter and sort order.

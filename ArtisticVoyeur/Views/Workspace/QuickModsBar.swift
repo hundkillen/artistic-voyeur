@@ -18,7 +18,7 @@ struct QuickModsBar: View {
     @State private var query = ""
 
     var body: some View {
-        let visible = mods.visibleMods(query: query)
+        let visible = mods.visibleMods(query: query, for: scope)
         let filtersHideAll = visible.isEmpty && (mods.isFiltering || !query.isEmpty)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -151,6 +151,8 @@ struct QuickModsBar: View {
         .sheet(isPresented: $showingDraft) {
             ModDraftSheet { added in
                 if let tab = mods.selectedTabID { mods.add(added.id, to: tab) }
+                // Drafted from the Video tab: a video mod.
+                if scope == .video, let i = mods.index(of: added.id), mods.mods[i].kind == .image { mods.mods[i].kind = .video }
             }
         }
     }
