@@ -517,6 +517,9 @@ private struct ModChoicesEditor: View {
                 }
 
                 Toggle("Own field (type a variant that isn't listed)", isOn: $mod.allowCustomOption)
+                Toggle("Allow picking several (tick variants and apply them together)", isOn: $mod.allowsMultiple)
+                    // Picking several needs the picker to show, so it asks every time.
+                    .onChange(of: mod.allowsMultiple) { _, on in if on { mod.askMode = .always } }
 
                 VStack(alignment: .leading, spacing: 6) {
                     Picker("Ask", selection: $mod.askMode) {

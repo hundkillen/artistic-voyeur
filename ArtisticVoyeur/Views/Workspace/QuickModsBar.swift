@@ -180,6 +180,9 @@ struct QuickModsBar: View {
         } onChoice: { choice in
             mods.recordUse(mod.id)
             controller.apply(mod.with(choice: choice), to: scopeIDs, targets: targets.targets, settings: settings)
+        } onChoices: { choices in
+            mods.recordUse(mod.id)
+            controller.apply(mod.with(choices: choices), to: scopeIDs, targets: targets.targets, settings: settings)
         }
         .disabled(controller.isBusy)
     }
@@ -391,15 +394,18 @@ struct ModChip: View {
     var onEdit: () -> Void
     /// For "Always ask" mods: the picked variant (nil = let the AI choose).
     var onChoice: ((String?) -> Void)?
+    /// For multi-pick mods: the ticked variants ([] = let the AI choose).
+    var onChoices: (([String]) -> Void)?
     @Environment(ModStore.self) private var mods
 
     init(mod: QuickMod, tile: Bool = false, action: @escaping () -> Void, onEdit: @escaping () -> Void,
-         onChoice: ((String?) -> Void)? = nil) {
+         onChoice: ((String?) -> Void)? = nil, onChoices: (([String]) -> Void)? = nil) {
         self.mod = mod
         self.tile = tile
         self.action = action
         self.onEdit = onEdit
         self.onChoice = onChoice
+        self.onChoices = onChoices
     }
 
     /// Gallery tile (picture on top, name below) instead of a chip.
@@ -467,7 +473,8 @@ struct ModChip: View {
     private var markers: some View {
         HStack(spacing: 6) {
             if mod.hasOptions {
-                Image(systemName: "chevron.down").accessibilityLabel("Has variants")
+                Image(systemName: mod.allowsMultiple ? "chevron.down.2" : "chevron.down")
+                    .accessibilityLabel(mod.allowsMultiple ? "Pick several variants" : "Has variants")
             }
             if !mod.strengthMark.isEmpty {
                 Text(mod.strengthMark).foregroundStyle(mod.color)
@@ -493,11 +500,13 @@ struct ModChip: View {
                     .foregroundStyle(mod.color)
                 Text(mod.name)
                 if mod.hasOptions {
-                    Image(systemName: "chevron.down")
+                    Image(systemName: mod.allowsMultiple ? "chevron.down.2" : "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .help(mod.lastChoice.map { "Variants · last: \($0)" } ?? "Has variants to choose from")
-                        .accessibilityLabel("Has variants")
+                        .help(mod.allowsMultiple
+                              ? "Pick several variants" + (mod.lastChoices.isEmpty ? "" : " · last: " + mod.lastChoices.joined(separator: " + "))
+                              : mod.lastChoice.map { "Variants · last: \($0)" } ?? "Has variants to choose from")
+                        .accessibilityLabel(mod.allowsMultiple ? "Pick several variants" : "Has variants")
                 }
                 if !mod.strengthMark.isEmpty {
                     Text(mod.strengthMark)
@@ -558,7 +567,16 @@ struct ModChip: View {
                     if let choice { mods.setLastChoice(choice, for: mod.id) }
                     onChoice?(choice)
                 },
-                onCancel: { showingChoices = false }
+                onCancel: { showingChoices = false },
+                multiple: mod.allowsMultiple,
+                preselected: mod.lastChoices,
+                onPickMany: onChoices.map { pick in
+                    { choices in
+                        showingChoices = false
+                        if !choices.isEmpty { mods.setLastChoices(choices, for: mod.id) }
+                        pick(choices)
+                    }
+                }
             )
         }
         .alert("Rename mod", isPresented: $isRenaming) {

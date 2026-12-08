@@ -886,7 +886,8 @@ enum PromptBuilder {
     static func modJSON(_ mod: QuickMod) -> String {
         let object: [String: Any] = [
             "name": mod.name, "icon": mod.icon, "color": mod.colorName, "summary": mod.summary, "rules": mod.rules,
-            "options": mod.options, "allowCustomOption": mod.allowCustomOption, "askMode": mod.askMode.rawValue,
+            "options": mod.options, "allowCustomOption": mod.allowCustomOption, "allowsMultiple": mod.allowsMultiple,
+            "askMode": mod.askMode.rawValue,
             "strength": mod.strength, "speed": mod.speed?.rawValue ?? "default",
         ]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
@@ -906,6 +907,8 @@ enum PromptBuilder {
         green, yellow, orange, red, pink or gray); summary (one sentence); rules (the instructions, sent verbatim \
         to the rewriting AI); options (variants the user picks between each time; empty for an ordinary mod; \
         the rules must work for whichever is picked); allowCustomOption (offer a free-text variant too); \
+        allowsMultiple (several variants can be ticked at once and applied together; the rules must work for any \
+        combination); \
         askMode ("always" = ask which variant before applying, "auto" = ask only when needed, "never"); strength \
         (1 hint, 2 light, 3 normal, 4 strong, 5 max); speed ("default", "fastest", "fast", "balanced", "thorough").
 
@@ -923,7 +926,7 @@ enum PromptBuilder {
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"mod": {"name": "...", "icon": "...", "color": "...", "summary": "...", "rules": "...", "options": [], \
-        "allowCustomOption": true, "askMode": "auto", "strength": 3, "speed": "default"}, \
+        "allowCustomOption": true, "allowsMultiple": false, "askMode": "auto", "strength": 3, "speed": "default"}, \
         "note": "one short sentence on what you changed"}
         """
     }

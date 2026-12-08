@@ -235,6 +235,11 @@ final class ModStore {
         mods[i].lastChoice = choice
     }
 
+    func setLastChoices(_ choices: [String], for id: QuickMod.ID) {
+        guard let i = index(of: id) else { return }
+        mods[i].lastChoices = choices
+    }
+
     func setSpeed(_ speed: ResponseSpeed?, for id: QuickMod.ID) {
         guard let i = index(of: id) else { return }
         mods[i].speed = speed

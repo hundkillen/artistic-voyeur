@@ -30,6 +30,10 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var askMode: ModAskMode = .auto
     /// The variant picked last time, offered first.
     var lastChoice: String?
+    /// Several variants can be picked at once (checkboxes) and are applied together.
+    var allowsMultiple = false
+    /// The variants picked last time in a multi-pick, offered pre-ticked.
+    var lastChoices: [String] = []
     /// Which prompts the mod is for: image prompts (Mods tab), video prompts (Video tab) or both.
     var kind: ModKind = .image
 
@@ -65,6 +69,8 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         allowCustomOption = (try? c.decodeIfPresent(Bool.self, forKey: .allowCustomOption)) ?? true
         askMode = (try? c.decodeIfPresent(ModAskMode.self, forKey: .askMode)) ?? .auto
         lastChoice = try? c.decodeIfPresent(String.self, forKey: .lastChoice)
+        allowsMultiple = (try? c.decodeIfPresent(Bool.self, forKey: .allowsMultiple)) ?? false
+        lastChoices = (try? c.decodeIfPresent([String].self, forKey: .lastChoices)) ?? []
         // Mods saved before video mods existed are image mods.
         kind = (try? c.decodeIfPresent(ModKind.self, forKey: .kind)) ?? .image
     }
@@ -128,6 +134,21 @@ extension QuickMod {
 
     /// Asks before applying: an "Always" mod with options.
     var asksFirst: Bool { askMode == .always && (hasOptions || allowCustomOption) }
+
+    /// A copy with several variants decided (multi-pick). Empty = let the AI choose; one = like `with(choice:)`.
+    func with(choices: [String]) -> QuickMod {
+        var seen = Set<String>()
+        let picked = choices.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        guard picked.count > 1 else { return with(choice: picked.first) }
+        var copy = self
+        copy.askMode = .never
+        copy.rules += "\n\nSelected variants: \(picked.joined(separator: "; ")). Apply ALL of them together in one result, "
+            + "woven in naturally. If two of them truly contradict each other, keep the one that fits the image best."
+        copy.options = []
+        copy.name = "\(name) (\(picked.joined(separator: " + ")))"
+        return copy
+    }
 
     /// A copy with the variant decided: `choice` nil means "let the AI choose". It won't ask again.
     func with(choice: String?) -> QuickMod {

@@ -13,8 +13,16 @@ struct ModChoicePicker: View {
 
     /// 380 in the chip popover; the AI's questions get a wider sheet.
     var width: CGFloat = 380
+    /// Multi-pick: options are ticked, then applied together with Apply (N). [] = let the AI choose.
+    var multiple = false
+    var preselected: [String] = []
+    var onPickMany: (([String]) -> Void)?
 
     @State private var custom = ""
+    /// Ticked variants, in the order they were ticked.
+    @State private var selected: [String] = []
+    /// Your own variants typed in this time (multi-pick).
+    @State private var extra: [String] = []
     @State private var contentHeight: CGFloat = 0
     @FocusState private var customFocused: Bool
 
@@ -22,7 +30,10 @@ struct ModChoicePicker: View {
     private let maxScrollHeight: CGFloat = 460
 
     /// Sentence-long answers read better as full-width rows than as capsules.
-    private var usesRows: Bool { options.contains { $0.count > 28 } }
+    private var usesRows: Bool { shownOptions.contains { $0.count > 28 } }
+
+    private var isMulti: Bool { multiple && onPickMany != nil }
+    private var shownOptions: [String] { options + extra }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -35,19 +46,25 @@ struct ModChoicePicker: View {
 
             if allowsCustom {
                 HStack(spacing: 8) {
-                    TextField("Own…", text: $custom, prompt: Text(options.isEmpty ? "Type your answer" : "Or type your own"))
+                    TextField("Own…", text: $custom, prompt: Text(isMulti ? "Add your own" : options.isEmpty ? "Type your answer" : "Or type your own"))
                         .textFieldStyle(.roundedBorder)
                         .focused($customFocused)
                         .onSubmit(useCustom)
-                    Button("Use", action: useCustom)
-                        .buttonStyle(.glassProminent)
-                        .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if isMulti {
+                        Button("Add", action: useCustom)
+                            .buttonStyle(.glass)
+                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    } else {
+                        Button("Use", action: useCustom)
+                            .buttonStyle(.glassProminent)
+                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                 }
             }
 
             HStack {
                 Button {
-                    onPick(nil)
+                    if isMulti { onPickMany?([]) } else { onPick(nil) }
                 } label: {
                     Label("Let AI Choose", systemImage: "sparkles")
                 }
@@ -55,11 +72,23 @@ struct ModChoicePicker: View {
                 Spacer()
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
+                if isMulti {
+                    Button("Apply (\(selected.count))") { onPickMany?(selected) }
+                        .buttonStyle(.glassProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(selected.isEmpty)
+                }
             }
         }
         .padding(18)
         .frame(width: width)
-        .onAppear { if options.isEmpty { customFocused = true } }
+        .onAppear {
+            if isMulti {
+                extra = preselected.filter { !options.contains($0) }
+                selected = preselected
+            }
+            if options.isEmpty { customFocused = true }
+        }
     }
 
     private var questionAndOptions: some View {
@@ -77,15 +106,20 @@ struct ModChoicePicker: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !options.isEmpty {
+            if !shownOptions.isEmpty {
+                if isMulti {
+                    Text("Tick as many as you like; they're applied together.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 GlassEffectContainer(spacing: 6) {
                     if usesRows {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(options, id: \.self) { option in optionButton(option, row: true) }
+                            ForEach(shownOptions, id: \.self) { option in optionButton(option, row: true) }
                         }
                     } else {
                         FlowLayout(spacing: 6) {
-                            ForEach(options, id: \.self) { option in optionButton(option, row: false) }
+                            ForEach(shownOptions, id: \.self) { option in optionButton(option, row: false) }
                         }
                     }
                 }
@@ -94,28 +128,47 @@ struct ModChoicePicker: View {
     }
 
     private func optionButton(_ option: String, row: Bool) -> some View {
-        let isLast = option == lastChoice
-        return Button { onPick(option) } label: {
-            Text(option)
-                .font(.callout.weight(.medium))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: row ? .infinity : nil, alignment: .leading)
-                .padding(.horizontal, row ? 12 : 11)
-                .padding(.vertical, row ? 8 : 5)
-                .foregroundStyle(isLast ? Color.white : Color.primary)
-                .contentShape(.rect)
+        let isLast = isMulti ? selected.contains(option) : option == lastChoice
+        return Button {
+            if isMulti { toggle(option) } else { onPick(option) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if isMulti {
+                    Image(systemName: isLast ? "checkmark.circle.fill" : "circle")
+                        .imageScale(.small)
+                }
+                Text(option)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout.weight(.medium))
+            .frame(maxWidth: row ? .infinity : nil, alignment: .leading)
+            .padding(.horizontal, row ? 12 : 11)
+            .padding(.vertical, row ? 8 : 5)
+            .foregroundStyle(isLast ? Color.white : Color.primary)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .glassEffect(isLast ? .regular.tint(.accentColor).interactive() : .regular.interactive(),
                      in: row ? AnyShape(.rect(cornerRadius: 12)) : AnyShape(.capsule))
-        .help(isLast ? "Picked last time" : option)
+        .help(isMulti ? option : isLast ? "Picked last time" : option)
+        .accessibilityAddTraits(isMulti && isLast ? .isSelected : [])
+    }
+
+    private func toggle(_ option: String) {
+        if let i = selected.firstIndex(of: option) { selected.remove(at: i) } else { selected.append(option) }
     }
 
     private func useCustom() {
         let text = custom.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        onPick(text)
+        if isMulti {
+            if !shownOptions.contains(text) { extra.append(text) }
+            if !selected.contains(text) { selected.append(text) }
+            custom = ""
+        } else {
+            onPick(text)
+        }
     }
 }
 
@@ -138,7 +191,16 @@ struct ModQuestionSheet: View {
                 question.resume(answer)
             },
             onCancel: { controller.pendingModQuestion = nil },
-            width: 520
+            width: 520,
+            multiple: question.allowsMultiple,
+            preselected: question.lastChoices,
+            onPickMany: question.resumeMany.map { resume in
+                { answers in
+                    controller.pendingModQuestion = nil
+                    if let id = question.modID, !answers.isEmpty { mods.setLastChoices(answers, for: id) }
+                    resume(answers)
+                }
+            }
         )
     }
 }

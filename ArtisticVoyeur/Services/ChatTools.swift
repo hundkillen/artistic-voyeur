@@ -31,6 +31,7 @@ struct ChatTools {
             "rules": string("The full instructions the rewriting AI follows. Concrete and specific."),
             "options": strings("Variants to pick between each time (empty list for an ordinary mod)."),
             "allowCustomOption": ["type": "boolean", "description": "Offer a free-text variant too."],
+            "allowsMultiple": ["type": "boolean", "description": "Let the user tick several variants at once; they are applied together."],
             "askMode": ["type": "string", "enum": ["always", "auto", "never"], "description": "When to ask which variant."],
             "strength": ["type": "integer", "minimum": 1, "maximum": 5, "description": "1 hint, 2 light, 3 normal, 4 strong, 5 max."],
             "speed": speed,
@@ -446,6 +447,7 @@ struct ChatTools {
             if !value.isEmpty, base.options.isEmpty, a.string("askMode") == nil { mod.askMode = .always }
         }
         if let value = a.bool("allowCustomOption") { mod.allowCustomOption = value }
+        if let value = a.bool("allowsMultiple") { mod.allowsMultiple = value }
         if let value = a.string("askMode").flatMap({ ModAskMode(rawValue: $0.lowercased()) }) { mod.askMode = value }
         if let value = a.int("strength") { mod.strength = min(max(value, 1), 5) }
         if let value = a.string("speed")?.lowercased() { mod.speed = ResponseSpeed(rawValue: value) }

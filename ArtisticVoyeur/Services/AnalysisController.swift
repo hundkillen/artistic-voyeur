@@ -313,6 +313,10 @@ final class AnalysisController {
         var lastChoice: String?
         /// Called with the answer; nil means "let the AI choose".
         var resume: @MainActor (String?) -> Void
+        /// Multi-pick mods: tick several. Set together with `resumeMany` ([] = let the AI choose).
+        var allowsMultiple = false
+        var lastChoices: [String] = []
+        var resumeMany: (@MainActor ([String]) -> Void)?
     }
 
     var pendingModQuestion: ModQuestion?
@@ -726,12 +730,20 @@ final class AnalysisController {
         _ mod: QuickMod, to cardIDs: Set<PromptResult.ID>? = nil, targets: [GeneratorTarget], settings: SettingsStore
     ) {
         guard mod.asksFirst else { apply(mod, to: cardIDs, targets: targets, settings: settings); return }
-        pendingModQuestion = ModQuestion(
+        var question = ModQuestion(
             modID: mod.id, modName: mod.name, question: "Which \(mod.name)?", options: mod.options,
             allowsCustom: mod.allowCustomOption, lastChoice: mod.lastChoice
         ) { [weak self] answer in
             self?.apply(mod.with(choice: answer), to: cardIDs, targets: targets, settings: settings)
         }
+        if mod.allowsMultiple {
+            question.allowsMultiple = true
+            question.lastChoices = mod.lastChoices
+            question.resumeMany = { [weak self] answers in
+                self?.apply(mod.with(choices: answers), to: cardIDs, targets: targets, settings: settings)
+            }
+        }
+        pendingModQuestion = question
     }
 
     /// Applies a stack, asking first (in order) for every "Always ask" mod in it.
@@ -743,7 +755,7 @@ final class AnalysisController {
             return
         }
         let mod = stack[i]
-        pendingModQuestion = ModQuestion(
+        var question = ModQuestion(
             modID: mod.id, modName: mod.name, question: "Which \(mod.name)?", options: mod.options,
             allowsCustom: mod.allowCustomOption, lastChoice: mod.lastChoice
         ) { [weak self] answer in
@@ -751,6 +763,16 @@ final class AnalysisController {
             next[i] = mod.with(choice: answer)
             self?.applyStackAsking(next, to: cardIDs, targets: targets, settings: settings)
         }
+        if mod.allowsMultiple {
+            question.allowsMultiple = true
+            question.lastChoices = mod.lastChoices
+            question.resumeMany = { [weak self] answers in
+                var next = stack
+                next[i] = mod.with(choices: answers)
+                self?.applyStackAsking(next, to: cardIDs, targets: targets, settings: settings)
+            }
+        }
+        pendingModQuestion = question
     }
 
     /// Turns the AI's question into a picker; the answer re-runs the same job (no more questions).
