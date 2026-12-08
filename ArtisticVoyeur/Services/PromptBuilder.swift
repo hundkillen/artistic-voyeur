@@ -356,6 +356,11 @@ enum PromptBuilder {
         - Apply the change naturally and completely, and remove or replace anything that conflicts with it.
         - Keep everything else as it is, including the level of detail.
         - Keep each prompt in its target's format and style rules (parameters such as --ar, weights, negative prompts).
+        If the message asks the subject to ALSO do something (add an action), add it on top of everything they \
+        already do: never replace or drop an existing action, prop or held object, say explicitly which hand or \
+        body part does what, and in video prompts place the actions in time (overlapping or in a natural order). \
+        If it can't physically all happen at once, change nothing and instead ask, offering 2 or 3 short ways to \
+        combine them.
         If the message is a question or small talk, answer it and change nothing.
         Write "reply" in the same language as the user's new message. Write prompts and negative prompts in \
         \(Languages.promptName(language)), whatever language the user writes in.
@@ -1199,6 +1204,53 @@ enum PromptBuilder {
 
         \(jsonFormat)
         """
+    }
+
+    /// "Add Action…": the subject does something MORE, on top of everything they already do.
+    /// `resolution` is the user's pick after a conflict ("let the AI choose" = empty string).
+    static func addActionInstructions(prompt: String, negative: String?, target: GeneratorTarget, action: String,
+                                      resolution: String?, tasteful: Bool) -> String {
+        let video = target.isVideo
+        var text = """
+        You edit prompts for AI \(video ? "video" : "image") generators. ADD this action to what the subject does:
+        \"\"\"
+        \(action.trimmingCharacters(in: .whitespacesAndNewlines))
+        \"\"\"
+
+        Rules:
+        - Add the action ON TOP of everything the subject already does. Never replace, drop or weaken an existing \
+        action, prop or held object (for example, if they smoke and should also talk on the phone: the cigarette \
+        stays in one hand and the phone is held to the ear with the other).
+        - Work out physically which hand, arm or body part does what, and say it explicitly in the prompt.
+        - Keep everything else exactly as it is: subject, appearance, pose and orientation, limb crossings, the \
+        visible and hidden sides of hands and feet, camera, lighting, style, format and parameters. Change only \
+        what the new action needs, and keep the negative prompt unless something in it now contradicts the prompt.
+        \(video ? "- This is a video prompt: place the actions in time. Overlap them when they can happen at once, otherwise put them in a natural order, and keep the clip's length." : "- This is a still image: show the actions happening at the same moment.")
+        - Follow the target's style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+        """
+        if let resolution {
+            text += resolution.isEmpty
+                ? "\n- The user saw that not everything fits at once and asked you to choose the most natural way to combine the actions. Do that now and describe it clearly."
+                : "\n- The user saw that not everything fits at once and chose this way to combine them: \(resolution). Do exactly that."
+        } else {
+            text += """
+
+            - If the action is physically impossible together with what the subject already does (for example both \
+            hands are already busy), do NOT silently swap anything. Instead reply with a short note and 2 to 3 \
+            concrete ways to combine them (each one short line), and no prompt.
+            """
+        }
+        text += """
+        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        Current prompt:
+        \(prompt)
+        \(negative.map { "\nCurrent negative prompt:\n\($0)" } ?? "")
+
+        Reply with ONLY a JSON object, no markdown. Either
+        {"prompt": "<full new prompt>", "negative_prompt": \(negative == nil ? "null" : "\"<full negative prompt>\"")}
+        or, only when it can't all be done at once, {"conflict": "<short note>", "options": ["...", "..."]}
+        """
+        return text
     }
 
     /// Turns a still-image prompt into a video prompt for one video target.

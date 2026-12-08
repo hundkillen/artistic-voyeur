@@ -96,6 +96,7 @@ struct ResultCardView: View {
     @State private var showingCharacters = false
     @State private var showingMidjourney = false
     @State private var showingAnimate = false
+    @State private var showingAddAction = false
     @Environment(CharacterStore.self) private var characters
     @Environment(\.openSettings) private var openSettings
     @State private var isAddingResult = false
@@ -305,6 +306,7 @@ struct ResultCardView: View {
         .sheet(isPresented: $showingCamera) { CameraSheet(cardID: result.id) }
         .sheet(isPresented: $showingVariations) { VariationsSheet(cardID: result.id) }
         .sheet(isPresented: $showingAnimate) { AnimateSheet(cardID: result.id) }
+        .sheet(isPresented: $showingAddAction) { AddActionSheet(cardID: result.id) }
         .sheet(isPresented: $showingMidjourney) {
             MidjourneySheet(prompt: result.prompt, negative: result.negativePrompt,
                             aspect: controller.image.map { $0.aspectRatio.description })
@@ -401,6 +403,7 @@ struct ResultCardView: View {
 
     private var modsMenu: some View {
         Menu {
+            Button("Add Action…") { showingAddAction = true }
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
             if !isVideoCard {

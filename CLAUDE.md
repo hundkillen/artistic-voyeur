@@ -92,3 +92,8 @@ Key types and flows:
 - **Ask AI** in `ModEditorForm` (`ModAskAIBar`): `controller.reviseMod` → `PromptResponseParser.parseModRevision` (keeps id/rating/use count), diff preview (`ModFieldChange`, `ModChangesList`), Apply = one ChangeLog step.
 - **Tool calling**: `VisionProvider.send(instructions:images:tools:handler:)` loops up to `ToolSpec.maxRounds`. Claude: sends the whole assistant content back plus `tool_result` blocks. OpenAI/xAI Responses: `function_call` → `function_call_output` with `previous_response_id` (OpenAI tools get `strict: false`).
 - **ChatTools**: reading tools answer at once; change tools only create `ChatProposal`s (stored on the assistant `ChatMessage`) shown as cards with Apply/Cancel, then Undo/Redo. Applying goes through `ChatTools.apply` → ChangeLog. There are deliberately no tools for content guardrails, API keys or the analysis guidance. Mod and character proposals pass `checkContent` / `checkCharacter` (adults only).
+
+## Video prompts and Add Action
+
+- **Make Video Prompt** (Style sheet): picked frames in grid order → `makeVideoPrompts` loads the first frame as the image, one call (`PromptBuilder.videoFramesInstructions` + lockedSection) → prompts for enabled video targets. Frames come from `VideoFrames.extract` (AVFoundation, on device).
+- **Add Action…** (card menu, `AddActionSheet` → `controller.addAction`): the action is added on top of everything the subject does (nothing replaced, hands stated, video actions placed in time). If it can't all happen at once the model returns `{"conflict", "options"}` and the app asks via `pendingModQuestion`; the answer re-runs with `resolution`. Tom follows the same rule in chat (in `chatInstructions`).

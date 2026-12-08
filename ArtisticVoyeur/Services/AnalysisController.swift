@@ -1374,6 +1374,53 @@ final class AnalysisController {
         }
     }
 
+    // MARK: Add action
+
+    /// Adds an action on top of what the subject already does. If it can't all happen at once, asks which way
+    /// to combine them (nothing changes until then). One new timeline version.
+    func addAction(
+        _ action: String, to cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore,
+        resolution: String? = nil, provider override: AIProviderKind? = nil
+    ) {
+        let action = action.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !action.isEmpty, !isBusy, let index = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[index].commitManualEdit()
+        let card = results[index]
+        let target = Self.target(for: card, in: targets)
+        let instructions = PromptBuilder.addActionInstructions(
+            prompt: card.prompt, negative: card.negativePrompt, target: target, action: action,
+            resolution: resolution, tasteful: settings.tasteful
+        )
+        lastAction = .custom { [weak self] in
+            self?.addAction(action, to: cardID, targets: targets, settings: settings, resolution: resolution, provider: $0)
+        }
+        let cause = "Added action: " + Self.shortened(action, to: 40)
+        perform(.mod(name: "Add Action", cardIDs: [cardID]), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await CallContext.$label.withValue("Add action") {
+                try await provider.complete(instructions: instructions)
+            }
+            try Task.checkCancellation()
+            guard let object = PromptResponseParser.jsonObject(in: reply) else { throw PromptResponseParser.unreadable(reply) }
+            guard let self else { return }
+            if resolution == nil, let note = (object["conflict"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                let options = PromptResponseParser.stringArray(object["options"])
+                self.pendingModQuestion = ModQuestion(
+                    modID: nil, modName: "Add Action", question: note, options: options, allowsCustom: true, lastChoice: nil
+                ) { [weak self] answer in
+                    self?.addAction(action, to: cardID, targets: targets, settings: settings, resolution: answer ?? "")
+                }
+                return
+            }
+            guard let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+            else { throw PromptResponseParser.unreadable(reply) }
+            guard let i = self.results.firstIndex(where: { $0.id == cardID }) else { return }
+            let old = self.results[i]
+            let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? old.negativePrompt
+            self.results[i].update(prompt: prompt, negativePrompt: negative, mods: old.appliedMods,
+                                   cause: cause, provider: provider.kind)
+        }
+    }
+
     // MARK: Length guard
 
     /// Rewrites a card's prompt to fit its target's word limit (a new version).
