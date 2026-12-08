@@ -132,7 +132,7 @@ struct QuickModsBar: View {
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Make a mod from the shared look of 3 to 10 images: from web pages, files or History")
+                    .help("Make a mod from the shared look of 3 to 20 images: from web pages, files or History")
 
                     Button {
                         edit(nil)

@@ -5,7 +5,7 @@ Adds two items to Chrome's right-click menu:
 - **Analyze in Artistic Voyeur** (on images): the app downloads the image and analyzes it with your
   current targets.
 - **Send Page Images to Artistic Voyeur** (anywhere on a page): sends the addresses of the page's larger
-  images to the app, which opens **Make a Style from Images** so you can pick 3–10 of them and turn their
+  images to the app, which opens **Make a Style from Images** so you can pick 3–20 of them and turn their
   shared look into a Quick Mod.
 
 ## Install (once)

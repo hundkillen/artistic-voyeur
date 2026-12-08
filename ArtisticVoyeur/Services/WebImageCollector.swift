@@ -6,17 +6,7 @@ import ImageIO
 /// Only the pages given are fetched (no crawling, no following links), each page's robots.txt is
 /// respected, and logged-in pages aren't supported: requests carry no cookies.
 enum WebImageCollector {
-    /// What one page gave.
-    struct PageResult: Sendable {
-        var page: URL
-        var imageURLs: [URL]
-        /// Set when the page wasn't read; shown to the user.
-        var note: String?
-    }
-
     static let userAgent = "ArtisticVoyeur/1.0 (Macintosh; style reference collector)"
-    /// Most images taken from one page.
-    static let perPageLimit = 80
 
     /// Turns pasted text (URLs separated by spaces, commas or new lines) into web addresses.
     static func pageURLs(in text: String) -> [URL] {
@@ -35,20 +25,19 @@ enum WebImageCollector {
 
     // MARK: Pages
 
-    static func collect(from page: URL) async -> PageResult {
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.finishTasksAndInvalidate() }
-        // Tumblr blogs list their photos through a public read API; the HTML is often script-built.
-        var source = page
-        if let host = page.host()?.lowercased(), host.hasSuffix(".tumblr.com"), host != "www.tumblr.com",
-           var components = URLComponents(string: "https://\(host)/api/read/json") {
-            components.queryItems = [URLQueryItem(name: "num", value: "50"), URLQueryItem(name: "type", value: "photo")]
-            source = components.url ?? page
-        }
+    /// What reading one page gave: its images, and (for following links) the gallery's sub-pages and next page.
+    struct ReadPage: Sendable {
+        var imageURLs: [URL] = []
+        var links: [URL] = []
+        var next: URL?
+        /// Tumblr: how many photo posts the blog has, when it says.
+        var total: Int?
+        /// Set when the page wasn't read; shown to the user.
+        var note: String?
+    }
 
-        if await !RobotsRules.allows(source, session: session) {
-            return PageResult(page: page, imageURLs: [], note: "The site's robots.txt asks apps like this not to read that page, so it was skipped. Save the images yourself and drop them here instead.")
-        }
+    /// Reads one page (no cookies) and finds its images. `tumblr` reads a Tumblr read-API reply instead of HTML.
+    static func read(_ source: URL, tumblr: Bool, session: URLSession) async -> ReadPage {
         do {
             var request = URLRequest(url: source, timeoutInterval: 20)
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -58,19 +47,121 @@ enum WebImageCollector {
             if let http = response as? HTTPURLResponse {
                 switch http.statusCode {
                 case 200..<300: break
-                case 401, 403: return PageResult(page: page, imageURLs: [], note: "The page needs a login or blocks apps (\(http.statusCode)). Logged-in sites aren't supported yet.")
-                case 404: return PageResult(page: page, imageURLs: [], note: "The page wasn't found (404).")
-                default: return PageResult(page: page, imageURLs: [], note: "The site answered with an error (\(http.statusCode)).")
+                case 401, 403: return ReadPage(note: "The page needs a login or blocks apps (\(http.statusCode)). Logged-in sites aren't supported yet.")
+                case 404: return ReadPage(note: "The page wasn't found (404).")
+                default: return ReadPage(note: "The site answered with an error (\(http.statusCode)).")
                 }
             }
-            guard data.count < 15_000_000 else { return PageResult(page: page, imageURLs: [], note: "The page is too large to read.") }
+            guard data.count < 15_000_000 else { return ReadPage(note: "The page is too large to read.") }
             let text = String(decoding: data, as: UTF8.self)
+            if tumblr {
+                let (urls, total) = tumblrPhotos(in: text)
+                return ReadPage(imageURLs: urls, total: total)
+            }
             let base = response.url ?? source
-            let found = source == page ? imageURLs(inHTML: text, base: base) : tumblrImageURLs(in: text)
-            let images = Array(found.prefix(perPageLimit))
-            return PageResult(page: page, imageURLs: images, note: images.isEmpty ? "No images were found in the page's HTML. Some galleries build their images with scripts; the Chrome extension can send those instead." : nil)
+            return ReadPage(imageURLs: imageURLs(inHTML: text, base: base),
+                            links: galleryLinks(inHTML: text, base: base),
+                            next: nextPage(inHTML: text, base: base))
+        } catch is CancellationError {
+            return ReadPage()
         } catch {
-            return PageResult(page: page, imageURLs: [], note: "Couldn't open the page: \(error.localizedDescription)")
+            if (error as? URLError)?.code == .cancelled { return ReadPage() }
+            return ReadPage(note: "Couldn't open the page: \(error.localizedDescription)")
+        }
+    }
+
+    /// The Tumblr read API for a blog page (`name.tumblr.com`), nil for other sites.
+    static func tumblrAPI(for page: URL, start: Int) -> URL? {
+        guard let host = page.host()?.lowercased(), host.hasSuffix(".tumblr.com"), host != "www.tumblr.com",
+              var components = URLComponents(string: "https://\(host)/api/read/json")
+        else { return nil }
+        components.queryItems = [URLQueryItem(name: "num", value: "\(tumblrPageSize)"), URLQueryItem(name: "type", value: "photo"),
+                                 URLQueryItem(name: "start", value: "\(start)")]
+        return components.url
+    }
+
+    static let tumblrPageSize = 50
+
+    // MARK: Following links
+
+    /// Same-site pages a gallery links to through its pictures (a thumbnail wrapped in a link to its own page).
+    /// Links straight to image files are images, not pages, and account, cart, legal and feed pages are skipped.
+    static func galleryLinks(inHTML html: String, base: URL) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for (tag, inner) in anchors(in: html) {
+            let lowered = inner.lowercased()
+            guard lowered.contains("<img") || lowered.contains("<picture") || lowered.contains("background-image"),
+                  let href = attributes(of: tag)["href"],
+                  let url = sameSitePage(href, base: base),
+                  seen.insert(url.absoluteString).inserted
+            else { continue }
+            result.append(url)
+        }
+        return result
+    }
+
+    /// The gallery's next page: `rel="next"`, or a link that says Next, Older, Nästa, › or ».
+    static func nextPage(inHTML html: String, base: URL) -> URL? {
+        for tag in matches(#"<link\b[^>]*>"#, in: html) {
+            let attributes = attributes(of: tag)
+            if attributes["rel"]?.lowercased().split(separator: " ").contains("next") == true,
+               let href = attributes["href"], let url = sameSitePage(href, base: base) { return url }
+        }
+        let words: Set<String> = ["next", "next page", "next »", "next ›", "next →", "older", "older posts", "older entries",
+                                  "nästa", "nästa sida", "weiter", "suivant", "siguiente", "›", "»", "→", "next>", ">"]
+        for (tag, inner) in anchors(in: html) {
+            let attributes = attributes(of: tag)
+            guard let href = attributes["href"] else { continue }
+            let rel = attributes["rel"]?.lowercased().split(separator: " ") ?? []
+            let label = (attributes["aria-label"] ?? "").lowercased()
+            let classes = (attributes["class"] ?? "").lowercased()
+            let text = decodeEntities(inner.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression))
+                .replacingOccurrences(of: "&raquo;", with: "»").replacingOccurrences(of: "&rsaquo;", with: "›")
+                .replacingOccurrences(of: "&rarr;", with: "→").replacingOccurrences(of: "&gt;", with: ">")
+                .replacingOccurrences(of: "&nbsp;", with: " ")
+                .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ").lowercased()
+            let isNext = rel.contains("next") || words.contains(text) || label == "next" || label == "next page"
+                || classes.split(separator: " ").contains { ["next", "pagination-next", "page-next", "nextpostslink", "next-page"].contains($0) }
+            if isNext, let url = sameSitePage(href, base: base) { return url }
+        }
+        return nil
+    }
+
+    /// `href` as a page on the same site as `base` (www. ignored), without its #fragment; nil for images,
+    /// files, other sites and pages that never hold a gallery's pictures.
+    static func sameSitePage(_ href: String, base: URL) -> URL? {
+        let value = decodeEntities(href).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.hasPrefix("#"), !value.lowercased().hasPrefix("javascript:"), !value.lowercased().hasPrefix("mailto:"),
+              let resolved = URL(string: value, relativeTo: base)?.absoluteURL,
+              var components = URLComponents(url: resolved, resolvingAgainstBaseURL: false),
+              ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
+              siteName(components.host) == siteName(base.host()), siteName(components.host) != nil
+        else { return nil }
+        components.fragment = nil
+        guard let url = components.url, !isImagePath(url.absoluteString) else { return nil }
+        let path = url.path().lowercased()
+        let fileTypes = [".pdf", ".zip", ".mp4", ".mov", ".webm", ".mp3", ".xml", ".rss", ".json", ".css", ".js"]
+        if fileTypes.contains(where: { path.hasSuffix($0) }) { return nil }
+        let skipped = ["login", "log-in", "signin", "sign-in", "signup", "sign-up", "register", "account", "cart", "checkout",
+                       "privacy", "terms", "cookie", "contact", "feed", "rss", "wp-admin", "wp-login.php", "share", "logout"]
+        let pieces = path.split(separator: "/").map(String.init)
+        if pieces.contains(where: { skipped.contains($0) }) { return nil }
+        return url
+    }
+
+    private static func siteName(_ host: String?) -> String? {
+        guard var host = host?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
+    }
+
+    /// Every `<a …>…</a>`: the opening tag and what's inside.
+    private static func anchors(in html: String) -> [(tag: String, inner: String)] {
+        guard let regex = try? NSRegularExpression(pattern: #"(<a\b[^>]*>)(.*?)</a\s*>"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
+        return regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { match in
+            guard let tag = Range(match.range(at: 1), in: html), let inner = Range(match.range(at: 2), in: html) else { return nil }
+            return (String(html[tag]), String(html[inner]))
         }
     }
 
@@ -119,13 +210,15 @@ enum WebImageCollector {
         }
     }
 
-    /// Photos in a Tumblr read-API reply (`var tumblr_api_read = {...};`), largest size of each.
-    static func tumblrImageURLs(in text: String) -> [URL] {
+    /// Photos in a Tumblr read-API reply (`var tumblr_api_read = {...};`), largest size of each, and how many
+    /// photo posts the blog has (`posts-total`) when it says.
+    static func tumblrPhotos(in text: String) -> (urls: [URL], total: Int?) {
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
               let data = String(text[start...end]).data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let posts = object["posts"] as? [[String: Any]]
-        else { return [] }
+        else { return ([], nil) }
+        let total = (object["posts-total"] as? Int) ?? (object["posts-total"] as? String).flatMap { Int($0) }
         func best(_ item: [String: Any]) -> String? {
             for size in ["1280", "500", "400", "250"] { if let url = item["photo-url-\(size)"] as? String { return url } }
             return nil
@@ -139,7 +232,7 @@ enum WebImageCollector {
             }
         }
         var seen = Set<String>()
-        return urls.compactMap { URL(string: $0) }.filter { seen.insert($0.absoluteString).inserted }
+        return (urls.compactMap { URL(string: $0) }.filter { seen.insert($0.absoluteString).inserted }, total)
     }
 
     static func largest(inSrcset set: String) -> String? {
@@ -158,7 +251,7 @@ enum WebImageCollector {
         return best?.url
     }
 
-    private static func isImagePath(_ value: String) -> Bool {
+    static func isImagePath(_ value: String) -> Bool {
         let path = (URL(string: value)?.path() ?? value).lowercased()
         return [".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".gif"].contains { path.hasSuffix($0) }
     }
@@ -217,6 +310,29 @@ enum WebImageCollector {
         var thumbnail: Data
         var pixelWidth: Int
         var pixelHeight: Int
+        /// Where the image was saved (then `data` is left empty), when a folder was given.
+        var file: URL?
+    }
+
+    /// The longest side kept of a downloaded image: what's sent to the AI anyway.
+    static let keptSide = 1024
+
+    /// Downloads one image, shrunk to `keptSide` and, with a folder, saved there instead of kept in memory;
+    /// nil when it isn't an image or is smaller than `minSide` on its long side.
+    static func download(_ url: URL, minSide: Int = 200, saveIn folder: URL?) async -> Downloaded? {
+        guard var downloaded = await download(url, minSide: minSide) else { return nil }
+        if max(downloaded.pixelWidth, downloaded.pixelHeight) > keptSide,
+           let smaller = ImageProcessor.encoded(downloaded.data, maxSide: keptSide) {
+            downloaded.data = smaller.data
+        }
+        if let folder {
+            let file = folder.appending(path: "\(UUID().uuidString).img")
+            if (try? downloaded.data.write(to: file)) != nil {
+                downloaded.file = file
+                downloaded.data = Data()
+            }
+        }
+        return downloaded
     }
 
     /// Downloads one image; nil when it isn't an image or is smaller than `minSide` on its long side.
@@ -247,19 +363,32 @@ enum WebImageCollector {
 /// A small robots.txt reader: the rules for our user agent (or `*`), longest match wins, `*` and `$` supported.
 enum RobotsRules {
     static func allows(_ url: URL, session: URLSession) async -> Bool {
-        guard let scheme = url.scheme, let host = url.host(),
-              let robotsURL = URL(string: "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")/robots.txt")
-        else { return true }
+        allows(url, robots: await text(for: url, session: session))
+    }
+
+    /// The site's robots.txt, "" when there is none (or it can't be reached): then everything is allowed.
+    static func text(for url: URL, session: URLSession) async -> String {
+        guard let robotsURL = robotsURL(for: url) else { return "" }
         var request = URLRequest(url: robotsURL, timeoutInterval: 10)
         request.setValue(WebImageCollector.userAgent, forHTTPHeaderField: "User-Agent")
         request.httpShouldHandleCookies = false
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-        else { return true } // no robots.txt (or unreachable): allowed
+        else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func robotsURL(for url: URL) -> URL? {
+        guard let scheme = url.scheme, let host = url.host() else { return nil }
+        return URL(string: "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")/robots.txt")
+    }
+
+    static func allows(_ url: URL, robots: String) -> Bool {
+        guard !robots.isEmpty else { return true }
         var path = url.path(percentEncoded: true)
         if path.isEmpty { path = "/" }
         if let query = url.query(percentEncoded: true) { path += "?" + query }
-        return allows(path: path, robots: String(decoding: data, as: UTF8.self), agent: "artisticvoyeur")
+        return allows(path: path, robots: robots, agent: "artisticvoyeur")
     }
 
     static func allows(path: String, robots: String, agent: String) -> Bool {
@@ -318,5 +447,114 @@ enum RobotsRules {
             return index == path.endIndex || path.hasSuffix(last)
         }
         return true
+    }
+}
+
+/// Walks the pages of one pasted address for "Make a Style from Images", one page per `next()`:
+/// - Tumblr blogs: the public read API, 50 photo posts at a time, through the whole archive.
+/// - Other sites: the page itself and, with `followLinks`, the pages its pictures link to (one step deep, same
+///   site only) and its next pages, which are walked the same way.
+/// Every page's robots.txt is checked, there's a short pause between requests and no cookies are sent.
+/// The caller decides when to stop (enough images, or Stop).
+@MainActor
+final class PageWalker {
+    struct Step {
+        var page: URL
+        /// 0 for the pasted page and its next pages, 1 for pages its pictures link to.
+        var depth: Int
+        var imageURLs: [URL]
+        var note: String?
+    }
+
+    let start: URL
+    let followLinks: Bool
+    /// Between two requests to a site.
+    static let pause: Duration = .milliseconds(600)
+    /// A safety stop for endless galleries.
+    static let maxRequests = 2_000
+
+    private let session = URLSession(configuration: .ephemeral)
+    private var queue: [(url: URL, depth: Int)]
+    private var visitedPages: Set<String> = []
+    private var visitedLinked: Set<String> = []
+    private var robots: [String: String] = [:]
+    private var tumblrOffset: Int?
+    private var tumblrDone = false
+    private(set) var requests = 0
+
+    static let robotsNote = "The site's robots.txt asks apps like this not to read that page, so it was skipped. Save the images yourself and drop them here instead."
+    static let noImagesNote = "No images were found in the page's HTML. Some galleries build their images with scripts; the Chrome extension can send those instead."
+
+    init(start: URL, followLinks: Bool) {
+        self.start = start
+        self.followLinks = followLinks
+        queue = [(start, 0)]
+        if WebImageCollector.tumblrAPI(for: start, start: 0) != nil { tumblrOffset = 0 }
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    /// The next page read, or nil when there are no more.
+    func next() async -> Step? {
+        if let offset = tumblrOffset { return await nextTumblr(from: offset) }
+        while !queue.isEmpty, requests < Self.maxRequests, !Task.isCancelled {
+            let (url, depth) = queue.removeFirst()
+            let key = url.absoluteString
+            if depth == 0 {
+                guard visitedPages.insert(key).inserted else { continue }
+            } else {
+                guard !visitedPages.contains(key), visitedLinked.insert(key).inserted else { continue }
+            }
+            guard await allowed(url) else { return Step(page: url, depth: depth, imageURLs: [], note: Self.robotsNote) }
+            await pauseIfNeeded()
+            guard !Task.isCancelled else { return nil }
+            let read = await WebImageCollector.read(url, tumblr: false, session: session)
+            requests += 1
+            if followLinks, depth == 0 {
+                // This page's picture pages first, then its next page.
+                let linked = read.links.filter { !visitedLinked.contains($0.absoluteString) && !visitedPages.contains($0.absoluteString) }
+                queue = linked.map { ($0, 1) } + queue
+                if let next = read.next, !visitedPages.contains(next.absoluteString) { queue.append((next, 0)) }
+            }
+            let note = read.note ?? (read.imageURLs.isEmpty && url == start ? Self.noImagesNote : nil)
+            return Step(page: url, depth: depth, imageURLs: read.imageURLs, note: note)
+        }
+        return nil
+    }
+
+    private func nextTumblr(from offset: Int) async -> Step? {
+        guard !tumblrDone, !Task.isCancelled, requests < Self.maxRequests,
+              let api = WebImageCollector.tumblrAPI(for: start, start: offset)
+        else { return nil }
+        guard await allowed(api) else {
+            tumblrDone = true
+            return Step(page: start, depth: 0, imageURLs: [], note: Self.robotsNote)
+        }
+        await pauseIfNeeded()
+        guard !Task.isCancelled else { return nil }
+        let read = await WebImageCollector.read(api, tumblr: true, session: session)
+        requests += 1
+        let nextOffset = offset + WebImageCollector.tumblrPageSize
+        if read.note != nil || read.imageURLs.isEmpty || (read.total.map { nextOffset >= $0 } ?? false) {
+            tumblrDone = true
+        } else {
+            tumblrOffset = nextOffset
+        }
+        let note = read.note ?? (offset == 0 && read.imageURLs.isEmpty ? "No photo posts were found on this blog." : nil)
+        return Step(page: start, depth: 0, imageURLs: read.imageURLs, note: note)
+    }
+
+    private func allowed(_ url: URL) async -> Bool {
+        guard let robotsURL = RobotsRules.robotsURL(for: url) else { return true }
+        let key = robotsURL.absoluteString
+        if robots[key] == nil {
+            robots[key] = await RobotsRules.text(for: url, session: session)
+        }
+        return RobotsRules.allows(url, robots: robots[key] ?? "")
+    }
+
+    private func pauseIfNeeded() async {
+        guard requests > 0 else { return }
+        try? await Task.sleep(for: Self.pause)
     }
 }

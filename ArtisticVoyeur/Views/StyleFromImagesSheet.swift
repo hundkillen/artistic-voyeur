@@ -13,17 +13,38 @@ struct StyleSeed: Identifiable {
     var forVideo = false
 }
 
-/// One image the user can pick.
+/// One image the user can pick. Fetched web images wait in a temporary folder instead of memory, so a
+/// fetch can be as large as you like.
 struct StyleCandidate: Identifiable {
     let id = UUID()
     let key: String
-    let data: Data
+    private let memory: Data?
+    let file: URL?
     let thumbnail: NSImage
     let origin: String
     let pixelSize: String
+
+    init(key: String, data: Data, thumbnail: NSImage, origin: String, pixelSize: String) {
+        self.key = key; memory = data; file = nil
+        self.thumbnail = thumbnail; self.origin = origin; self.pixelSize = pixelSize
+    }
+
+    init(key: String, file: URL, thumbnail: NSImage, origin: String, pixelSize: String) {
+        self.key = key; memory = nil; self.file = file
+        self.thumbnail = thumbnail; self.origin = origin; self.pixelSize = pixelSize
+    }
+
+    var data: Data { memory ?? file.flatMap { try? Data(contentsOf: $0) } ?? Data() }
 }
 
-/// "Make a Style from Images": collect images (pages, files, History, the browser), pick 3–10 that share a
+/// How far a Fetch Images run has come.
+struct StyleFetchProgress {
+    var limit: Int?
+    var pages = 0
+    var images = 0
+}
+
+/// "Make a Style from Images": collect images (pages, files, History, the browser), pick 3–20 that share a
 /// look, choose what to capture, and one AI call drafts a Quick Mod to review and save.
 struct StyleFromImagesSheet: View {
     let seed: StyleSeed
@@ -37,7 +58,8 @@ struct StyleFromImagesSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let minimumPicks = 3
-    static let maximumPicks = 10
+    static let maximumPicks = 20
+    /// Most images read from added folders (web fetches have their own count).
     static let candidateLimit = 240
 
     @State private var candidates: [StyleCandidate] = []
@@ -53,6 +75,12 @@ struct StyleFromImagesSheet: View {
     @State private var errorText: String?
     @State private var didStart = false
     @AppStorage(VideoFrames.frameCountKey) private var frameCount = 8
+    @AppStorage("styleFetchLimit") private var fetchLimit = 80
+    @AppStorage("styleFetchAll") private var fetchAll = false
+    @AppStorage("styleFollowLinks") private var followLinks = false
+    @State private var fetchTask: Task<Void, Never>?
+    @State private var fetchProgress: StyleFetchProgress?
+    @State private var downloadFolder: URL?
 
     private var canDraft: Bool {
         (Self.minimumPicks...Self.maximumPicks).contains(picked.count) && !aspects.isEmpty && !isDrafting
@@ -63,6 +91,7 @@ struct StyleFromImagesSheet: View {
             header
             if draft == nil {
                 sourceBar
+                fetchOptions
                 notesList
                 grid
                 aspectRow
@@ -81,6 +110,10 @@ struct StyleFromImagesSheet: View {
             guard !didStart else { return }
             didStart = true
             await start()
+        }
+        .onDisappear {
+            fetchTask?.cancel()
+            if let downloadFolder { try? FileManager.default.removeItem(at: downloadFolder) }
         }
     }
 
@@ -113,9 +146,15 @@ struct StyleFromImagesSheet: View {
                 .padding(.vertical, 9)
                 .glassEffect(.regular, in: .rect(cornerRadius: 14))
 
-                Button("Fetch Images", systemImage: "arrow.down.circle", action: fetchPages)
-                    .buttonStyle(.glassProminent)
-                    .disabled(WebImageCollector.pageURLs(in: urlText).isEmpty || loading > 0)
+                if fetchTask != nil {
+                    Button("Stop", systemImage: "stop.circle") { fetchTask?.cancel() }
+                        .buttonStyle(.glass)
+                        .help("Stop fetching; the images found so far stay")
+                } else {
+                    Button("Fetch Images", systemImage: "arrow.down.circle", action: fetchPages)
+                        .buttonStyle(.glassProminent)
+                        .disabled(WebImageCollector.pageURLs(in: urlText).isEmpty || loading > 0)
+                }
                 Button("Add Images or Video…", systemImage: "plus") { isImporting = true }
                     .buttonStyle(.glass)
                 Menu {
@@ -133,6 +172,37 @@ struct StyleFromImagesSheet: View {
             }
             .controlSize(.large)
         }
+    }
+
+    private var fetchOptions: some View {
+        HStack(spacing: 18) {
+            HStack(spacing: 6) {
+                Text("Fetch up to")
+                TextField("Images to fetch", value: $fetchLimit, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 64)
+                    .disabled(fetchAll)
+                    .labelsHidden()
+                    .onChange(of: fetchLimit) { _, value in if value < 1 { fetchLimit = 1 } }
+                Text(fetchLimit == 1 && !fetchAll ? "image" : "images")
+                Toggle("All", isOn: $fetchAll)
+                    .toggleStyle(.checkbox)
+            }
+            .help("How many images Fetch Images downloads in all from the pasted pages. All keeps going until the pages (and Tumblr archives) run out, or you press Stop.")
+
+            Toggle(isOn: $followLinks) {
+                Label("Follow links one step", systemImage: "arrow.turn.down.right")
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .help("Also reads the pages the gallery's pictures link to, and its next pages. Same site only, one step deep, robots.txt checked for every page, with a short pause between pages.")
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .disabled(fetchTask != nil)
+        .padding(.horizontal, 4)
     }
 
     @ViewBuilder
@@ -185,7 +255,19 @@ struct StyleFromImagesSheet: View {
                               style: StrokeStyle(lineWidth: isDropTargeted ? 2.5 : 1, dash: candidates.isEmpty ? [7, 5] : []))
         }
         .overlay(alignment: .bottomTrailing) {
-            if loading > 0, !candidates.isEmpty {
+            if let progress = fetchProgress {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(fetchStatus(progress))
+                        .font(.callout.monospacedDigit())
+                    Button("Stop") { fetchTask?.cancel() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
+                .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 5)
+                .glassEffect(.regular, in: .capsule)
+                .padding(12)
+            } else if loading > 0, !candidates.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Loading images…").font(.callout)
@@ -390,33 +472,78 @@ struct StyleFromImagesSheet: View {
 
     private func fetchPages() {
         let pages = WebImageCollector.pageURLs(in: urlText)
-        guard !pages.isEmpty else { return }
+        guard !pages.isEmpty, fetchTask == nil else { return }
         notes = []
-        Task {
+        let limit = fetchAll ? nil : max(1, fetchLimit)
+        let follow = followLinks
+        fetchProgress = StyleFetchProgress(limit: limit)
+        fetchTask = Task {
             loading += 1
-            defer { loading -= 1 }
-            for page in pages {
-                let result = await WebImageCollector.collect(from: page)
-                if let note = result.note {
-                    notes.append("\(page.host() ?? page.absoluteString): \(note)")
+            defer {
+                loading -= 1
+                fetchTask = nil
+                fetchProgress = nil
+            }
+            var skippedLinked = 0
+            pageLoop: for page in pages {
+                let walker = PageWalker(start: page, followLinks: follow)
+                while let step = await walker.next() {
+                    fetchProgress?.pages += 1
+                    if let note = step.note {
+                        if step.depth == 0 {
+                            notes.append("\(step.page.host() ?? step.page.absoluteString): \(note)")
+                        } else {
+                            skippedLinked += 1
+                        }
+                    }
+                    let done = fetchProgress?.images ?? 0
+                    let added = await addRemote(step.imageURLs, origin: page.host(), limit: limit.map { $0 - done },
+                                                reportsFailures: step.depth == 0 && step.page == page)
+                    fetchProgress?.images += added
+                    if Task.isCancelled { break pageLoop }
+                    if let limit, (fetchProgress?.images ?? 0) >= limit { break pageLoop }
                 }
-                await addRemote(result.imageURLs, origin: page.host())
+                if Task.isCancelled { break }
+            }
+            if skippedLinked > 0 {
+                notes.append(skippedLinked == 1
+                             ? "1 linked page couldn't be read (or its site asks apps not to) and was skipped."
+                             : "\(skippedLinked) linked pages couldn't be read (or their site asks apps not to) and were skipped.")
             }
         }
     }
 
+    private func fetchStatus(_ progress: StyleFetchProgress) -> String {
+        let pages = progress.pages == 1 ? "1 page" : "\(progress.pages) pages"
+        let images = progress.limit.map { "\(progress.images) of \($0) images" } ?? "\(progress.images) images"
+        return "\(images) · \(pages) read"
+    }
+
+    /// A temporary folder for fetched images, removed when the sheet closes.
+    private func fetchFolder() -> URL? {
+        if let downloadFolder { return downloadFolder }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "StyleFetch-\(UUID().uuidString)", directoryHint: .isDirectory)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+        downloadFolder = folder
+        return folder
+    }
+
     /// Downloads images a few at a time, keeping the page's order; tiny ones (icons, pixels) are skipped.
-    private func addRemote(_ urls: [URL], origin: String? = nil) async {
+    /// Each is shrunk to 1024 px and waits in a temporary folder. Returns how many were added.
+    @discardableResult
+    private func addRemote(_ urls: [URL], origin: String? = nil, limit: Int? = nil, reportsFailures: Bool = true) async -> Int {
         let fresh = urls.filter { url in !candidates.contains { $0.key == url.absoluteString } }
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty, (limit ?? 1) > 0 else { return 0 }
         loading += 1
         defer { loading -= 1 }
+        let folder = fetchFolder()
         var skipped = 0
-        for batch in stride(from: 0, to: fresh.count, by: 8).map({ Array(fresh[$0..<min($0 + 8, fresh.count)]) }) {
-            guard candidates.count < Self.candidateLimit, !Task.isCancelled else { break }
+        var added = 0
+        batches: for batch in stride(from: 0, to: fresh.count, by: 8).map({ Array(fresh[$0..<min($0 + 8, fresh.count)]) }) {
+            guard !Task.isCancelled else { break }
             let results = await withTaskGroup(of: (Int, WebImageCollector.Downloaded?).self) { group in
                 for (index, url) in batch.enumerated() {
-                    group.addTask { (index, await WebImageCollector.download(url)) }
+                    group.addTask { (index, await WebImageCollector.download(url, saveIn: folder)) }
                 }
                 var collected: [(Int, WebImageCollector.Downloaded?)] = []
                 for await item in group { collected.append(item) }
@@ -424,16 +551,24 @@ struct StyleFromImagesSheet: View {
             }
             for (index, downloaded) in results {
                 guard let downloaded, let thumbnail = NSImage(data: downloaded.thumbnail) else { skipped += 1; continue }
+                if let limit, added >= limit {
+                    if let file = downloaded.file { try? FileManager.default.removeItem(at: file) }
+                    continue
+                }
                 let url = batch[index]
-                appendCandidate(StyleCandidate(
-                    key: url.absoluteString, data: downloaded.data, thumbnail: thumbnail,
-                    origin: origin ?? url.host() ?? "the web", pixelSize: "\(downloaded.pixelWidth) × \(downloaded.pixelHeight)"
-                ), autoPick: false)
+                let key = url.absoluteString, from = origin ?? url.host() ?? "the web"
+                let size = "\(downloaded.pixelWidth) × \(downloaded.pixelHeight)"
+                let candidate = downloaded.file.map {
+                    StyleCandidate(key: key, file: $0, thumbnail: thumbnail, origin: from, pixelSize: size)
+                } ?? StyleCandidate(key: key, data: downloaded.data, thumbnail: thumbnail, origin: from, pixelSize: size)
+                if appendCandidate(candidate, autoPick: false) { added += 1 }
             }
+            if let limit, added >= limit { break batches }
         }
-        if skipped > 0, skipped == fresh.count {
+        if reportsFailures, skipped > 0, skipped == fresh.count {
             notes.append("None of the \(fresh.count) images could be downloaded (the site may block apps, or they were too small).")
         }
+        return added
     }
 
     private func addFiles(_ urls: [URL]) {
@@ -482,7 +617,7 @@ struct StyleFromImagesSheet: View {
     }
 
     private func appendFile(_ url: URL) {
-        guard candidates.count < Self.candidateLimit, let data = try? Data(contentsOf: url) else { return }
+        guard let data = try? Data(contentsOf: url) else { return }
         append(data: data, key: url.path, origin: url.lastPathComponent, autoPick: false)
     }
 
@@ -497,10 +632,12 @@ struct StyleFromImagesSheet: View {
         ), autoPick: autoPick)
     }
 
-    private func appendCandidate(_ candidate: StyleCandidate, autoPick: Bool) {
-        guard candidates.count < Self.candidateLimit, !candidates.contains(where: { $0.key == candidate.key }) else { return }
+    @discardableResult
+    private func appendCandidate(_ candidate: StyleCandidate, autoPick: Bool) -> Bool {
+        guard !candidates.contains(where: { $0.key == candidate.key }) else { return false }
         candidates.append(candidate)
         if autoPick, picked.count < Self.maximumPicks { picked.append(candidate.id) }
+        return true
     }
 
     /// The picked frames in grid order (clip order for a video) → prompts for the video targets.
