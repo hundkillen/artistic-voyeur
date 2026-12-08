@@ -70,13 +70,46 @@ enum WebImageCollector {
         }
     }
 
-    /// The Tumblr read API for a blog page (`name.tumblr.com`), nil for other sites.
+    /// The Tumblr blog (and tag) an address points at, in any of its forms: `name.tumblr.com`,
+    /// `tumblr.com/name`, `www.tumblr.com/blog/name`, `tumblr.com/blog/view/name`, posts on those, and
+    /// `…/tagged/tag`. Nil for other sites and Tumblr's own pages (explore, search, dashboard…).
+    static func tumblrBlog(for page: URL) -> (name: String, tag: String?)? {
+        guard let host = page.host()?.lowercased() else { return nil }
+        var pieces = page.pathComponents.filter { $0 != "/" }.map { $0.removingPercentEncoding ?? $0 }
+        var name: String
+        if host == "tumblr.com" || host == "www.tumblr.com" {
+            let reserved: Set<String> = ["explore", "tagged", "search", "dashboard", "settings", "login", "register", "about",
+                                         "policy", "help", "docs", "apps", "privacy", "inbox", "likes", "following", "new",
+                                         "communities", "reblog", "share", "logout", "oauth", "tips", "blog", "premium", "live"]
+            if pieces.first?.lowercased() == "dashboard", pieces.count > 2, pieces[1].lowercased() == "blog" { pieces.removeFirst(2) }
+            else if pieces.first?.lowercased() == "blog" {
+                pieces.removeFirst()
+                if pieces.first?.lowercased() == "view" { pieces.removeFirst() }
+            }
+            guard let first = pieces.first?.lowercased(), !reserved.contains(first) else { return nil }
+            name = first
+            pieces.removeFirst()
+        } else if host.hasSuffix(".tumblr.com"), host.split(separator: ".").count == 3 {
+            name = String(host.dropLast(".tumblr.com".count))
+        } else {
+            return nil
+        }
+        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        var tag: String?
+        if let index = pieces.firstIndex(where: { $0.lowercased() == "tagged" }), index + 1 < pieces.count {
+            tag = pieces[index + 1].replacingOccurrences(of: "-", with: " ")
+        }
+        return (name, tag)
+    }
+
+    /// The Tumblr read API for a blog address (`tumblrBlog`), nil for other sites.
     static func tumblrAPI(for page: URL, start: Int) -> URL? {
-        guard let host = page.host()?.lowercased(), host.hasSuffix(".tumblr.com"), host != "www.tumblr.com",
-              var components = URLComponents(string: "https://\(host)/api/read/json")
+        guard let blog = tumblrBlog(for: page),
+              var components = URLComponents(string: "https://\(blog.name).tumblr.com/api/read/json")
         else { return nil }
         components.queryItems = [URLQueryItem(name: "num", value: "\(tumblrPageSize)"), URLQueryItem(name: "type", value: "photo"),
                                  URLQueryItem(name: "start", value: "\(start)")]
+        if let tag = blog.tag { components.queryItems?.append(URLQueryItem(name: "tagged", value: tag)) }
         return components.url
     }
 
@@ -391,6 +424,29 @@ enum RobotsRules {
         return allows(path: path, robots: robots, agent: "artisticvoyeur")
     }
 
+    /// The site's Crawl-delay for us (or `*`) in seconds, capped at 10.
+    static func crawlDelay(robots: String, agent: String = "artisticvoyeur") -> Double? {
+        var current: [String] = []
+        var lastWasAgent = false
+        var specific: Double?, general: Double?
+        for rawLine in robots.components(separatedBy: .newlines) {
+            let line = rawLine.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { continue }
+            let key = parts[0].lowercased()
+            if key == "user-agent" {
+                current = lastWasAgent ? current + [parts[1].lowercased()] : [parts[1].lowercased()]
+                lastWasAgent = true
+                continue
+            }
+            lastWasAgent = false
+            guard key == "crawl-delay", let seconds = Double(parts[1]), seconds > 0 else { continue }
+            if current.contains(where: { $0 != "*" && agent.contains($0) }) { specific = seconds }
+            else if current.contains("*") { general = seconds }
+        }
+        return (specific ?? general).map { min($0, 10) }
+    }
+
     static func allows(path: String, robots: String, agent: String) -> Bool {
         // Groups: one or more User-agent lines followed by rules.
         var groups: [(agents: [String], rules: [(allow: Bool, pattern: String)])] = []
@@ -478,6 +534,8 @@ final class PageWalker {
     private var visitedPages: Set<String> = []
     private var visitedLinked: Set<String> = []
     private var robots: [String: String] = [:]
+    /// The pause before the next request: `pause`, or the site's Crawl-delay when longer.
+    private var delay = PageWalker.pause
     private var tumblrOffset: Int?
     private var tumblrDone = false
     private(set) var requests = 0
@@ -535,7 +593,9 @@ final class PageWalker {
         let read = await WebImageCollector.read(api, tumblr: true, session: session)
         requests += 1
         let nextOffset = offset + WebImageCollector.tumblrPageSize
-        if read.note != nil || read.imageURLs.isEmpty || (read.total.map { nextOffset >= $0 } ?? false) {
+        // With a tag, posts-total counts the whole blog, so only an empty page ends the walk.
+        let total = WebImageCollector.tumblrBlog(for: start)?.tag == nil ? read.total : nil
+        if read.note != nil || read.imageURLs.isEmpty || (total.map { nextOffset >= $0 } ?? false) {
             tumblrDone = true
         } else {
             tumblrOffset = nextOffset
@@ -550,11 +610,13 @@ final class PageWalker {
         if robots[key] == nil {
             robots[key] = await RobotsRules.text(for: url, session: session)
         }
-        return RobotsRules.allows(url, robots: robots[key] ?? "")
+        let text = robots[key] ?? ""
+        delay = max(Self.pause, RobotsRules.crawlDelay(robots: text).map { Duration.milliseconds(Int($0 * 1000)) } ?? .zero)
+        return RobotsRules.allows(url, robots: text)
     }
 
     private func pauseIfNeeded() async {
         guard requests > 0 else { return }
-        try? await Task.sleep(for: Self.pause)
+        try? await Task.sleep(for: delay)
     }
 }
