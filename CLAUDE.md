@@ -64,6 +64,8 @@ Key types and flows:
 
 ## Newer pieces (Dec 2026)
 
+- **TaskSound.shared** (Settings → General → Sounds, AppStorage `taskSound*`, off by default): `begin()`/`end(succeeded:)` from `perform`, `runJob`, BatchRunner, DepthLibrary, and `track {}` around style drafts, declined-image checks and profile research. One sound when the last running task ends (≥2 s), Basso on failure, none when cancelled; by default only while the app is in the background.
+
 - **ImageGenerator** (`POST /v1/images/generations`, xAI `grok-imagine-image-2.0` / OpenAI `gpt-image-2`, editable) and **UsageLog** (tokens/images per provider and day; prices in `SettingsStore.prices`). Results are `PromptResult.generations`, files saved next to the History entry.
 - **BrowserTabs** uses Apple Events (Safari/Chrome temporary-exception entitlement) only to focus an existing grok.com/chatgpt.com tab; it never touches the page.
 - **Organize view:** `OrganizedPrompt.align` matches the AI's phrases back to the exact prompt text on device, so spans always rebuild the prompt exactly. It's cached in `PromptResult.organizedCache` per prompt text.

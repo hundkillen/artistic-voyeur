@@ -76,11 +76,13 @@ final class BatchRunner {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         guard !enabled.isEmpty else { return }
         isRunning = true
+        TaskSound.shared.begin()
         task = Task {
             let scoped = folder.startAccessingSecurityScopedResource()
             defer {
                 if scoped { folder.stopAccessingSecurityScopedResource() }
                 isRunning = false
+                TaskSound.shared.end(succeeded: Task.isCancelled ? nil : true)
             }
             for index in items.indices where items[index].included && (items[index].status == .waiting || isFailed(items[index])) {
                 if Task.isCancelled { break }

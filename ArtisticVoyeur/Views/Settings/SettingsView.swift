@@ -97,6 +97,8 @@ struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            SoundSettingsSection()
+
             Section {
                 Toggle("Adult content (18+)", isOn: $settings.adultContent)
                 LabeledContent("Ages in prompts") { Text("Every prompt with people starts with their ages, 21 or older") }
@@ -297,5 +299,43 @@ struct ReferenceTagsSettingsView: View {
     private func add() {
         if let added = store.add(newTag) { selection = added }
         newTag = ""
+    }
+}
+
+/// Settings → General → Sounds: a sound when a task finishes.
+private struct SoundSettingsSection: View {
+    @AppStorage("taskSoundEnabled") private var enabled = false
+    @AppStorage("taskSoundName") private var sound = "Glass"
+    @AppStorage("taskSoundBackgroundOnly") private var backgroundOnly = true
+    @AppStorage("taskSoundFailure") private var failure = true
+
+    var body: some View {
+        Section {
+            Toggle("Play a sound when a task finishes", isOn: $enabled)
+            LabeledContent("Sound") {
+                HStack(spacing: 8) {
+                    Picker("Sound", selection: $sound) {
+                        ForEach(TaskSound.choices, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Button("Play", systemImage: "play.fill") { TaskSound.play(sound) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
+                        .help("Preview the sound")
+                }
+            }
+            .disabled(!enabled)
+            Toggle("Only when Artistic Voyeur is in the background", isOn: $backgroundOnly)
+                .disabled(!enabled)
+            Toggle("Play “\(TaskSound.failureSound)” when a task fails", isOn: $failure)
+                .disabled(!enabled)
+        } header: {
+            Text("Sounds")
+        } footer: {
+            Text("Plays once when everything that's running has finished: analysis, mods, chat changes, research, style drafts, image generation, batches and depth maps. Quick tasks stay silent.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 }

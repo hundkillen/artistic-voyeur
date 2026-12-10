@@ -1005,6 +1005,14 @@ final class AnalysisController {
 
     func draftStyleMod(images: [Data], aspects: [String], lowDetail: Bool = false, extra: String = "",
                        settings: SettingsStore, progress: ((String) -> Void)? = nil) async throws -> QuickMod {
+        try await TaskSound.shared.track {
+            try await draftStyleModUntracked(images: images, aspects: aspects, lowDetail: lowDetail, extra: extra,
+                                             settings: settings, progress: progress)
+        }
+    }
+
+    private func draftStyleModUntracked(images: [Data], aspects: [String], lowDetail: Bool, extra: String,
+                                        settings: SettingsStore, progress: ((String) -> Void)?) async throws -> QuickMod {
         let side = Self.styleImageSide(lowDetail: lowDetail)
         let batches = Self.styleBatches(images.count)
         var drafts: [QuickMod] = []
@@ -1066,6 +1074,13 @@ final class AnalysisController {
     /// declines, so the user can see and remove them. Only for finding images; the declined ones are not retried.
     func declinedStyleImages(_ images: [(id: UUID, data: Data)], lowDetail: Bool, settings: SettingsStore,
                              progress: (Int) -> Void) async throws -> [UUID] {
+        try await TaskSound.shared.track {
+            try await declinedStyleImagesUntracked(images, lowDetail: lowDetail, settings: settings, progress: progress)
+        }
+    }
+
+    private func declinedStyleImagesUntracked(_ images: [(id: UUID, data: Data)], lowDetail: Bool, settings: SettingsStore,
+                                              progress: (Int) -> Void) async throws -> [UUID] {
         let provider = try settings.provider(for: settings.activeProvider)
         let side = Self.styleImageSide(lowDetail: lowDetail)
         var declined: [UUID] = []
@@ -1173,10 +1188,13 @@ final class AnalysisController {
         let run = UUID()
         currentRun = run
         let started = ContinuousClock.now
+        TaskSound.shared.begin()
         task = Task {
+            var outcome: Bool? = false
             defer {
                 UsageLog.shared.finishRun(run, totalSeconds: Self.seconds(since: started))
                 if currentRun == run { finishRun() }
+                TaskSound.shared.end(succeeded: outcome)
             }
             do {
                 var declined: [AIProviderKind] = []
@@ -1188,6 +1206,7 @@ final class AnalysisController {
                                 try await operation(provider, declined)
                             }
                         }
+                        outcome = error == nil
                         return
                     } catch ProviderError.refusal(let kind) {
                         declined.append(kind)
@@ -1199,8 +1218,9 @@ final class AnalysisController {
                 error = .declined(by: declined, retryOptions: options)
             } catch is CancellationError {
                 // Cancelled by the user or by loading a new image.
+                outcome = nil
             } catch {
-                if !Task.isCancelled { self.error = PresentedError(error) }
+                if Task.isCancelled { outcome = nil } else { self.error = PresentedError(error) }
             }
         }
     }
@@ -1215,18 +1235,22 @@ final class AnalysisController {
         let run = UUID()
         currentRun = run
         let started = ContinuousClock.now
+        TaskSound.shared.begin()
         task = Task {
+            var outcome: Bool? = false
             defer {
                 UsageLog.shared.finishRun(run, totalSeconds: Self.seconds(since: started))
                 if currentRun == run { finishRun() }
+                TaskSound.shared.end(succeeded: outcome)
             }
             do {
                 try await CallContext.$label.withValue(job.timingLabel) {
                     try await CallContext.$runID.withValue(run) { try await operation() }
                 }
+                outcome = error == nil
             }
-            catch is CancellationError {}
-            catch { if !Task.isCancelled { self.error = PresentedError(error) } }
+            catch is CancellationError { outcome = nil }
+            catch { if Task.isCancelled { outcome = nil } else { self.error = PresentedError(error) } }
         }
     }
 
@@ -1826,6 +1850,10 @@ final class AnalysisController {
     /// Researches a photographer or style online (one web-search call, through the provider chain) and
     /// returns the mod with its profile: technique and aesthetics only, plus the sources.
     func researchProfile(_ mod: QuickMod, settings: SettingsStore) async throws -> QuickMod {
+        try await TaskSound.shared.track { try await researchProfileUntracked(mod, settings: settings) }
+    }
+
+    private func researchProfileUntracked(_ mod: QuickMod, settings: SettingsStore) async throws -> QuickMod {
         guard let profile = mod.profile else { return mod }
         let instructions = PromptBuilder.profileResearchInstructions(kind: profile.kind, name: profile.subject)
         var firstRefusal: ProviderError?

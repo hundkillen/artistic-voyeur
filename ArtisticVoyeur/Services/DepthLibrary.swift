@@ -139,10 +139,12 @@ final class DepthLibrary {
             sources[source.path(percentEncoded: false)] = bookmark
             UserDefaults.standard.set(sources, forKey: Self.sourcesKey)
         }
+        TaskSound.shared.begin()
         task = Task { [weak self] in
-            guard let self else { return }
+            guard let self else { TaskSound.shared.end(succeeded: nil); return }
             let scoped = source.startAccessingSecurityScopedResource()
             defer {
+                TaskSound.shared.end(succeeded: Task.isCancelled ? nil : true)
                 if scoped { source.stopAccessingSecurityScopedResource() }
                 self.run?.isFinished = true
                 self.run?.current = nil
