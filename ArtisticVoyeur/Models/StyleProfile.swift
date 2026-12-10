@@ -22,6 +22,19 @@ struct StyleProfile: Codable, Hashable, Sendable {
     var note: String?
 
     /// What a profile mod changes; everything else in a prompt is locked (never the pose).
+    /// Photographers known for nude pictures of minors: their names are never sent to a provider
+    /// (their profiles still describe technique only).
+    static let neverNamed = ["jock sturges", "sally mann", "larry clark", "david hamilton", "irina ionesco",
+                             "graham ovenden", "bill henson", "jacques bourboulon"]
+
+    /// The name a target may use, or nil when it must never be written.
+    var nameForPrompts: String? {
+        let name = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = name.lowercased()
+        guard !name.isEmpty, !Self.neverNamed.contains(where: { lower.contains($0) }) else { return nil }
+        return name
+    }
+
     static let lockedAspects = ["Style/Medium", "Lighting", "Color grade", "Camera & lens", "Mood", "Surroundings wear"]
 
     /// Removes sentences about young people. Profiles describe technique and aesthetics only, and the people

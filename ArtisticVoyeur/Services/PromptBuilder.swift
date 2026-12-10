@@ -228,6 +228,7 @@ enum PromptBuilder {
             } else {
                 block += "\n   Current negative prompt: none"
             }
+            block += promptExtras(item.result.prompt, target: item.target, mods: [mod])
             return block
         }.joined(separator: "\n\n")
 
@@ -939,10 +940,27 @@ enum PromptBuilder {
 
     /// For photographer and style mods.
     static let profileRule = """
-    - The look comes from a photographer or style profile. Never write a photographer's, artist's or style's \
-    name in the prompts: describe the look itself (light, color, film and lens, grain, mood). The people in \
-    the prompts are adults; never make anyone look younger.
+    - The look comes from a photographer or style profile. Describe the look itself (light, color, film and \
+    lens, grain, mood). Never write a photographer's, artist's or style's name in a prompt, except where that \
+    prompt's "Style names" line allows a name: then begin the style part with "in the style of <that name>" and \
+    still describe the look. The people in the prompts are adults; never make anyone look younger.
     """
+
+    /// Per prompt in a mod rewrite: a length budget (about 25% growth, under the target's limit) and, for
+    /// targets that allow it, the profile names that may be written.
+    static func promptExtras(_ prompt: String, target: GeneratorTarget, mods: [QuickMod]) -> String {
+        let words = prompt.split(whereSeparator: \.isWhitespace).count
+        var budget = max(Int((Double(words) * 1.25).rounded(.up)), words + 30)
+        if let limit = target.effectiveWordLimit { budget = min(budget, max(limit, 1)) }
+        var text = "\n   Length: at most about \(budget) words (now \(words)); tighten wording rather than drop what the modifier needs."
+        if target.allowsStyleNames {
+            let names = mods.compactMap { $0.profile?.nameForPrompts }
+            if !names.isEmpty {
+                text += "\n   Style names: allowed: \(names.map { "\"\($0)\"" }.joined(separator: ", "))"
+            }
+        }
+        return text
+    }
 
     /// "Changes only these aspects; everything else is locked."
     static func lockRule(aspects: [String], changesPose: Bool) -> String {
@@ -1011,11 +1029,16 @@ enum PromptBuilder {
 
     /// Applying a mod with Surroundings wear: the change is required, not optional.
     static let surroundingsWearRequirement = """
-    - Surroundings wear is a REQUIRED change: add 2 to 4 concrete details of wear, upkeep and everyday clutter \
-    to the existing location's surfaces and objects, to the style's degree (from the modifier's rules; if they \
-    say nothing about surroundings, infer it from the rest of the style, e.g. a raw snapshot or diary look means \
-    lived-in, used rooms). Ignore any line in the modifier's rules that says to change only light or color or \
-    to leave clean surfaces alone. Keep the location type, architecture, layout and major objects.
+    - Surroundings wear is a REQUIRED change, to the style's degree (from the modifier's rules; if they say \
+    nothing about surroundings, infer it from the rest of the style, e.g. a raw snapshot or diary look means \
+    lived-in, used rooms). Make it VISIBLE at this shot's scale: change large surfaces and things the camera \
+    clearly sees, near the people and behind them (stained or scuffed walls, peeling or yellowed paint, worn \
+    or marked furniture, rumpled, stained bedding, clothes and belongings left on the bed, floor or chairs, \
+    full ashtrays, used glasses), never only tiny details such as dust in seams or pilling. How much follows \
+    the modifier's strength: 1 to 2 subtle but visible changes at strength 1 to 2, 3 to 5 clear ones at \
+    strength 3, and at strength 4 to 5 the whole room at the style's full level. Write them plainly where the \
+    prompt describes the setting. Ignore any line in the modifier's rules that says to change only light or \
+    color or to leave clean surfaces alone. Keep the location type, architecture, layout and major objects.
     """
 
     /// For drafts that capture Surroundings wear from images or research.
@@ -1074,6 +1097,7 @@ enum PromptBuilder {
                Current prompt: \(item.result.prompt)
             """
             block += "\n   Current negative prompt: \((item.result.negativePrompt?.isEmpty == false) ? item.result.negativePrompt! : "none")"
+            block += promptExtras(item.result.prompt, target: item.target, mods: mods)
             return block
         }.joined(separator: "\n\n")
         let modList = mods.enumerated().map { i, mod in
@@ -1363,8 +1387,11 @@ enum PromptBuilder {
 
         Write:
         - summary: one short sentence describing the look.
-        - rules: 5 to 8 sentences of concrete instructions for rewriting an image prompt to get this look \
-        ("Render it as…", "Light it with…") for light, color and grade, medium, camera and lens, grain and mood; \
+        - rules: 4 to 6 short, dense sentences of concrete instructions for rewriting an image prompt to get this \
+        look, the strongest signature traits first ("Render it as…", "Light it with…") for light, color and \
+        grade, medium, camera and lens, grain and mood; one sentence on the feel of the moment and the relation \
+        to the camera in neutral words (for example "intimate and close, unposed, as if a friend took it"), \
+        without describing any people, ages or bodies and without changing pose or action; \
         then one or two sentences that tell how to make the surroundings look in this style, written as a positive \
         instruction in the style's own degree (for example "Make the room look lived-in: …" with concrete wear, \
         upkeep and everyday clutter; say clean only if the work itself is clean), keeping the location type, \

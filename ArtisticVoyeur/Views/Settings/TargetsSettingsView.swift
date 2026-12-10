@@ -108,6 +108,8 @@ private struct TargetEditor: View {
                 TextField("Name", text: $target.name)
                 Toggle("Include in analysis", isOn: $target.isEnabled)
                 Toggle("Also write a negative prompt", isOn: $target.usesNegativePrompt)
+                Toggle("Allow photographer and style names", isOn: $target.allowsStyleNames)
+                    .help("Photographer and style mods start with \"in the style of …\" for this target, plus the described look. Off: the look is only described.")
                 Toggle("Video generator", isOn: $target.isVideo)
                     .help("Video targets describe motion over time and appear in a card's Animate This.")
                 LabeledContent("Length limit") {

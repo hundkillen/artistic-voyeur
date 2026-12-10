@@ -14,6 +14,8 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
     var wordLimit: Int?
     /// A video generator: prompts describe motion over time (used by "Animate This").
     var isVideo: Bool = false
+    /// Photographer and style mods may name the photographer or style ("in the style of …") for this target.
+    var allowsStyleNames: Bool = false
 
     init(id: UUID = UUID(), name: String, isEnabled: Bool = true, styleRules: String, usesNegativePrompt: Bool = false) {
         self.id = id
@@ -33,6 +35,7 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
         usesNegativePrompt = try c.decodeIfPresent(Bool.self, forKey: .usesNegativePrompt) ?? false
         wordLimit = try c.decodeIfPresent(Int.self, forKey: .wordLimit)
         isVideo = try c.decodeIfPresent(Bool.self, forKey: .isVideo) ?? false
+        allowsStyleNames = try c.decodeIfPresent(Bool.self, forKey: .allowsStyleNames) ?? false
     }
 }
 
@@ -43,6 +46,8 @@ extension GeneratorTarget {
         let n = name.lowercased()
         if n.contains("stable diffusion") || n.contains("sdxl") { return 60 }
         if n.contains("flux") { return 350 }
+        // Z-Image's Qwen text encoder reads 512 tokens by default (Diffusers max_sequence_length).
+        if n.contains("z-image") || n.contains("z image") || n.contains("zimage") { return 350 }
         return nil
     }
 
