@@ -58,7 +58,10 @@ struct StyleFromImagesSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let minimumPicks = 3
-    static let maximumPicks = 20
+    /// More than `AnalysisController.styleBatchSize` are drafted in batches and merged.
+    static let maximumPicks = 100
+    /// Make Video Prompt sends all frames in one call.
+    static let maximumVideoFrames = 20
     /// Most images read from added folders (web fetches have their own count).
     static let candidateLimit = 240
 
@@ -78,6 +81,16 @@ struct StyleFromImagesSheet: View {
     @AppStorage("styleFetchLimit") private var fetchLimit = 80
     @AppStorage("styleFetchAll") private var fetchAll = false
     @AppStorage("styleFollowLinks") private var followLinks = false
+    /// Low detail (512 px, cheaper) or High (1024 px, sees grain and texture).
+    @AppStorage("styleLowDetail") private var lowDetail = false
+    /// The user's own instruction that goes along with every style draft.
+    @AppStorage("styleExtraInstruction") private var extraInstruction = ""
+    /// Images the provider declined on their own (found with Find Declined Images).
+    @State private var declined: Set<UUID> = []
+    @State private var lastFailedAsRefusal = false
+    @State private var probe: (done: Int, total: Int)?
+    @State private var probeTask: Task<Void, Never>?
+    @State private var draftStatus: String?
     @State private var fetchTask: Task<Void, Never>?
     @State private var fetchProgress: StyleFetchProgress?
     @State private var downloadFolder: URL?
@@ -126,7 +139,7 @@ struct StyleFromImagesSheet: View {
             Text(seed.forVideo && draft == nil
                  ? "Add a clip (or frames in order), keep the frames you want, then Make Video Prompt writes prompts for your video generators."
                  : draft == nil
-                 ? "Collect images that share a look, pick \(Self.minimumPicks) to \(Self.maximumPicks), and one AI call turns what they have in common into a Quick Mod."
+                 ? "Collect images that share a look, pick \(Self.minimumPicks) to \(Self.maximumPicks), and the AI turns what they have in common into a Quick Mod (one call per \(AnalysisController.styleBatchSize) images, then one to merge)."
                  : "Here's the mod drafted from your \(picked.count) images. Tweak anything, then add it.")
                 .foregroundStyle(.secondary)
         }
@@ -302,7 +315,18 @@ struct StyleFromImagesSheet: View {
                 .clipShape(.rect(cornerRadius: 12))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(number != nil ? Color.accentColor : .clear, lineWidth: 3)
+                        .strokeBorder(declined.contains(candidate.id) ? Color.red : number != nil ? Color.accentColor : .clear, lineWidth: 3)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if declined.contains(candidate.id) {
+                        Label("Declined", systemImage: "exclamationmark.octagon.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.red, in: .capsule)
+                            .padding(6)
+                    }
                 }
                 .overlay(alignment: .topTrailing) {
                     if let number {
@@ -318,7 +342,9 @@ struct StyleFromImagesSheet: View {
                 .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .help("\(candidate.origin) · \(candidate.pixelSize)")
+        .help(declined.contains(candidate.id)
+              ? "The AI declined this image on its own. Remove it, or unpick it, before drafting."
+              : "\(candidate.origin) · \(candidate.pixelSize)")
         .accessibilityLabel("Image from \(candidate.origin)")
         .accessibilityAddTraits(number != nil ? .isSelected : [])
         .contextMenu {
@@ -327,6 +353,7 @@ struct StyleFromImagesSheet: View {
             Button("Remove", role: .destructive) {
                 picked.removeAll { $0 == candidate.id }
                 candidates.removeAll { $0.id == candidate.id }
+                declined.remove(candidate.id)
             }
         }
     }
@@ -341,6 +368,14 @@ struct StyleFromImagesSheet: View {
                     Text("Pick at least \(Self.minimumPicks).").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !declined.isEmpty {
+                    Button("Remove \(declined.count) Declined", role: .destructive) {
+                        picked.removeAll { declined.contains($0) }
+                        candidates.removeAll { declined.contains($0.id) }
+                        declined = []
+                    }
+                    .buttonStyle(.glass)
+                }
                 if candidates.count > picked.count, picked.count < Self.maximumPicks {
                     Button("Pick First \(min(Self.maximumPicks, candidates.count))") {
                         picked = Array(candidates.prefix(Self.maximumPicks).map(\.id))
@@ -365,6 +400,20 @@ struct StyleFromImagesSheet: View {
                     .font(.callout).foregroundStyle(.secondary)
                 AspectChips(selection: $aspects)
             }
+
+            HStack(spacing: 12) {
+                Picker("Detail", selection: $lowDetail) {
+                    Text("Low").tag(true)
+                    Text("High").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("Low sends 512 px images: cheaper, sees the overall light and color. High sends 1024 px: sees grain, texture and fine detail.")
+                TextField("Always add", text: $extraInstruction, prompt: Text("Your instruction for every style (optional), e.g. “Keep it warm and grainy”"))
+                    .textFieldStyle(.roundedBorder)
+                    .help("Goes along with every style you draft, until you clear it")
+            }
+            .controlSize(.small)
         }
     }
 
@@ -399,7 +448,12 @@ struct StyleFromImagesSheet: View {
             }
             if isDrafting {
                 ProgressView().controlSize(.small)
-                Text("Looking at \(picked.count) images…").foregroundStyle(.secondary)
+                Text(draftStatus ?? "Looking at \(picked.count) images…").foregroundStyle(.secondary)
+            }
+            if let probe {
+                ProgressView().controlSize(.small)
+                Text("Checking image \(probe.done) of \(probe.total)…").foregroundStyle(.secondary)
+                Button("Stop") { probeTask?.cancel() }.buttonStyle(.glass).controlSize(.small)
             }
             if let errorText {
                 Label(errorText, systemImage: "exclamationmark.triangle.fill")
@@ -407,12 +461,23 @@ struct StyleFromImagesSheet: View {
                     .font(.callout)
                     .lineLimit(2)
             }
+            if lastFailedAsRefusal, draft == nil, probe == nil, !isDrafting {
+                Button("Find Declined Images", systemImage: "magnifyingglass", action: findDeclined)
+                    .buttonStyle(.glass)
+                    .help("Sends each picked image alone with a one-sentence question to \(settings.activeProvider.displayName) (\(probeCost)), and marks the ones it declines so you can remove them")
+            }
             Spacer()
+            if draft == nil, !isDrafting, probe == nil, picked.count >= Self.minimumPicks {
+                Text(draftCost)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("Estimate with \(settings.activeProvider.displayName) at your prices in Settings → Usage")
+            }
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             if draft == nil {
                 Button("Make Video Prompt", systemImage: "film", action: makeVideoPrompt)
                     .buttonStyle(.glass)
-                    .disabled(picked.count < 2 || isDrafting || targets.videoTargets.isEmpty || controller.isBusy)
+                    .disabled(picked.count < 2 || picked.count > Self.maximumVideoFrames || isDrafting || targets.videoTargets.isEmpty || controller.isBusy)
                     .help(targets.videoTargets.isEmpty
                           ? "Add a video target (Veo, Kling…) in Settings → Targets first"
                           : "Writes prompts for your video targets from the picked frames, in the order they appear here. The first frame becomes the image of a new analysis.")
@@ -420,7 +485,7 @@ struct StyleFromImagesSheet: View {
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canDraft)
-                    .help(picked.count < Self.minimumPicks ? "Pick at least \(Self.minimumPicks) images" : "One AI call with the picked images")
+                    .help(picked.count < Self.minimumPicks ? "Pick at least \(Self.minimumPicks) images" : draftCost)
             } else {
                 Button("Draft Again", systemImage: "arrow.clockwise", action: generate)
                     .buttonStyle(.glass)
@@ -654,14 +719,73 @@ struct StyleFromImagesSheet: View {
         let chosen = AspectChips.ordered(aspects)
         isDrafting = true
         errorText = nil
+        lastFailedAsRefusal = false
+        draftStatus = nil
         Task {
-            defer { isDrafting = false }
+            defer { isDrafting = false; draftStatus = nil }
             do {
-                draft = try await controller.draftStyleMod(images: images, aspects: chosen, settings: settings)
+                draft = try await controller.draftStyleMod(
+                    images: images, aspects: chosen, lowDetail: lowDetail, extra: extraInstruction, settings: settings
+                ) { status in draftStatus = status }
             } catch {
+                if case ProviderError.refusal = error { lastFailedAsRefusal = true }
                 let presented = PresentedError(error)
                 errorText = [presented.title, presented.suggestion].compactMap { $0 }.joined(separator: ". ")
             }
         }
+    }
+
+    /// Sends each picked image alone and marks the ones the provider declines.
+    private func findDeclined() {
+        let items = picked.compactMap { id in candidates.first { $0.id == id }.map { (id: id, data: $0.data) } }
+        guard !items.isEmpty else { return }
+        errorText = nil
+        probe = (0, items.count)
+        probeTask = Task {
+            defer { probe = nil }
+            do {
+                let found = try await controller.declinedStyleImages(items, lowDetail: lowDetail, settings: settings) { done in
+                    probe = (done, items.count)
+                }
+                declined = Set(found)
+                lastFailedAsRefusal = false
+                errorText = found.isEmpty
+                    ? "No single image was declined on its own: it may be the combination or the chosen aspects."
+                    : nil
+            } catch is CancellationError {
+            } catch {
+                errorText = PresentedError(error).title
+            }
+        }
+    }
+
+    // MARK: Cost
+
+    /// Rough tokens per image: providers count about (width × height) / 750 for a square-ish picture.
+    private var tokensPerImage: Double { lowDetail ? 360 : 1_400 }
+
+    private func dollars(input: Double, output: Double) -> Double {
+        let kind = settings.activeProvider.rawValue
+        return input / 1_000_000 * (settings.price("\(kind).input") ?? 0) + output / 1_000_000 * (settings.price("\(kind).output") ?? 0)
+    }
+
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(value < 0.1 ? 3 : 2)))
+    }
+
+    /// "≈ $0.06 · 1 call" or "≈ $0.31 · 3 batches + merge".
+    private var draftCost: String {
+        let images = Double(picked.count)
+        let batches = AnalysisController.styleBatches(picked.count).count
+        let merge = batches > 1
+        let input = images * tokensPerImage + Double(batches) * 1_500 + (merge ? Double(batches) * 700 + 1_500 : 0)
+        let output = Double(batches) * 700 + (merge ? 700 : 0)
+        let calls = merge ? "\(batches) batches + merge" : "1 call"
+        return "≈ \(money(dollars(input: input, output: output))) · \(calls)"
+    }
+
+    private var probeCost: String {
+        let images = Double(picked.count)
+        return "\(picked.count) small calls, ≈ \(money(dollars(input: images * (tokensPerImage + 60), output: images * 40)))"
     }
 }

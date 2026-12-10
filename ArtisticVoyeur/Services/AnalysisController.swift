@@ -989,21 +989,81 @@ final class AnalysisController {
     }
 
     /// "Make a Style from Images": one call with all the picked images → a drafted mod.
-    func draftStyleMod(images: [Data], aspects: [String], settings: SettingsStore) async throws -> QuickMod {
-        let parts = images.enumerated().compactMap { index, data in
-            ImageProcessor.encoded(data, maxSide: 1024).map {
-                ImagePart(caption: "Style example \(index + 1) of \(images.count)", image: $0)
+    /// Most images in one style call; more are split into even batches and merged with one text call.
+    static let styleBatchSize = 20
+
+    /// Splits `count` images into even batches of at most `styleBatchSize`.
+    static func styleBatches(_ count: Int) -> [Range<Int>] {
+        guard count > 0 else { return [] }
+        let batches = (count + styleBatchSize - 1) / styleBatchSize
+        let size = (count + batches - 1) / batches
+        return stride(from: 0, to: count, by: size).map { $0..<min($0 + size, count) }
+    }
+
+    /// Image side sent for style drafts: Low detail is cheaper, High sees finer grain and texture.
+    static func styleImageSide(lowDetail: Bool) -> Int { lowDetail ? 512 : 1024 }
+
+    func draftStyleMod(images: [Data], aspects: [String], lowDetail: Bool = false, extra: String = "",
+                       settings: SettingsStore, progress: ((String) -> Void)? = nil) async throws -> QuickMod {
+        let side = Self.styleImageSide(lowDetail: lowDetail)
+        let batches = Self.styleBatches(images.count)
+        var drafts: [QuickMod] = []
+        for (number, range) in batches.enumerated() {
+            try Task.checkCancellation()
+            if batches.count > 1 { progress?("Batch \(number + 1) of \(batches.count)…") }
+            let slice = Array(images[range])
+            let parts = slice.enumerated().compactMap { index, data in
+                ImageProcessor.encoded(data, maxSide: side).map {
+                    ImagePart(caption: "Style example \(index + 1) of \(slice.count)", image: $0)
+                }
             }
+            guard parts.count >= 2 else { throw ImageLoadError.unreadable }
+            let instructions = PromptBuilder.styleFromImagesInstructions(
+                count: parts.count, aspects: aspects, extra: extra,
+                batch: batches.count > 1 ? (number + 1, batches.count) : nil
+            )
+            let reply = try await CallContext.$label.withValue("Style from images") {
+                try await firstAnswer(settings: settings) { try await $0.send(instructions: instructions, images: parts) }
+            }
+            drafts.append(try PromptResponseParser.parseModDraft(reply))
         }
-        guard parts.count >= 2 else { throw ImageLoadError.unreadable }
-        let instructions = PromptBuilder.styleFromImagesInstructions(count: parts.count, aspects: aspects)
-        let reply = try await CallContext.$label.withValue("Style from images") {
-            try await firstAnswer(settings: settings) { try await $0.send(instructions: instructions, images: parts) }
+        var mod: QuickMod
+        if drafts.count == 1 {
+            mod = drafts[0]
+        } else {
+            progress?("Merging \(drafts.count) batches…")
+            let instructions = PromptBuilder.styleMergeInstructions(drafts: drafts, imageCount: images.count, aspects: aspects, extra: extra)
+            let reply = try await CallContext.$label.withValue("Style from images") {
+                try await firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
+            }
+            mod = try PromptResponseParser.parseModDraft(reply)
         }
-        var mod = try PromptResponseParser.parseModDraft(reply)
         mod.changesPose = PromptBuilder.touchesPose(aspects)
         mod.aspects = aspects
         return mod
+    }
+
+    /// Sends each image alone, with a one-sentence question, to the active provider and returns the ones it
+    /// declines, so the user can see and remove them. Only for finding images; the declined ones are not retried.
+    func declinedStyleImages(_ images: [(id: UUID, data: Data)], lowDetail: Bool, settings: SettingsStore,
+                             progress: (Int) -> Void) async throws -> [UUID] {
+        let provider = try settings.provider(for: settings.activeProvider)
+        let side = Self.styleImageSide(lowDetail: lowDetail)
+        var declined: [UUID] = []
+        for (index, item) in images.enumerated() {
+            try Task.checkCancellation()
+            progress(index + 1)
+            guard let encoded = ImageProcessor.encoded(item.data, maxSide: side) else { continue }
+            do {
+                _ = try await CallContext.$label.withValue("Find declined image") {
+                    try await provider.send(instructions: PromptBuilder.styleProbeInstructions, image: encoded)
+                }
+            } catch let error as ProviderError {
+                guard case .refusal = error else { throw error }
+                declined.append(item.id)
+            }
+        }
+        return declined
     }
 
     /// "Ask AI…" in the mod editor: the whole mod back, changed the way the user asked.

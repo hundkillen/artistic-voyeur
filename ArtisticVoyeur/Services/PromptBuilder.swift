@@ -1071,14 +1071,17 @@ enum PromptBuilder {
     // MARK: Style from images
 
     /// Several images the user collected → one modifier that gives any prompt their shared look.
-    static func styleFromImagesInstructions(count: Int, aspects: [String]) -> String {
-        """
+    static func styleFromImagesInstructions(count: Int, aspects: [String], extra: String = "", batch: (index: Int, of: Int)? = nil) -> String {
+        let batchNote = batch.map {
+            " These are batch \($0.index) of \($0.of) from a larger collection; your draft will later be merged with the drafts from the other batches, so describe what these images share as fully as you can."
+        } ?? ""
+        return """
         You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
         modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
 
         The user collected the \(count) images above as examples of one style they want to reuse. Study what \
-        they have in common visually and turn that shared look into a modifier.
-
+        they have in common visually and turn that shared look into a modifier.\(batchNote)
+        \(extraInstruction(extra))
         Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
         \(touchesPose(aspects)
             ? "Describe the look and the way people are posed, not the specific content: leave out the specific subjects, people and stories, so the modifier works on any image. " + poseCaptureRule(aspects, source: "these images")
@@ -1105,6 +1108,42 @@ enum PromptBuilder {
         {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
         """
     }
+
+    /// The user's own standing instruction for style drafts (empty = none).
+    static func extraInstruction(_ extra: String) -> String {
+        let trimmed = extra.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return "\nThe user's standing instruction for every style they make (follow it unless it conflicts with the rules below): \(trimmed)\n"
+    }
+
+    /// Merges the drafts made from several batches of images into one modifier (text only).
+    static func styleMergeInstructions(drafts: [QuickMod], imageCount: Int, aspects: [String], extra: String = "") -> String {
+        let list = drafts.enumerated().map { "--- Batch \($0.offset + 1) ---\n" + modJSON($0.element) }.joined(separator: "\n\n")
+        return """
+        You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
+        modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        The user collected \(imageCount) images of one style. They were studied in \(drafts.count) batches, and each \
+        batch gave the draft below. Merge them into ONE modifier: keep what the batches share, follow the \
+        majority where they disagree, drop one-offs and repetition, and keep the most concrete wording \
+        (named colors, light direction and quality, lens, grain).
+        \(extraInstruction(extra))
+        Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
+        \(touchesPose(aspects) ? poseCaptureRule(aspects, source: "the drafts") : "") \
+        Keep everything non-explicit. Never name or identify real people, and never name a living artist.
+
+        \(list)
+
+        Write one name, icon, color, summary, category, rules (\(touchesPose(aspects) ? "6 to 10" : "4 to 7") sentences) \
+        and options (an empty list unless the drafts agree on a few distinct variants), in the same form as the drafts.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
+        """
+    }
+
+    /// A tiny one-image call to find which picked image a provider declines (so the user can remove it).
+    static let styleProbeInstructions = "In one short sentence, describe the light and the colors of this photograph."
 
     // MARK: Photographer and style research
 
