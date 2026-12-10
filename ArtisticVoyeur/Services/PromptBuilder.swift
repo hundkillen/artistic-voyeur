@@ -947,14 +947,19 @@ enum PromptBuilder {
     /// "Changes only these aspects; everything else is locked."
     static func lockRule(aspects: [String], changesPose: Bool) -> String {
         let poseLocked = changesPose ? "" : "the pose, body orientation, what each arm, hand and leg does, the gaze, expression and action; "
+        let wear = aspects.contains("Surroundings wear") && !aspects.contains("Setting")
+        let settingLocked = wear
+            ? "the location type, architecture, layout and major objects (their surfaces and small details change, see below)"
+            : "the setting and background"
         var rule = """
         - This modifier changes ONLY these aspects: \(aspects.joined(separator: ", ")). \(aspectMeanings(aspects))
         - Everything else in each prompt is LOCKED: keep it exactly as written, word for word where you can. Unless \
         one of the aspects above covers it, that includes the subject and their identity, face, hair, body and \
         proportions; \(poseLocked)the camera angle, shot size, framing, distance and composition; the wardrobe; \
-        the setting and background; and every other detail.
+        \(settingLocked); and every other detail.
         - If the modifier's rules ask for a change to something locked, leave that part of the rules out.
         """
+        if wear { rule += "\n" + surroundingsWearRequirement }
         rule += "\n" + (changesPose ? poseChangeRule : """
         - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms).
         """)
@@ -998,9 +1003,19 @@ enum PromptBuilder {
     layout and major objects: a bedroom stays that bedroom; a restaurant stays that restaurant. Transfer the \
     environmental character through plausible changes to existing surfaces and small scene details, such as \
     scuffed paint, worn upholstery, rumpled fabrics, fingerprints, uneven finishes, casually placed belongings \
-    or ordinary clutter, where the style calls for them, chosen to suit the existing location. Match the \
-    style's degree of wear and disorder: keep clean spaces clean when that is what the style shows, and never \
-    turn every location into a distressed or abandoned setting. Describe the resulting details concretely.
+    or ordinary clutter, chosen to suit the existing location. Use the STYLE's own degree of wear and disorder, \
+    not the prompt's current state: a lived-in, messy style makes a clean room lived-in and messy; only a style \
+    that is itself clean keeps it clean. Never turn a location into a distressed or abandoned setting unless the \
+    style is like that. Describe the resulting details concretely.
+    """
+
+    /// Applying a mod with Surroundings wear: the change is required, not optional.
+    static let surroundingsWearRequirement = """
+    - Surroundings wear is a REQUIRED change: add 2 to 4 concrete details of wear, upkeep and everyday clutter \
+    to the existing location's surfaces and objects, to the style's degree (from the modifier's rules; if they \
+    say nothing about surroundings, infer it from the rest of the style, e.g. a raw snapshot or diary look means \
+    lived-in, used rooms). Ignore any line in the modifier's rules that says to change only light or color or \
+    to leave clean surfaces alone. Keep the location type, architecture, layout and major objects.
     """
 
     /// For drafts that capture Surroundings wear from images or research.
@@ -1008,7 +1023,9 @@ enum PromptBuilder {
         guard aspects.contains("Surroundings wear"), !aspects.contains("Setting") else { return "" }
         return """
         Capture how \(source) treat their environments: surface textures, wear, upkeep, clutter, furnishings, and \
-        signs of everyday use, and how much of it there is (clean when they are clean). In the rules, tell the \
+        signs of everyday use, and how much of it there is (say clean only when they are clean). Write it as a \
+        positive instruction in the references' own degree (for example "Make the room look lived-in: …"), never \
+        as "only where wear already shows". In the rules, tell the \
         rewriting AI to keep the original location type, architecture, layout and major objects, and to bring in \
         that character only through plausible changes to existing surfaces and small scene details, described concretely.
         """
@@ -1347,10 +1364,12 @@ enum PromptBuilder {
         Write:
         - summary: one short sentence describing the look.
         - rules: 5 to 8 sentences of concrete instructions for rewriting an image prompt to get this look \
-        ("Render it as…", "Light it with…"), changing only light, color and grade, medium, camera and lens, \
-        grain and mood, plus one or two sentences on the surroundings' wear and upkeep that keep the original \
-        location type, architecture, layout and major objects and change only existing surfaces and small details \
-        (clean stays clean if that is the look); keep the subject, pose, camera angle and framing as they are.
+        ("Render it as…", "Light it with…") for light, color and grade, medium, camera and lens, grain and mood; \
+        then one or two sentences that tell how to make the surroundings look in this style, written as a positive \
+        instruction in the style's own degree (for example "Make the room look lived-in: …" with concrete wear, \
+        upkeep and everyday clutter; say clean only if the work itself is clean), keeping the location type, \
+        architecture, layout and major objects. Don't write "change only…", and don't tell it to leave clean \
+        surfaces alone. End with one sentence saying the subject, pose, camera angle and framing stay as they are.
         - note: one short sentence if little reliable information was found or the name was ambiguous; else "".
         - sources: the URLs you used.
 
