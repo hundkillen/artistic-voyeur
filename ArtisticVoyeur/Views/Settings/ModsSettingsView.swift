@@ -263,6 +263,10 @@ struct ModEditorForm: View {
                     .help("Images: shown in the Mods tab. Video: shown in the Video tab. Both: in both.")
                 }
                 GridRow {
+                    Text("Changes").foregroundStyle(.secondary)
+                    ModAspectsField(mod: $mod)
+                }
+                GridRow {
                     Text("Pose").foregroundStyle(.secondary)
                     Toggle("May change pose and action", isOn: $mod.changesPose)
                         .help("On: the mod can replace the subject's pose, action and body orientation as its rules say. Off: rewrites keep the pose as it is.")
@@ -647,5 +651,60 @@ struct ModThumbnailWell: View {
             guard let image = NSImage(contentsOf: url) else { return false }
             return thumbnails.set(image, for: id)
         }
+    }
+}
+
+/// "Changes only": the aspects a mod may change (everything else in a prompt is locked), picked with the
+/// same chips as when a mod is made. None = the mod isn't limited (hand-written and older mods).
+struct ModAspectsField: View {
+    @Binding var mod: QuickMod
+    @State private var isPicking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(mod.aspects.isEmpty ? "Anything (not limited)" : mod.aspects.joined(separator: ", "))
+                    .lineLimit(2)
+                    .foregroundStyle(mod.aspects.isEmpty ? .secondary : .primary)
+                Button(mod.aspects.isEmpty ? "Limit…" : "Edit…") { isPicking = true }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .popover(isPresented: $isPicking, arrowEdge: .bottom) {
+                        picker
+                    }
+            }
+            Text(mod.aspects.isEmpty
+                 ? "Limit the mod to some aspects to lock everything else (pose, camera angle, subject…)."
+                 : "Only these change. Everything else in a prompt stays exactly as it is.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("This mod changes only")
+                .font(.headline)
+            AspectChips(selection: Binding(
+                get: { Set(mod.aspects) },
+                set: { newValue in
+                    mod.aspects = AspectChips.ordered(newValue)
+                    mod.changesPose = PromptBuilder.touchesPose(mod.aspects)
+                }
+            ))
+            HStack {
+                Button("Not Limited") {
+                    mod.aspects = []
+                    isPicking = false
+                }
+                .disabled(mod.aspects.isEmpty)
+                Spacer()
+                Button("Done") { isPicking = false }
+                    .buttonStyle(.glassProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
     }
 }

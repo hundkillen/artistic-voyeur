@@ -360,8 +360,9 @@ struct StyleFromImagesSheet: View {
             }
             .controlSize(.small)
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Capture").font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Capture (the mod changes only these; everything else stays as it is)")
+                    .font(.callout).foregroundStyle(.secondary)
                 AspectChips(selection: $aspects)
             }
         }

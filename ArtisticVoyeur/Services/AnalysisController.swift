@@ -941,6 +941,7 @@ final class AnalysisController {
         }
         var mod = try PromptResponseParser.parseModDraft(reply)
         mod.changesPose = PromptBuilder.touchesPose(aspects)
+        mod.aspects = aspects
         return mod
     }
 
@@ -1001,6 +1002,7 @@ final class AnalysisController {
         }
         var mod = try PromptResponseParser.parseModDraft(reply)
         mod.changesPose = PromptBuilder.touchesPose(aspects)
+        mod.aspects = aspects
         return mod
     }
 

@@ -117,3 +117,8 @@ Key types and flows:
 
 - `QuickMod.changesPose` (editor: "May change pose and action"; Ask AI and Tom can set it). The rewrite prompts swap "keep the pose" for `PromptBuilder.poseChangeRule`: improvise a fresh pose within the rules' range each time, then state orientation and limbs concretely.
 - Built-in aspects now include Pose, Action and Body language (`touchesPose` also matches the user's own words). With those, `poseCaptureRule` makes the draft describe the pose language in open, general terms (not fixed poses), and the draft gets `changesPose = true`. Non-explicit, adults only. Own aspects that match a built-in name are hidden.
+
+## Mods that change only some aspects
+
+- `QuickMod.aspects` ("Changes only"; editor `ModAspectsField`, Ask AI and Tom can set it) is filled from the capture chips when a mod is drafted. In rewrites `PromptBuilder.keepRule(for:)` / `keepRule(forStack:)` use `lockRule`: only those aspects change, everything else is locked, and rules that would touch locked things are dropped. Empty = the old keep rule. `aspectMeanings` defines the chips (Camera & lens = lens, focal length, DOF, grain, never angle/framing; Composition = angle, shot size, framing). Drafts get `draftLockRule`.
+- `AspectChips` shows Technical / Image / Subject rows (`AspectGroup`; own chips guessed by keyword, moved with right-click → Move To, stored in AppStorage `customAspectGroups`).

@@ -198,11 +198,7 @@ enum PromptBuilder {
         - Weave the modifier in naturally. Do not just append words to the end.
         - Remove or replace anything that conflicts with the modifier (for example, color words under a black \
         and white modifier, or daylight under a night modifier).
-        \(mod.changesPose ? poseChangeRule : """
-        - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
-        - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
-        unless this mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
-        """)
+        \(keepRule(for: mod))
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists (update the negative prompt too if the modifier calls for it).
         \(tasteful ? "\n" + tastefulRule + "\n" : "")
@@ -784,6 +780,94 @@ enum PromptBuilder {
         return parts.joined(separator: "\n\n")
     }
 
+    /// What a mod may not touch. Mods with saved aspects lock everything else; others keep the old rule.
+    static func keepRule(for mod: QuickMod) -> String {
+        guard !mod.aspects.isEmpty else {
+            return mod.changesPose ? poseChangeRule : """
+            - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
+            - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
+            unless this mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
+            """
+        }
+        return lockRule(aspects: mod.aspects, changesPose: mod.changesPose)
+    }
+
+    static func keepRule(forStack mods: [QuickMod]) -> String {
+        let changesPose = mods.contains(where: \.changesPose)
+        guard mods.allSatisfy({ !$0.aspects.isEmpty }) else {
+            return changesPose ? poseChangeRule : """
+            - Keep the subject, pose, composition, details and level of detail. A modifier marked "changes only" \
+            may only change those aspects.
+            - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
+            unless a mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
+            """
+        }
+        var seen = Set<String>()
+        let all = mods.flatMap(\.aspects).filter { seen.insert($0.lowercased()).inserted }
+        return lockRule(aspects: all, changesPose: changesPose)
+    }
+
+    /// "Changes only these aspects; everything else is locked."
+    static func lockRule(aspects: [String], changesPose: Bool) -> String {
+        let poseLocked = changesPose ? "" : "the pose, body orientation, what each arm, hand and leg does, the gaze, expression and action; "
+        var rule = """
+        - This modifier changes ONLY these aspects: \(aspects.joined(separator: ", ")). \(aspectMeanings(aspects))
+        - Everything else in each prompt is LOCKED: keep it exactly as written, word for word where you can. Unless \
+        one of the aspects above covers it, that includes the subject and their identity, face, hair, body and \
+        proportions; \(poseLocked)the camera angle, shot size, framing, distance and composition; the wardrobe; \
+        the setting and background; and every other detail.
+        - If the modifier's rules ask for a change to something locked, leave that part of the rules out.
+        """
+        rule += "\n" + (changesPose ? poseChangeRule : """
+        - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms).
+        """)
+        return rule
+    }
+
+    /// What some aspects mean, so that e.g. "Camera & lens" never takes over the camera angle.
+    static func aspectMeanings(_ aspects: [String]) -> String {
+        func isCamera(_ aspect: String) -> Bool {
+            let name = aspect.lowercased()
+            return name == "camera & lens" || name.contains("camera") || name.contains("lens")
+        }
+        var notes: [String] = []
+        for aspect in aspects {
+            switch aspect {
+            case "Style/Medium": notes.append("Style/Medium = the medium and rendering (photo, film stock, painting…), era and technique.")
+            case "Lighting": notes.append("Lighting = light sources, direction, quality and time of day light.")
+            case "Color grade": notes.append("Color grade = palette, saturation, contrast and tonal treatment.")
+            case "Mood": notes.append("Mood = the atmosphere and feeling.")
+            case "Composition": notes.append("Composition = camera angle and height, shot size, framing, distance, subject placement and negative space.")
+            case "Setting": notes.append("Setting = the location, background and environment.")
+            case "Wardrobe": notes.append("Wardrobe = clothing, shoes and accessories.")
+            default:
+                if isCamera(aspect) {
+                    notes.append("\(aspect) = lens type, focal length, aperture and depth of field, focus and sharpness, film or sensor look, grain and exposure; NOT the camera angle, shot size, framing or distance\(aspects.contains("Composition") ? "" : " (those are locked)").")
+                }
+            }
+        }
+        return notes.joined(separator: " ")
+    }
+
+    /// For mod drafts: the rules may only touch the chosen aspects and must say the rest stays.
+    static func draftLockRule(_ aspects: [String]) -> String {
+        """
+        The rules must change ONLY these aspects. \(aspectMeanings(aspects)) Write nothing about anything else, \
+        and end the rules with one sentence telling the rewriting AI to keep everything else in the prompt \
+        exactly as written (name the main things, such as \(lockedExamples(aspects))).
+        """
+    }
+
+    private static func lockedExamples(_ aspects: [String]) -> String {
+        let lower = Set(aspects.map { $0.lowercased() })
+        var items: [String] = ["the subject and their appearance"]
+        if !touchesPose(aspects) { items.append("pose and body orientation") }
+        if !lower.contains("composition") { items.append("camera angle and framing") }
+        if !lower.contains("wardrobe") { items.append("wardrobe") }
+        if !lower.contains("setting") { items.append("setting") }
+        return items.joined(separator: ", ")
+    }
+
     /// Replaces "keep the pose" for mods allowed to change pose and action.
     static let poseChangeRule = """
     - This modifier may change the pose and action: replace the subject's pose, action and body orientation \
@@ -811,7 +895,7 @@ enum PromptBuilder {
             return block
         }.joined(separator: "\n\n")
         let modList = mods.enumerated().map { i, mod in
-            "\(i + 1). \(mod.name) [\(mod.strengthInstruction)]: \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
+            "\(i + 1). \(mod.name) [\(mod.strengthInstruction)]\(mod.aspects.isEmpty ? "" : " (changes only: \(mod.aspects.joined(separator: ", ")))"): \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
                 + (mod.hasOptions ? " " + variantsLine(mod, canAsk: ask.allowQuestion) : "")
         }.joined(separator: "\n")
 
@@ -826,11 +910,7 @@ enum PromptBuilder {
         from earlier modifiers that doesn't conflict.
         - Weave the result in naturally; don't just append words. Remove anything that conflicts with the final result.
         - \(namedStyleRule)
-        \(mods.contains(where: \.changesPose) ? poseChangeRule : """
-        - Keep the subject, pose, composition, details and level of detail.
-        - Keep the body orientation wording exactly (which way the body, knees and head face in frame terms), \
-        unless a mod is about pose or camera; then state the new orientation just as explicitly, using frame left/right.
-        """)
+        \(keepRule(forStack: mods))
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists.
         \(ask.text)
@@ -896,7 +976,7 @@ enum PromptBuilder {
         \(prompt.trimmingCharacters(in: .whitespacesAndNewlines))
         \"\"\"
 
-        Capture only these aspects: \(aspects.joined(separator: ", ")).
+        Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
         \(touchesPose(aspects)
             ? "Leave out the specific subject, people and story, so the modifier works on any image. " + poseCaptureRule(aspects, source: "this prompt")
             : "Leave out the specific subject, people, pose and story, so the modifier works on any image.")
@@ -927,7 +1007,7 @@ enum PromptBuilder {
         let object: [String: Any] = [
             "name": mod.name, "icon": mod.icon, "color": mod.colorName, "summary": mod.summary, "rules": mod.rules,
             "options": mod.options, "allowCustomOption": mod.allowCustomOption, "allowsMultiple": mod.allowsMultiple,
-            "askMode": mod.askMode.rawValue, "changesPose": mod.changesPose,
+            "askMode": mod.askMode.rawValue, "changesPose": mod.changesPose, "aspects": mod.aspects,
             "strength": mod.strength, "speed": mod.speed?.rawValue ?? "default",
         ]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
@@ -949,7 +1029,8 @@ enum PromptBuilder {
         the rules must work for whichever is picked); allowCustomOption (offer a free-text variant too); \
         allowsMultiple (several variants can be ticked at once and applied together; the rules must work for any \
         combination); changesPose (the mod may replace the subject's pose and action; otherwise rewrites keep \
-        the pose); \
+        the pose); aspects (what the mod changes; everything else in a prompt is locked; empty = no lock; \
+        keep the list in step with the rules); \
         askMode ("always" = ask which variant before applying, "auto" = ask only when needed, "never"); strength \
         (1 hint, 2 light, 3 normal, 4 strong, 5 max); speed ("default", "fastest", "fast", "balanced", "thorough").
 
@@ -967,7 +1048,7 @@ enum PromptBuilder {
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"mod": {"name": "...", "icon": "...", "color": "...", "summary": "...", "rules": "...", "options": [], \
-        "allowCustomOption": true, "allowsMultiple": false, "changesPose": false, "askMode": "auto", "strength": 3, "speed": "default"}, \
+        "allowCustomOption": true, "allowsMultiple": false, "changesPose": false, "aspects": [], "askMode": "auto", "strength": 3, "speed": "default"}, \
         "note": "one short sentence on what you changed"}
         """
     }
@@ -983,7 +1064,7 @@ enum PromptBuilder {
         The user collected the \(count) images above as examples of one style they want to reuse. Study what \
         they have in common visually and turn that shared look into a modifier.
 
-        Capture only these aspects: \(aspects.joined(separator: ", ")).
+        Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
         \(touchesPose(aspects)
             ? "Describe the look and the way people are posed, not the specific content: leave out the specific subjects, people and stories, so the modifier works on any image. " + poseCaptureRule(aspects, source: "these images")
             : "Describe the look, not the content: leave out the specific subjects, people, bodies, poses and stories, so the modifier works on any image.") \
@@ -999,9 +1080,9 @@ enum PromptBuilder {
         - summary: one short sentence describing the effect.
         - category: one word such as Look, Light, Color, Style, Setting, Mood.
         - rules: detailed, specific instructions (\(touchesPose(aspects) ? "6 to 10" : "4 to 7") sentences) for rewriting a prompt to get this look: \
-        the concrete visual vocabulary to add (medium, light direction and quality, palette with named colors, \
-        contrast and grain, lens and framing, texture, mood), what to replace or remove because it conflicts, \
-        and what to keep.
+        the concrete visual vocabulary to add for the chosen aspects only (for example medium, light direction \
+        and quality, palette with named colors, contrast and grain, lens, texture, mood), what to replace or \
+        remove because it conflicts, and what to keep.
         - options: an empty list, unless the images clearly show a few distinct variants of the style the user \
         would want to pick between; then 3 to 6 short variant names, and the rules must work for each.
 

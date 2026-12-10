@@ -38,6 +38,9 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     var kind: ModKind = .image
     /// The mod may replace the subject's pose and action (otherwise rewrites keep the pose as it is).
     var changesPose = false
+    /// The aspects the mod changes ("Changes only"); everything else in a prompt is locked. Empty = no lock
+    /// (mods written by hand or made before this existed).
+    var aspects: [String] = []
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -76,6 +79,7 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         // Mods saved before video mods existed are image mods.
         kind = (try? c.decodeIfPresent(ModKind.self, forKey: .kind)) ?? .image
         changesPose = (try? c.decodeIfPresent(Bool.self, forKey: .changesPose)) ?? false
+        aspects = (try? c.decodeIfPresent([String].self, forKey: .aspects)) ?? []
     }
 }
 

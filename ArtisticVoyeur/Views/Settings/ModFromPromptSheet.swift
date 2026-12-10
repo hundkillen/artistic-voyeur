@@ -18,7 +18,7 @@ struct ModFromPromptSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Make a mod from this prompt", systemImage: "wand.and.stars")
                     .font(.title2.weight(.semibold))
-                Text("Pick what to capture. The subject is left out, so the mod gives any image this look.")
+                Text("Pick what to capture. The mod changes only these and keeps everything else in a prompt as it is.")
                     .foregroundStyle(.secondary)
             }
 
@@ -69,7 +69,7 @@ struct ModFromPromptSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 640, height: draft == nil ? 420 : 720)
+        .frame(width: 680, height: draft == nil ? 480 : 760)
         .animation(.smooth, value: draft == nil)
     }
 
