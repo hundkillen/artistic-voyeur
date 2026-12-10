@@ -1595,6 +1595,7 @@ final class AnalysisController {
             }
             guard let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
             else { throw PromptResponseParser.unreadable(reply) }
+            try ContentGuard.check([prompt])
             guard let i = self.results.firstIndex(where: { $0.id == cardID }) else { return }
             let old = self.results[i]
             let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? old.negativePrompt
@@ -1620,6 +1621,7 @@ final class AnalysisController {
             guard let object = PromptResponseParser.jsonObject(in: reply),
                   let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
             else { throw ProviderError.unreadableResponse }
+            try ContentGuard.check([prompt])
             guard let self, let i = self.results.firstIndex(where: { $0.id == cardID }) else { return }
             let old = self.results[i]
             self.results[i].update(prompt: prompt, negativePrompt: old.negativePrompt, mods: old.appliedMods,
@@ -1644,7 +1646,8 @@ final class AnalysisController {
         guard let object = PromptResponseParser.jsonObject(in: reply),
               let items = object["variations"] as? [[String: Any]] else { throw ProviderError.unreadableResponse }
         let list = items.compactMap { item -> Variation? in
-            guard let prompt = (item["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else { return nil }
+            guard let prompt = (item["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty,
+                  ContentGuard.problem(in: prompt) == nil else { return nil }
             return Variation(title: (item["title"] as? String) ?? "Variation", prompt: prompt)
         }
         guard !list.isEmpty else { throw ProviderError.unreadableResponse }

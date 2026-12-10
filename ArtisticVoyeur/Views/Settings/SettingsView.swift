@@ -98,6 +98,17 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                Toggle("Adult content (18+)", isOn: $settings.adultContent)
+                LabeledContent("Ages in prompts") { Text("Every prompt with people starts with their ages, 21 or older") }
+            } header: {
+                Text("Content")
+            } footer: {
+                Text("Off: prompts stay as today. On: nudity and sex between consenting adults may be described factually, never the appearance of genitals. Always: everyone is 21 or older, nothing youth-coded, no real people in sexual descriptions, no non-consent. The providers decide what they accept; a refusal moves on to the next one. Tasteful, when on, still wins.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 TextField("Assistant name", text: $settings.assistantName, prompt: Text("Tom"))
                 TextField("Character card creator", text: $settings.cardCreator, prompt: Text("Your name for exported cards"))
                 Toggle("Let \(settings.displayAssistantName) see the image when chatting", isOn: $settings.chatSeesImage)

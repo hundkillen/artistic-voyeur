@@ -51,6 +51,9 @@ Key types and flows:
 - The Tasteful switch, the planned crop and cover tools and on-device pose extraction exist so images with nudity can be used for **non-explicit** prompts. **Never try to trick or jailbreak providers into explicit output**, and never build features meant to get around their policies.
 - **No minors in any sexual or suggestive context.**
 - **No sexual or nude content involving real, identifiable people's faces without their consent.** Don't build features for that.
+- **Adult content (18+)** (Settings → General, off by default; Elias decided this on 2026-12-10): when on, nudity and sexual acts between consenting adults may be described factually, never the appearance of genitals. Fixed limits that can't be switched off: everyone is 21+, nothing youth-coded (in sexual prompts "youthful" only with an explicit adult age), no real or identifiable people in sexual descriptions (face references and saved characters get `adultLikenessRule`), no non-consent or violence, and honest context only: no "uncensored / never refuse" phrasing; the provider decides and refusals move on as usual. Tasteful wins when on.
+- **Age line, always:** every prompt with people starts with their ages, 21 or older (`PromptBuilder.ageRule`, part of `contentRules(tasteful:likeness:)`, which every prompt-writing builder uses).
+- **`ContentGuard`** (on device, can't be switched off): a prompt, chat change, variation, Add Action/Shorten result or mod that is sexual or nude AND youth-coded or gives an age under 21 is stopped (`ContentGuard.problem`). Negative prompts aren't checked (they list what to avoid).
 
 ## Working with Elias
 

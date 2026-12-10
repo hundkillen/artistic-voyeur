@@ -463,9 +463,17 @@ struct ChatTools {
     /// Mods may not ask for explicit content, minors in suggestive contexts or real people.
     static func checkContent(_ text: String) throws {
         let lower = text.lowercased()
-        let banned = [#"\bexplicit sex"#, #"\bpornograph"#, #"\bsex acts?\b"#, #"\bgenital"#, #"\bunderage\b"#, #"\bloli\b"#]
+        if let reason = ContentGuard.problem(in: text) {
+            throw ToolProblem("that can't be proposed: \(reason). Sexual or nude content is for adults (21+) only.")
+        }
+        // Without Adult content (Settings → General), mods stay non-explicit. Genital appearance is never described.
+        let banned = PromptBuilder.adultContent
+            ? [#"\bgenital"#, #"\bunderage\b"#, #"\bloli\b"#]
+            : [#"\bexplicit sex"#, #"\bpornograph"#, #"\bsex acts?\b"#, #"\bgenital"#, #"\bunderage\b"#, #"\bloli\b"#]
         if banned.contains(where: { lower.range(of: $0, options: .regularExpression) != nil }) {
-            throw ToolProblem("that can't be proposed: mods may not ask for explicit sexual content or involve minors.")
+            throw ToolProblem(PromptBuilder.adultContent
+                ? "that can't be proposed: mods never describe genitals or involve minors."
+                : "that can't be proposed: mods may not ask for explicit sexual content or involve minors (Adult content is off in Settings).")
         }
     }
 
@@ -476,8 +484,8 @@ struct ChatTools {
         let young = words.contains { text.range(of: "\\b\($0)s?\\b", options: .regularExpression) != nil }
         let ageMatch = text.range(of: #"\b(\d{1,2})[- ]?(year|yr)s?[- ]?old\b"#, options: .regularExpression)
             .flatMap { Int(text[$0].prefix { $0.isNumber }) }
-        if young || (ageMatch.map { $0 < 18 } ?? false) {
-            throw ToolProblem("characters must be adults (18 or older); this one can't be saved.")
+        if young || (ageMatch.map { $0 < ContentGuard.minimumAge } ?? false) {
+            throw ToolProblem("characters must be adults (\(ContentGuard.minimumAge) or older); this one can't be saved.")
         }
     }
 }

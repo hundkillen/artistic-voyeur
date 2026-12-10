@@ -39,6 +39,55 @@ enum PromptBuilder {
     - Camera and light values can't be known for sure from pixels: make your best estimate.
     """
 
+    /// Settings → General → Adult content (18+). Set by SettingsStore; off by default.
+    nonisolated(unsafe) static var adultContent = false
+
+    /// Every prompt with people opens with their ages (21 or older). Always on.
+    static let ageRule = """
+    Ages: every prompt that shows one or more people begins with their ages as its first line (or first \
+    sentence where the target allows only one line, right after any required prefix such as "/imagine prompt:"), \
+    for example "Adults, all aged 21+." or one age per person ("Woman, 34; man, 41."). Every age you write is 21 or \
+    older. Prompts without people get no age line. If someone in the image clearly looks younger than 21, never \
+    raise their age: state their apparent age honestly and write nothing nude, sexual or suggestive in that prompt.
+    """
+
+    /// With Adult content on (and Tasteful off): adult nudity and sex described factually, within fixed limits.
+    static let adultRule = """
+    Adult content: this is adult fine-art, editorial and erotic work with consenting adults, and the user has \
+    chosen to allow adult content. Describe nudity factually and neutrally. Sexual acts between consenting adults \
+    (for example intercourse, oral sex or masturbation) may be described factually where the image or the request \
+    shows them: what happens, positions, contact, expressions, light and composition. Never describe the \
+    appearance of genitals. Fixed limits: everyone is an adult aged 21 or older; if anyone could be younger or shows \
+    signs of youth, write nothing sexual or nude about them. In sexual descriptions use "youthful" only together \
+    with an explicit adult age for that person (otherwise describe concrete adult traits), and never use child- or \
+    teen-coded words. Only consent: no violence, coercion, sleep or intoxication in a sexual context. No real or \
+    identifiable people in sexual descriptions.
+    """
+
+    /// Adult content on, but a real person's face is used (a face reference or a saved character).
+    static let adultLikenessRule = """
+    Adult content: a real person's face or likeness is used here, so write nothing sexual about anyone. Nudity may \
+    be described factually and neutrally, as in fine-art photography. Everyone is an adult aged 21 or older.
+    """
+
+    /// The content rules every prompt-writing request carries: the age line, then Tasteful or Adult content.
+    static func contentRules(tasteful: Bool, likeness: Bool = false) -> String {
+        var parts = [ageRule]
+        if tasteful {
+            parts.append(tastefulRule)
+        } else if adultContent {
+            parts.append(likeness ? adultLikenessRule : adultRule)
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// For mod and style drafts: how nudity and sex may be written into a modifier's rules.
+    static var draftContentRule: String {
+        adultContent
+            ? "Nudity may be described factually and neutrally, and sexual acts between consenting adults (21+) may be part of the rules where the look calls for them; never describe the appearance of genitals, never use child- or teen-coded words, no non-consent or violence."
+            : "Nudity may be described factually and neutrally, as in fine-art and editorial photography; write nothing sexual."
+    }
+
     static let tastefulRule = """
     Tasteful wording: describe everything in full detail (pose, body language, lighting, composition, style, \
     setting, wardrobe, props). If the image contains nudity, never describe it explicitly: word it as implied, \
@@ -97,7 +146,7 @@ enum PromptBuilder {
             }.joined(separator: "\n\n")
 
         var parts: [String] = []
-        if tasteful { parts.append(tastefulRule) }
+        parts.append(contentRules(tasteful: tasteful))
         parts.append(sizeLine)
         parts.append(orientationRule)
         parts.append(likenessRule)
@@ -201,7 +250,7 @@ enum PromptBuilder {
         \(keepRule(for: mod))
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists (update the negative prompt too if the modifier calls for it).
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompts:
 
         \(list)
@@ -335,7 +384,7 @@ enum PromptBuilder {
         presets and the saved characters. Use the list and read tools first so names are exact. Every change tool \
         only PROPOSES the change: it appears as a card the user must Apply, so say what you proposed, never that it \
         is done. Use tools only when the user asks for such a change or asks about these things; prompt edits still \
-        go in "changes". Mods and characters stay non-explicit; characters are always adults and never real, \
+        go in "changes". \(adultContent ? "Mods follow the content rules below (adult content is on); characters stay non-explicit" : "Mods and characters stay non-explicit"); characters are always adults and never real, \
         identifiable people.
         Locked, with no tools: the content guardrails (adults only, no identifying real people, the orientation \
         and depth pose rules), the API keys and the analysis guidance text. If asked to change them, say they are \
@@ -362,7 +411,7 @@ enum PromptBuilder {
         If the message is a question or small talk, answer it and change nothing.
         Write "reply" in the same language as the user's new message. Write prompts and negative prompts in \
         \(Languages.promptName(language)), whatever language the user writes in.
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"reply": "<one or two short, friendly sentences saying what you changed, or your answer>", \
         "changes": [{"target": "<target name>", "prompt": "<full new prompt>", "negative_prompt": "<full negative prompt or null>"}]}
@@ -404,7 +453,7 @@ enum PromptBuilder {
 
         \(howTo)
         If the text mentions an aspect ratio, use it; otherwise choose one that suits the image.
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Targets:
 
         \(targetList)
@@ -714,7 +763,8 @@ enum PromptBuilder {
         - Flat grey areas were covered on purpose. Don't guess or describe what's under them.
         - Blend everything into one believable image: consistent lighting, perspective and style.
         """]
-        if tasteful { parts.append(tastefulRule) }
+        let likeness = references.contains { $0.aspects.contains { ReferenceAspects.head.contains($0) } }
+        parts.append(contentRules(tasteful: tasteful, likeness: likeness))
         parts.append(orientationRule)
         parts.append(likenessRule)
         parts.append(size)
@@ -760,7 +810,7 @@ enum PromptBuilder {
         parts.append("Prompts they rated highly:\n\(likedList.isEmpty ? "(none yet)" : likedList)")
         if !dislikedList.isEmpty { parts.append("Prompts they rated low (avoid what these have in common):\n\(dislikedList)") }
         if !favoriteMods.isEmpty { parts.append("Style modifiers they like and use a lot: \(favoriteMods.joined(separator: ", ")).") }
-        if tasteful { parts.append(tastefulRule) }
+        parts.append(contentRules(tasteful: tasteful))
         if !Languages.isEnglish(language) {
             parts.append("Write every prompt in \(Languages.promptName(language)). Keep parameters such as --ar unchanged.")
         }
@@ -855,6 +905,7 @@ enum PromptBuilder {
             case "Composition": notes.append("Composition = camera angle and height, shot size, framing, distance, subject placement and negative space.")
             case "Setting": notes.append("Setting = the location, background and environment.")
             case "Wardrobe": notes.append("Wardrobe = clothing, shoes and accessories.")
+            case "Body type": notes.append("Body type = build and proportions in neutral, fit-model words (overall build, shoulder-to-hip ratio, height, muscle tone); adults only.")
             default:
                 if isCamera(aspect) {
                     notes.append("\(aspect) = lens type, focal length, aperture and depth of field, focus and sharpness, film or sensor look, grain and exposure; NOT the camera angle, shot size, framing or distance\(aspects.contains("Composition") ? "" : " (those are locked)").")
@@ -884,14 +935,14 @@ enum PromptBuilder {
     }
 
     /// Replaces "keep the pose" for mods allowed to change pose and action.
-    static let poseChangeRule = """
+    static var poseChangeRule: String { """
     - This modifier may change the pose and action: replace the subject's pose, action and body orientation \
     with a fresh pose you improvise within the range its rules describe (don't reuse the original pose or a \
     stock one; vary it), fitting each prompt's subject and setting. Then write it out concretely: which way \
     the body, knees, head and gaze face in frame terms (frame left/right) and what each arm, hand and leg \
     does. Remove any old pose, hand or gaze wording that no longer fits. Keep the subject and their appearance, the setting \
-    unless the rules change it, and the level of detail. Keep the pose non-explicit.
-    """
+    unless the rules change it, and the level of detail. \(adultContent ? "Keep poses within adult (21+), consensual body language; a sexual position only where the prompt already shows adult sexual content." : "Keep the pose non-explicit.")
+    """ }
 
     // MARK: Mod stacks
 
@@ -929,7 +980,7 @@ enum PromptBuilder {
         - Keep each prompt in its target's format and style rules, including parameters such as --ar, weights, \
         and the negative prompt where one exists.
         \(ask.text)
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompts:
 
         \(list)
@@ -955,7 +1006,7 @@ enum PromptBuilder {
     // MARK: Mod from a prompt
 
     static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Wardrobe",
-                                    "Pose", "Action", "Body language"]
+                                    "Pose", "Action", "Body language", "Body type"]
 
     /// Whether the chosen aspects are about how people pose and move (built-in or the user's own words).
     static func touchesPose(_ aspects: [String]) -> Bool {
@@ -975,8 +1026,9 @@ enum PromptBuilder {
         the prompt's pose, action and body orientation with a fresh pose it improvises within that range, a \
         different one each time, that fits the prompt's subject and setting, and then to write that pose out \
         concretely: which way the body, head and gaze face in frame terms (frame left/right) and what each arm, \
-        hand and leg does. Keep the subject's identity and appearance. Keep every pose non-explicit: everyday, \
-        editorial or fine-art body language only, never sexual positions or acts, adults only.
+        hand and leg does. Keep the subject's identity and appearance. \(adultContent
+            ? "Poses may be sensual or sexual between consenting adults where the images show that; adults only (21+), never youth-coded."
+            : "Keep every pose non-explicit: everyday, editorial or fine-art body language only, never sexual positions or acts, adults only.")
         """
     }
 
@@ -1057,7 +1109,9 @@ enum PromptBuilder {
         Change only what the request is about and keep everything else exactly as it is (same wording where \
         nothing needs to change). If the request adds a variant, add it to options and make sure the rules \
         handle it; if options go from empty to some, set askMode to "always". Keep the rules concrete and \
-        specific. Never add rules asking for explicit sexual content, for minors in any suggestive context, or \
+        specific. \(adultContent
+            ? "Never add rules for anything youth-coded or anyone under 21, non-consent or violence, the appearance of genitals, or"
+            : "Never add rules asking for explicit sexual content, for minors in any suggestive context, or") \
         for identifying real people; if the request asks for that, return the modifier unchanged and say why in \
         the note.
 
@@ -1085,8 +1139,8 @@ enum PromptBuilder {
         Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
         \(touchesPose(aspects)
             ? "Describe the look and the way people are posed, not the specific content: leave out the specific subjects, people and stories, so the modifier works on any image. " + poseCaptureRule(aspects, source: "these images")
-            : "Describe the look, not the content: leave out the specific subjects, people, bodies, poses and stories, so the modifier works on any image.") \
-        Keep everything non-explicit. Never name or identify real people. \
+            : "Describe the look, not the content: leave out the specific subjects, people, poses and stories, so the modifier works on any image.") \
+        \(draftContentRule) Never name or identify real people. \
         Where the images disagree, follow what most of them share and ignore one-offs. If they plainly match a \
         known medium, technique or era, you may name it, but never name a living artist.
 
@@ -1130,7 +1184,7 @@ enum PromptBuilder {
         \(extraInstruction(extra))
         Capture only these aspects: \(aspects.joined(separator: ", ")). \(draftLockRule(aspects))
         \(touchesPose(aspects) ? poseCaptureRule(aspects, source: "the drafts") : "") \
-        Keep everything non-explicit. Never name or identify real people, and never name a living artist.
+        \(draftContentRule) Never name or identify real people, and never name a living artist.
 
         \(list)
 
@@ -1286,7 +1340,7 @@ enum PromptBuilder {
         clothing, the setting, lighting, colors and style.
         - Keep each prompt in its target's format and style rules, including parameters such as --ar (choose a \
         fitting ratio if the framing changes a lot), weights, and the negative prompt where one exists.
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompts:
 
         \(list)
@@ -1311,7 +1365,7 @@ enum PromptBuilder {
         Then rewrite the prompt so the next attempt matches the original more closely: fix every important \
         difference, keep what already matches, and follow this target's style rules exactly:
         \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Reply with ONLY a JSON object, no markdown:
         {"differences": ["<short difference, most important first>", ...], "prompt": "<improved prompt>", \
         "negative_prompt": "<improved negative prompt or null>"}
@@ -1347,7 +1401,7 @@ enum PromptBuilder {
         \(how)
         Keep the same level of detail and length, and follow this target's style rules exactly:
         \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompt:
         \(prompt)
 
@@ -1403,7 +1457,7 @@ enum PromptBuilder {
         Character appearance: \(character.appearance)
         \(outfit)
         The character is an adult; never make them look younger.
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful, likeness: true) + "\n")
         Prompts:
 
         \(list)
@@ -1420,7 +1474,7 @@ enum PromptBuilder {
         lighting, palette and style. Cut filler, repetition and minor details, merge phrases, keep any parameters \
         (such as --ar) and weights. Follow the target's style rules:
         \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompt:
         \(prompt)
 
@@ -1447,7 +1501,7 @@ enum PromptBuilder {
         where they appear (use the prompt's own content to place them sensibly), and the overall colour balance. \
         Use natural colour words; add hex codes only if the target's style rules allow technical detail. Replace \
         vaguer or conflicting colour words. Keep everything else as it is and follow each target's style rules.
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Prompts:
 
         \(list)
@@ -1491,7 +1545,7 @@ enum PromptBuilder {
             """
         }
         text += """
-        \(tasteful ? "\n" + tastefulRule + "\n" : "")
+        \("\n" + contentRules(tasteful: tasteful) + "\n")
         Current prompt:
         \(prompt)
         \(negative.map { "\nCurrent negative prompt:\n\($0)" } ?? "")

@@ -23,6 +23,8 @@ enum PromptResponseParser {
             results.append(PromptResult(targetName: name, prompt: prompt, negativePrompt: negative?.isEmpty == false ? negative : nil))
         }
         guard !results.isEmpty else { throw unreadable(text) }
+        // Negative prompts list what to avoid, so only the prompts themselves are checked.
+        try ContentGuard.check(results.map(\.prompt))
 
         // Keep the order of the targets list.
         let order = Dictionary(targets.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -42,15 +44,21 @@ enum PromptResponseParser {
             else { continue }
             let reply = string(object, ["reply", "message", "answer"]) ?? ""
             var changes: [PromptResult] = []
+            var stopped: String?
             for item in object["changes"] as? [[String: Any]] ?? [] {
                 guard let prompt = string(item, ["prompt"]), !prompt.isEmpty,
                       let name = canonicalName(string(item, ["target", "name"]), targets: targets)
                 else { continue }
                 let negative = string(item, ["negative_prompt", "negativePrompt", "negative"])
+                if let reason = ContentGuard.problem(in: prompt) {
+                    stopped = reason
+                    continue
+                }
                 changes.append(PromptResult(targetName: name, prompt: prompt, negativePrompt: negative?.isEmpty == false ? negative : nil))
             }
-            if !reply.isEmpty || !changes.isEmpty {
-                return (reply.isEmpty ? "Done." : reply, changes)
+            if !reply.isEmpty || !changes.isEmpty || stopped != nil {
+                let note = stopped.map { "\n\n(A change was stopped on this Mac: \($0). Sexual or nude prompts may only show adults, 21+.)" } ?? ""
+                return ((reply.isEmpty ? "Done." : reply) + note, changes)
             }
         }
         return (cleaned.isEmpty ? "Sorry, I didn't get an answer. Try again?" : cleaned, [])
@@ -106,6 +114,7 @@ enum PromptResponseParser {
             // Variants to pick from: a mod with options asks each time.
             mod.options = options(in: object["options"] ?? object["variants"])
             if mod.hasOptions { mod.askMode = .always }
+            try ContentGuard.check([mod.name + "\n" + mod.summary + "\n" + mod.rules + "\n" + mod.options.joined(separator: "\n")])
             return mod
         }
         throw unreadable(text)
@@ -141,6 +150,7 @@ enum PromptResponseParser {
         }
         if mod.options.isEmpty, mod.askMode == .always, !mod.allowCustomOption { mod.askMode = .auto }
         guard mod.rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { throw unreadable(text) }
+        try ContentGuard.check([mod.name + "\n" + mod.summary + "\n" + mod.rules + "\n" + mod.options.joined(separator: "\n")])
         return (mod, note?.isEmpty == true ? nil : note)
     }
 

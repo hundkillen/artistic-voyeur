@@ -24,7 +24,7 @@ enum AspectGroup: String, CaseIterable, Identifiable {
     static let builtIn: [String: AspectGroup] = [
         "Style/Medium": .technical, "Lighting": .technical, "Color grade": .technical, "Camera & lens": .technical,
         "Composition": .image, "Setting": .image, "Mood": .image,
-        "Wardrobe": .subject, "Pose": .subject, "Action": .subject, "Body language": .subject,
+        "Wardrobe": .subject, "Pose": .subject, "Action": .subject, "Body language": .subject, "Body type": .subject,
     ]
 
     /// A first guess for an aspect the user adds; they can move it with a right-click.

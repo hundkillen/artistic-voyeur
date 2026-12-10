@@ -34,6 +34,14 @@ final class SettingsStore {
         didSet { defaults.set(tasteful, forKey: "tasteful") }
     }
 
+    /// Adult content (18+): factual nudity and sex between consenting adults (21+), within fixed limits. Off by default.
+    var adultContent: Bool {
+        didSet {
+            defaults.set(adultContent, forKey: "adultContent")
+            PromptBuilder.adultContent = adultContent
+        }
+    }
+
     /// The editable part of the analysis prompt. Stored only when it differs from the default.
     var analysisGuidance: String {
         didSet {
@@ -230,6 +238,8 @@ final class SettingsStore {
         }
         autoFallback = defaults.bool(forKey: "autoFallback")
         tasteful = defaults.bool(forKey: "tasteful")
+        adultContent = defaults.bool(forKey: "adultContent")
+        PromptBuilder.adultContent = defaults.bool(forKey: "adultContent")
         let saved = (defaults.stringArray(forKey: "fallbackOrder") ?? []).compactMap(AIProviderKind.init(rawValue:))
         fallbackOrder = saved + AIProviderKind.allCases.filter { !saved.contains($0) }
     }
