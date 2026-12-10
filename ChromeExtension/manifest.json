@@ -1,9 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Artistic Voyeur",
-  "version": "1.1",
-  "description": "Right-click an image → Analyze in Artistic Voyeur, or right-click a page → Send Page Images to Artistic Voyeur (to make a style). Sends only image addresses to the app on this Mac.",
-  "permissions": ["contextMenus", "activeTab", "scripting"],
-  "background": { "service_worker": "background.js" },
-  "icons": { "128": "icon128.png" }
+  "version": "1.2",
+  "description": "Right-click an image \u2192 Analyze in Artistic Voyeur or Add to Style Collection; right-click a page \u2192 Send Page Images to Artistic Voyeur (to make a style). Sends only image addresses to the app on this Mac.",
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "Artistic Voyeur: click to open your Style Collection"
+  }
 }

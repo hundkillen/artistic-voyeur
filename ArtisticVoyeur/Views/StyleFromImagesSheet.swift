@@ -124,6 +124,9 @@ struct StyleFromImagesSheet: View {
             didStart = true
             await start()
         }
+        .onChange(of: StyleCollection.shared.items.count) { old, new in
+            if new > old, !seed.forVideo { Task { await addCollected() } }
+        }
         .onDisappear {
             fetchTask?.cancel()
             if let downloadFolder { try? FileManager.default.removeItem(at: downloadFolder) }
@@ -368,6 +371,13 @@ struct StyleFromImagesSheet: View {
                     Text("Pick at least \(Self.minimumPicks).").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !StyleCollection.shared.items.isEmpty, !seed.forVideo {
+                    Button("Clear Collection (\(StyleCollection.shared.items.count))") {
+                        StyleCollection.shared.clear()
+                    }
+                    .buttonStyle(.glass)
+                    .help("Empties the browser's Style Collection (the images stay here until you close this window)")
+                }
                 if !declined.isEmpty {
                     Button("Remove \(declined.count) Declined", role: .destructive) {
                         picked.removeAll { declined.contains($0) }
@@ -494,6 +504,8 @@ struct StyleFromImagesSheet: View {
                     guard var mod = draft else { return }
                     mod.name = store.uniqueName(mod.name.trimmingCharacters(in: .whitespaces).isEmpty ? "New Style" : mod.name)
                     store.add(mod, toTab: store.selectedTabID)
+                    // The collected images have been used.
+                    StyleCollection.shared.clear()
                     controller.showToast(.init(message: "Mod “\(mod.name)” saved", entryID: nil))
                     dismiss()
                 }
@@ -530,6 +542,7 @@ struct StyleFromImagesSheet: View {
         if !seed.imageURLs.isEmpty {
             await addRemote(seed.imageURLs, origin: seed.sourcePage?.host())
         }
+        if !seed.forVideo { await addCollected() }
         if !seed.pageURLs.isEmpty {
             urlText = seed.pageURLs.map(\.absoluteString).joined(separator: "\n")
             fetchPages()
@@ -596,6 +609,21 @@ struct StyleFromImagesSheet: View {
 
     /// Downloads images a few at a time, keeping the page's order; tiny ones (icons, pixels) are skipped.
     /// Each is shrunk to 1024 px and waits in a temporary folder. Returns how many were added.
+    /// Images from the browser's Style Collection: added (and picked) as they come in, also while the sheet is open.
+    private func addCollected() async {
+        let waiting = StyleCollection.shared.items.filter { item in !candidates.contains { $0.key == item.image.absoluteString } }
+        guard !waiting.isEmpty else { return }
+        let before = Set(candidates.map(\.id))
+        for item in waiting {
+            await addRemote([item.image], origin: item.page?.host(), reportsFailures: false)
+        }
+        for candidate in candidates where !before.contains(candidate.id) && picked.count < Self.maximumPicks {
+            if StyleCollection.shared.items.contains(where: { $0.image.absoluteString == candidate.key }), !picked.contains(candidate.id) {
+                picked.append(candidate.id)
+            }
+        }
+    }
+
     @discardableResult
     private func addRemote(_ urls: [URL], origin: String? = nil, limit: Int? = nil, reportsFailures: Bool = true) async -> Int {
         let fresh = urls.filter { url in !candidates.contains { $0.key == url.absoluteString } }

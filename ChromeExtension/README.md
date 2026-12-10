@@ -1,11 +1,17 @@
 # Artistic Voyeur for Chrome
 
-Adds two items to Chrome's right-click menu:
+Adds these items to Chrome's right-click menu:
 
 - **Analyze in Artistic Voyeur** (on images): the app downloads the image and analyzes it with your
   current targets.
+- **Add to Style Collection** (on images): adds just that image to a collection in the app, so you can
+  gather images one by one from different sites without downloading them. The app stays in the
+  background, and the extension's toolbar icon counts how many you've added.
+- **Open Style Collection** (anywhere on a page, or click the toolbar icon): opens **Make a Style from
+  Images** with everything you collected, already picked. The collection is kept until you add the mod
+  or click Clear Collection.
 - **Send Page Images to Artistic Voyeur** (anywhere on a page): sends the addresses of the page's larger
-  images to the app, which opens **Make a Style from Images** so you can pick 3–20 of them and turn their
+  images to the app, which opens **Make a Style from Images** so you can pick 3–100 of them and turn their
   shared look into a Quick Mod.
 
 ## Install (once)

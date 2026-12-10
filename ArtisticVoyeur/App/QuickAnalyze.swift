@@ -68,6 +68,14 @@ final class QuickAnalyze: NSObject {
             handleStyle(url)
             return
         }
+        if url.scheme == "artisticvoyeur", url.host() == "collect" {
+            handleCollect(url)
+            return
+        }
+        if url.scheme == "artisticvoyeur", url.host() == "collection" {
+            openCollection()
+            return
+        }
         guard url.scheme == "artisticvoyeur",
               let item = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" }),
               let value = item.value, let imageURL = URL(string: value),
@@ -89,6 +97,31 @@ final class QuickAnalyze: NSObject {
                 )
             }
         }
+    }
+
+    /// artisticvoyeur://collect?img=<image URL>&page=<page URL>: "Add to Style Collection". Only the address is
+    /// kept; the app stays in the background (Chrome is brought back to the front) so you can keep browsing.
+    private func handleCollect(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func web(_ value: String?) -> URL? {
+            guard let value, let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            return url
+        }
+        guard let image = web(items.first { $0.name == "img" }?.value) else { return }
+        StyleCollection.shared.add(image, page: web(items.first { $0.name == "page" }?.value))
+        // macOS brings the app forward to open the link; hand the focus back to the browser.
+        let browsers = ["com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser"]
+        if let browser = browsers.lazy.compactMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }).first {
+            browser.activate()
+        }
+    }
+
+    /// artisticvoyeur://collection: "Open Style Collection" opens Make a Style from Images with the collection.
+    private func openCollection() {
+        guard let controller else { return }
+        NSApp.activate()
+        NSApp.windows.first { $0.identifier?.rawValue == "main" || $0.title == "Artistic Voyeur" }?.makeKeyAndOrderFront(nil)
+        if controller.styleSeed == nil { controller.styleSeed = StyleSeed() }
     }
 
     /// artisticvoyeur://style?page=<page URL>&img=<image URL>&img=…: "Send Page Images to Artistic Voyeur"
