@@ -46,8 +46,6 @@ extension GeneratorTarget {
         let n = name.lowercased()
         if n.contains("stable diffusion") || n.contains("sdxl") { return 60 }
         if n.contains("flux") { return 350 }
-        // Z-Image's Qwen text encoder reads 512 tokens by default (Diffusers max_sequence_length).
-        if n.contains("z-image") || n.contains("z image") || n.contains("zimage") { return 350 }
         return nil
     }
 
