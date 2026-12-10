@@ -421,6 +421,11 @@ struct ResultCardView: View {
     private var modsMenu: some View {
         Menu {
             Button("Add Action…") { showingAddAction = true }
+            if !isVideoCard, controller.references.contains(where: { !$0.aspects.isEmpty }) {
+                Button("Apply References") {
+                    controller.applyReferences(to: [result.id], targets: targets.targets, settings: settings)
+                }
+            }
             Button("Change Camera…") { showingCamera = true }
             Button("Variations…") { showingVariations = true }
             if !isVideoCard {

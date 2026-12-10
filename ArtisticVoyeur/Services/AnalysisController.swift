@@ -2117,6 +2117,85 @@ final class AnalysisController {
         return (images, instructions)
     }
 
+    /// "Apply References": the current prompts of these cards get only what the tagged references provide
+    /// (the main image isn't sent again; the prompt already describes it). Each card gets a new version.
+    func applyReferences(to cardIDs: [PromptResult.ID], targets: [GeneratorTarget], settings: SettingsStore,
+                         resolution: String? = nil, provider override: AIProviderKind? = nil) {
+        guard !isBusy else { return }
+        let built = referenceParts()
+        guard !built.isEmpty else {
+            error = PresentedError(title: "Pick what each reference contributes", suggestion: "Tap chips like Pose, Hair or Wardrobe on a reference.")
+            return
+        }
+        for id in cardIDs { if let i = results.firstIndex(where: { $0.id == id }) { results[i].commitManualEdit() } }
+        let cards = cardIDs.compactMap { id in results.first { $0.id == id } }
+        guard !cards.isEmpty else { return }
+        var images: [ImagePart] = []
+        var summaries: [PromptBuilder.ReferenceSummary] = []
+        for item in built {
+            for part in item.parts {
+                if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
+            }
+            summaries.append(PromptBuilder.ReferenceSummary(
+                letter: item.letter,
+                aspects: item.reference.aspects.map {
+                    $0 == ReferenceAspects.depth
+                        ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
+                        : $0
+                },
+                partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
+            ))
+        }
+        let keyed = cards.enumerated().map { index, card in
+            (key: String(index + 1), id: card.id, edit: PromptBuilder.CardToEdit(
+                key: String(index + 1), target: Self.target(for: card, in: targets),
+                prompt: card.prompt, negative: card.negativePrompt))
+        }
+        let instructions = PromptBuilder.applyReferencesInstructions(
+            cards: keyed.map(\.edit), references: summaries, tasteful: settings.tasteful, resolution: resolution
+        )
+        lastAction = .custom { [weak self] in
+            self?.applyReferences(to: cardIDs, targets: targets, settings: settings, resolution: resolution, provider: $0)
+        }
+        let letters = built.map { "\($0.letter): \($0.reference.aspects.joined(separator: ", "))" }.joined(separator: "; ")
+        let cause = "Applied references (" + Self.shortened(letters, to: 60) + ")"
+        perform(.mod(name: "Apply References", cardIDs: Set(cardIDs)), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await CallContext.$label.withValue("Apply references") {
+                try await provider.analyze(images: images, instructions: instructions)
+            }
+            try Task.checkCancellation()
+            guard let object = PromptResponseParser.jsonObject(in: reply) else { throw PromptResponseParser.unreadable(reply) }
+            guard let self else { return }
+            if resolution == nil, let note = (object["conflict"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                self.pendingModQuestion = ModQuestion(
+                    modID: nil, modName: "Apply References", question: note,
+                    options: PromptResponseParser.stringArray(object["options"]), allowsCustom: true, lastChoice: nil
+                ) { [weak self] answer in
+                    self?.applyReferences(to: cardIDs, targets: targets, settings: settings, resolution: answer ?? "")
+                }
+                return
+            }
+            let entries = (object["prompts"] as? [[String: Any]]) ?? []
+            var updates: [(PromptResult.ID, String, String?)] = []
+            for entry in entries {
+                let key = (entry["key"] as? String) ?? (entry["key"] as? Int).map(String.init) ?? ""
+                guard let card = keyed.first(where: { $0.key == key }),
+                      let prompt = (entry["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+                else { continue }
+                updates.append((card.id, prompt, entry["negative_prompt"] as? String))
+            }
+            guard !updates.isEmpty else { throw PromptResponseParser.unreadable(reply) }
+            try ContentGuard.check(updates.map(\.1))
+            for (id, prompt, negative) in updates {
+                guard let i = self.results.firstIndex(where: { $0.id == id }) else { continue }
+                let old = self.results[i]
+                let newNegative = negative.flatMap { $0.isEmpty ? nil : $0 } ?? old.negativePrompt
+                self.results[i].update(prompt: prompt, negativePrompt: newNegative, mods: old.appliedMods,
+                                       cause: cause, provider: provider.kind)
+            }
+        }
+    }
+
     /// One request: optional main image + only the needed parts of each reference.
     func analyzeWithReferences(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
         guard !isBusy else { return }

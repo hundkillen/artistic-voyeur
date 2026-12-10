@@ -74,6 +74,7 @@ Key types and flows:
 - `ReferenceImage` (Models) holds tags, head crop, detail boxes, cover strokes and the on-device pose. Pixels live in `AnalysisController.referenceImages`; History stores `ref-<id>.jpg` files.
 - `ReferenceVision` uses the Swift Vision API (`DetectHumanBodyPoseRequest`, 2D, and `DetectFaceRectanglesRequest`) for pose, head crop, pose description, body location of boxes, and the OpenPose-style stick figure.
 - `ReferencePayload.parts(...)` decides exactly what is sent per tag kind (`ReferenceAspects.kind`): pose → stick figure + text only; head tags → head crop; detail tags → box close-ups; everything else → covered whole image.
+- **Apply References** (references row "Apply to Prompts" = all image cards; card menu = one card): `controller.applyReferences(to:)` sends the CURRENT prompts (edits and mods kept) plus the tagged reference parts, not the main image (`PromptBuilder.applyReferencesInstructions`); only the tagged aspects change, the rest is word for word; conflicts ask via `pendingModQuestion`; each card gets a new version.
 - `VisionProvider.send(instructions:images:)` sends several captioned images in one request.
 
 ## Depth maps

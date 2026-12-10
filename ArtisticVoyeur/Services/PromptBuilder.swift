@@ -782,6 +782,78 @@ enum PromptBuilder {
         return parts.joined(separator: "\n\n")
     }
 
+    // MARK: Apply references to existing prompts
+
+    struct CardToEdit {
+        var key: String
+        var target: GeneratorTarget
+        var prompt: String
+        var negative: String?
+    }
+
+    /// "Apply References": the user's current prompts (with their own edits and mods) get only the aspects the
+    /// references provide; everything else stays word for word. `resolution` is the user's pick after a conflict.
+    static func applyReferencesInstructions(cards: [CardToEdit], references: [ReferenceSummary],
+                                            tasteful: Bool, resolution: String?) -> String {
+        let refs = references.map { r in
+            var block = "- Reference \(r.letter) provides: \(r.aspects.joined(separator: ", ")).\n  Its images: \(r.partTitles.joined(separator: "; "))."
+            if !r.notes.isEmpty { block += "\n  Notes: " + r.notes.joined(separator: " ") }
+            return block
+        }.joined(separator: "\n")
+        let list = cards.map { card in
+            """
+            --- Prompt \(card.key) (target "\(card.target.name)") ---
+            Style rules: \(card.target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+            Prompt:
+            \(card.prompt)
+            \(card.negative.map { "Negative prompt:\n\($0)" } ?? "Negative prompt: none (use null)")
+            """
+        }.joined(separator: "\n\n")
+        let likeness = references.contains { $0.aspects.contains { ReferenceAspects.head.contains($0) } }
+        var parts: [String] = ["""
+        You edit prompts for AI image generators. The user has prompts they already refined by hand and with \
+        modifiers. Bring in ONLY what the reference images below provide, and keep everything else exactly as written.
+
+        References (each image is labelled just before it):
+        \(refs)
+
+        Rules:
+        - Replace only the parts of each prompt that the listed aspects cover (for example the outfit for \
+        Wardrobe, the pose and limbs for Pose), and describe them from the reference as precisely as if you could \
+        see the original. Everything else is LOCKED: keep it word for word, including the user's own edits, \
+        wording, order, format and parameters.
+        - A black image with colored lines is a stick figure: it only shows the pose. Describe the person in \
+        exactly that pose (using the pose description); never mention a stick figure or skeleton. A depth map \
+        reference provides the pose, body orientation, limbs and camera angle. \(depthPoseRule)
+        - Close-ups show details (tattoos, accessories…); place them on the body where the notes say. Flat grey \
+        areas were covered on purpose; don't guess what's under them.
+        - Fit the new parts into the scene believably: the existing lighting, perspective and style stay.
+        - Keep each negative prompt unless something in it now contradicts the prompt.
+        - Follow each target's style rules.
+        """]
+        if let resolution {
+            parts.append(resolution.isEmpty
+                ? "The user saw that a reference doesn't fit everything in the prompt and asked you to choose the most natural way. Do that now."
+                : "The user saw that a reference doesn't fit everything in the prompt and chose: \(resolution). Do exactly that.")
+        } else {
+            parts.append("""
+            If a reference can't be brought in without breaking something else in the prompt (for example a new \
+            pose leaves no hand free for something the subject holds), do NOT silently drop anything: reply with a \
+            short note and 2 to 3 concrete ways to resolve it (each one short line), and no prompts.
+            """)
+        }
+        parts.append(contentRules(tasteful: tasteful, likeness: likeness))
+        parts.append(orientationRule)
+        parts.append(likenessRule)
+        parts.append("Prompts to edit:\n\n\(list)")
+        parts.append("""
+        Reply with ONLY a JSON object, no markdown. Either
+        {"prompts": [{"key": "1", "prompt": "<full new prompt>", "negative_prompt": "<full negative prompt or null>"}]}
+        with one entry per prompt above, or, only when it can't be done cleanly, {"conflict": "<short note>", "options": ["...", "..."]}
+        """)
+        return parts.joined(separator: "\n\n")
+    }
+
     // MARK: Surprise Me
 
     /// Learns taste from rated prompts and favorite mods, then invents new ideas with prompts per target.

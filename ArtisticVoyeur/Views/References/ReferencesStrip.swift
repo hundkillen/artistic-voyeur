@@ -4,7 +4,12 @@ import UniformTypeIdentifiers
 /// References: add images and pick what each contributes. Only what's needed is sent.
 struct ReferencesStrip: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
     @State private var isDropTargeted = false
+
+    /// The image cards, in order, for "Apply to Prompts".
+    private var imageCardIDs: [PromptResult.ID] { controller.cards(.image, in: targets.targets).map(\.id) }
     @State private var editing: ReferenceImage.ID?
 
     var body: some View {
@@ -20,6 +25,16 @@ struct ReferencesStrip: View {
                     .lineLimit(1)
                 Spacer()
                 if controller.isAddingReferences { ProgressView().controlSize(.small) }
+                if !imageCardIDs.isEmpty, controller.references.contains(where: { !$0.aspects.isEmpty }) {
+                    Button("Apply to Prompts", systemImage: "arrow.down.doc") {
+                        controller.applyReferences(to: imageCardIDs, targets: targets.targets, settings: settings)
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(controller.isBusy)
+                    .help("Brings only what each reference is tagged for into your current prompts (your edits and mods stay). Each card gets a new version.")
+                }
                 Menu {
                     Button("Choose Images…") { controller.isReferenceImporterPresented = true }
                     Button("Paste Image") { controller.pasteReference() }
