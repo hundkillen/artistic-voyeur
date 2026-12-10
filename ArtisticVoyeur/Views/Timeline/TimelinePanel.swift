@@ -5,6 +5,8 @@ import SwiftUI
 /// copy it, or revert to it (which adds a new version, so nothing is ever lost).
 struct TimelinePanel: View {
     @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
     @State private var selected: Item.ID?
 
     struct Item: Identifiable, Hashable {
@@ -41,6 +43,20 @@ struct TimelinePanel: View {
                     ForEach(items) { item in
                         TimelineRow(item: item, isCurrent: isCurrent(item), showsTarget: controller.timelineCardID == nil)
                             .tag(item.id)
+                            .contextMenu {
+                                if item.index > 0 {
+                                    Button("Remove This Change", systemImage: "minus.circle") {
+                                        withAnimation(.snappy) {
+                                            _ = controller.removeChanges([item.version.id], targets: targets.targets, settings: settings)
+                                        }
+                                    }
+                                    .disabled(controller.isBusy)
+                                }
+                                Button("Revert to This", systemImage: "arrow.uturn.backward") {
+                                    withAnimation(.snappy) { controller.revert(cardID: item.cardID, toVersion: item.index) }
+                                }
+                                .disabled(controller.isBusy)
+                            }
                     }
                 }
                 .listStyle(.inset)
@@ -150,6 +166,8 @@ private struct VersionDetail: View {
     let item: TimelinePanel.Item
     let card: PromptResult
     @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -177,6 +195,18 @@ private struct VersionDetail: View {
                 HStack(spacing: 8) {
                     CopyButton(label: "Copy", text: item.version.prompt)
                     Spacer()
+                    if item.index > 0 {
+                        Button {
+                            withAnimation(.snappy) {
+                                _ = controller.removeChanges([item.version.id], targets: targets.targets, settings: settings)
+                            }
+                        } label: {
+                            Label("Remove This Change", systemImage: "minus.circle")
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(controller.isBusy)
+                        .help("Takes out only what this step changed and keeps everything after it (a new version).")
+                    }
                     Button {
                         withAnimation(.snappy) { controller.revert(cardID: item.cardID, toVersion: item.index) }
                     } label: {

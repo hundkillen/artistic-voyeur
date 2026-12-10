@@ -244,6 +244,8 @@ struct ChatPanel: View {
             withAnimation(.snappy) { ChangeLog.shared.redo(changeID, undoManager: undoManager) }
         case .undo:
             withAnimation(.snappy) { controller.undoChat(message.id) }
+        case .remove:
+            withAnimation(.snappy) { controller.removeChat(message.id, targets: targets.targets, settings: settings) }
         case .timeline:
             controller.showTimeline(for: message.changedCardIDs.count == 1 ? message.changedCardIDs.first : nil)
         case .saveAsMod:
@@ -267,7 +269,7 @@ struct ChatPanel: View {
 /// One chat bubble. Assistant replies that changed prompts get Undo / View in Timeline / Save as Mod.
 private struct MessageBubble: View {
     enum Action {
-        case undo, timeline, saveAsMod
+        case undo, remove, timeline, saveAsMod
         case apply(ChatProposal.ID), cancel(ChatProposal.ID), undoChange(UUID), redoChange(UUID)
     }
 
@@ -306,12 +308,16 @@ private struct MessageBubble: View {
                 if message.changeCount > 0 {
                     HStack(spacing: 6) {
                         Text(message.undone
-                             ? "Undone"
+                             ? (message.removedNote ?? "Undone")
                              : "Changed \(message.changeCount) prompt\(message.changeCount == 1 ? "" : "s")")
                             .foregroundStyle(.secondary)
                         if !message.undone {
                             Text("·").foregroundStyle(.tertiary)
                             Button("Undo") { onAction(.undo) }
+                                .help("Goes back to the prompt from before this reply (later changes go too; they stay in the Timeline).")
+                            Text("·").foregroundStyle(.tertiary)
+                            Button("Remove") { onAction(.remove) }
+                                .help("Takes out only this reply's change and keeps everything changed after it.")
                         }
                         Text("·").foregroundStyle(.tertiary)
                         Button("View in Timeline") { onAction(.timeline) }

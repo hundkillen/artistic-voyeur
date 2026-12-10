@@ -783,6 +783,73 @@ enum PromptBuilder {
         return parts.joined(separator: "\n\n")
     }
 
+    // MARK: Remove one change
+
+    struct ChangeToRemove {
+        var key: String
+        var target: GeneratorTarget
+        var cause: String
+        var before: String
+        var after: String
+        var current: String
+        var negativeBefore: String?
+        var negativeAfter: String?
+        var negativeCurrent: String?
+    }
+
+    /// "Remove This Change": undo one earlier step inside the current prompt and keep every later change.
+    static func removeChangeInstructions(_ items: [ChangeToRemove], resolution: String?, tasteful: Bool) -> String {
+        let list = items.map { item in
+            var block = """
+            --- Prompt \(item.key) (target "\(item.target.name)") ---
+            The change to remove ("\(item.cause)"):
+            BEFORE that change:
+            \(item.before)
+            AFTER that change:
+            \(item.after)
+            CURRENT prompt (with later changes on top):
+            \(item.current)
+            """
+            if item.negativeBefore != item.negativeAfter {
+                block += "\nNegative prompt before the change: \(item.negativeBefore ?? "none")\nNegative prompt after it: \(item.negativeAfter ?? "none")"
+            }
+            block += "\nCurrent negative prompt: \(item.negativeCurrent ?? "none (use null)")"
+            return block
+        }.joined(separator: "\n\n")
+        var text = """
+        You edit prompts for AI image generators. The user wants to REMOVE one earlier change from each prompt \
+        below, but keep every change made after it.
+
+        Rules:
+        - Compare BEFORE and AFTER to see exactly what that change did (what it added, removed or reworded).
+        - In the CURRENT prompt, undo only that: take out what it added, bring back what it removed or reworded, \
+        and keep everything else word for word, including all later changes, the order, format and parameters.
+        - Where a later change was built on top of what you remove, keep the later change and adjust only the \
+        words needed so the prompt still reads naturally.
+        - Do the same for the negative prompt only if the change touched it.
+        """
+        if let resolution {
+            text += resolution.isEmpty
+                ? "\n- The user saw that a later change depends on this one and asked you to choose the most natural way. Do that."
+                : "\n- The user saw that a later change depends on this one and chose: \(resolution). Do exactly that."
+        } else {
+            text += """
+
+            - If a later change depends on this one so much that it can't stay without it (for example it only \
+            describes something the removed change introduced), don't guess: reply with a short note and 2 to 3 \
+            concrete options (each one short line), and no prompts.
+            """
+        }
+        text += "\n\n" + contentRules(tasteful: tasteful) + "\n\nPrompts:\n\n" + list + """
+
+
+        Reply with ONLY a JSON object, no markdown. Either
+        {"prompts": [{"key": "1", "prompt": "<full new prompt>", "negative_prompt": "<full negative prompt or null>"}]}
+        with one entry per prompt above, or {"conflict": "<short note>", "options": ["...", "..."]}
+        """
+        return text
+    }
+
     // MARK: Apply references to existing prompts
 
     struct CardToEdit {

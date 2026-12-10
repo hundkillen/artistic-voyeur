@@ -2145,6 +2145,105 @@ final class AnalysisController {
         return (images, instructions)
     }
 
+    /// "Remove This Change": undoes one earlier version step inside each card's current prompt and keeps every
+    /// later change. Exact word-level revert on this Mac when possible, otherwise one text call. Each card gets a
+    /// new version, so nothing is lost. Returns how it went, for the chat note.
+    @discardableResult
+    func removeChanges(_ versionIDs: [UUID], targets: [GeneratorTarget], settings: SettingsStore,
+                       resolution: String? = nil, provider override: AIProviderKind? = nil,
+                       onDone: ((String) -> Void)? = nil) -> Bool {
+        guard !isBusy else { return false }
+        var remote: [(key: String, cardID: PromptResult.ID, item: PromptBuilder.ChangeToRemove, mods: [String])] = []
+        var localCount = 0
+        for versionID in versionIDs {
+            guard let c = results.firstIndex(where: { $0.versions.contains { $0.id == versionID } }) else { continue }
+            results[c].commitManualEdit()
+            let card = results[c]
+            guard let k = card.versions.firstIndex(where: { $0.id == versionID }), k > 0 else { continue }
+            let before = card.versions[k - 1], after = card.versions[k]
+            let addedMods = Set(after.appliedMods).subtracting(before.appliedMods)
+            let mods = card.appliedMods.filter { !addedMods.contains($0) }
+            let cause = "Removed v\(k + 1): " + Self.shortened(after.cause, to: 50)
+            let negativeChanged = (before.negativePrompt ?? "") != (after.negativePrompt ?? "")
+            let prompt = WordDiff.revert(change: before.prompt, to: after.prompt, in: card.prompt)
+            let negative: String?? = negativeChanged
+                ? WordDiff.revert(change: before.negativePrompt ?? "", to: after.negativePrompt ?? "", in: card.negativePrompt ?? "").map { text -> String? in text.isEmpty ? nil : text }
+                : .some(card.negativePrompt)
+            if resolution == nil, let prompt, let negative {
+                results[c].update(prompt: prompt, negativePrompt: negative, mods: mods,
+                                  cause: cause + " (on this Mac)", provider: nil)
+                localCount += 1
+            } else {
+                let key = String(remote.count + 1)
+                remote.append((key, card.id, PromptBuilder.ChangeToRemove(
+                    key: key, target: Self.target(for: card, in: targets), cause: after.cause,
+                    before: before.prompt, after: after.prompt, current: card.prompt,
+                    negativeBefore: before.negativePrompt, negativeAfter: after.negativePrompt,
+                    negativeCurrent: card.negativePrompt), mods))
+            }
+        }
+        guard !remote.isEmpty else {
+            if localCount > 0 { onDone?("Removed on this Mac") }
+            return localCount > 0
+        }
+        let instructions = PromptBuilder.removeChangeInstructions(remote.map(\.item), resolution: resolution, tasteful: settings.tasteful)
+        let remaining = versionIDs
+        lastAction = .custom { [weak self] in
+            self?.removeChanges(remaining, targets: targets, settings: settings, resolution: resolution, provider: $0, onDone: onDone)
+        }
+        perform(.mod(name: "Remove Change", cardIDs: Set(remote.map(\.cardID))), override: override, settings: settings) { [weak self] provider, _ in
+            let reply = try await CallContext.$label.withValue("Remove change") {
+                try await provider.complete(instructions: instructions)
+            }
+            try Task.checkCancellation()
+            guard let object = PromptResponseParser.jsonObject(in: reply) else { throw PromptResponseParser.unreadable(reply) }
+            guard let self else { return }
+            if resolution == nil, let note = (object["conflict"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                let ids = remote.compactMap { entry in
+                    self.results.first { $0.id == entry.cardID }?.versions.first { v in remaining.contains(v.id) }?.id
+                }
+                self.pendingModQuestion = ModQuestion(
+                    modID: nil, modName: "Remove Change", question: note,
+                    options: PromptResponseParser.stringArray(object["options"]), allowsCustom: true, lastChoice: nil
+                ) { [weak self] answer in
+                    self?.removeChanges(ids, targets: targets, settings: settings, resolution: answer ?? "", onDone: onDone)
+                }
+                return
+            }
+            let entries = (object["prompts"] as? [[String: Any]]) ?? []
+            var updates: [(PromptResult.ID, String, String?, [String], String)] = []
+            for entry in entries {
+                let key = (entry["key"] as? String) ?? (entry["key"] as? Int).map(String.init) ?? ""
+                guard let item = remote.first(where: { $0.key == key }),
+                      let prompt = (entry["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+                else { continue }
+                updates.append((item.cardID, prompt, entry["negative_prompt"] as? String, item.mods, item.item.cause))
+            }
+            guard !updates.isEmpty else { throw PromptResponseParser.unreadable(reply) }
+            try ContentGuard.check(updates.map(\.1))
+            for (id, prompt, negative, mods, removedCause) in updates {
+                guard let i = self.results.firstIndex(where: { $0.id == id }) else { continue }
+                let old = self.results[i]
+                let k = old.versions.firstIndex { remaining.contains($0.id) }.map { $0 + 1 } ?? 0
+                self.results[i].update(prompt: prompt, negativePrompt: negative.flatMap { $0.isEmpty ? nil : $0 } ?? old.negativePrompt,
+                                       mods: mods, cause: "Removed v\(k): " + Self.shortened(removedCause, to: 50) + " (with AI)",
+                                       provider: provider.kind)
+            }
+            onDone?(localCount > 0 ? "Removed (on this Mac and with AI)" : "Removed with AI")
+        }
+        return true
+    }
+
+    /// Removes one chat reply's prompt changes and keeps everything after them.
+    func removeChat(_ messageID: ChatMessage.ID, targets: [GeneratorTarget], settings: SettingsStore) {
+        guard let m = chat.firstIndex(where: { $0.id == messageID }), !chat[m].undone else { return }
+        removeChanges(chat[m].changedVersionIDs, targets: targets, settings: settings) { [weak self] note in
+            guard let self, let m = self.chat.firstIndex(where: { $0.id == messageID }) else { return }
+            self.chat[m].undone = true
+            self.chat[m].removedNote = note
+        }
+    }
+
     /// "Apply References": the current prompts of these cards get only what the tagged references provide
     /// (the main image isn't sent again; the prompt already describes it). Each card gets a new version.
     func applyReferences(to cardIDs: [PromptResult.ID], targets: [GeneratorTarget], settings: SettingsStore,

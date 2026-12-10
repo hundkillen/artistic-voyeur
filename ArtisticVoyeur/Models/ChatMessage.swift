@@ -14,6 +14,8 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var changedVersionIDs: [UUID] = []
     var changedCardIDs: [UUID] = []
     var undone: Bool = false
+    /// Set when its changes were removed with Remove (which keeps later changes): "Removed on this Mac" / "with AI".
+    var removedNote: String?
     /// Changes the assistant proposed with tools (mods, targets, …), each waiting for Apply.
     var proposals: [ChatProposal] = []
 
@@ -34,6 +36,7 @@ struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
         changedVersionIDs = try c.decodeIfPresent([UUID].self, forKey: .changedVersionIDs) ?? []
         changedCardIDs = try c.decodeIfPresent([UUID].self, forKey: .changedCardIDs) ?? []
         undone = try c.decodeIfPresent(Bool.self, forKey: .undone) ?? false
+        removedNote = try c.decodeIfPresent(String.self, forKey: .removedNote)
         proposals = (try? c.decodeIfPresent([ChatProposal].self, forKey: .proposals)) ?? []
     }
 

@@ -97,6 +97,7 @@ Key types and flows:
 
 ## AI edits: Ask AI and Tom's tools
 
+- **Remove This Change** (Timeline row right-click / version detail; chat bubble "Remove" next to Undo): `controller.removeChanges(versionIDs)` undoes one version step inside the CURRENT prompt and keeps later changes. First `WordDiff.revert(change:to:in:)` on device (exact hunks with context, nil when words were changed again, the change covers >50% or looks broken), else one text call (`PromptBuilder.removeChangeInstructions`, conflict → `pendingModQuestion`). New version "Removed vN: … (on this Mac / with AI)"; mods the step added are dropped from appliedMods. Chat messages get `removedNote`.
 - **ChangeLog.shared** (change-log.json): every AI change the user applies is recorded with undo/redo closures (this launch only) and registered with the window's UndoManager (⌘Z). Chat menu → Change Log… lists them.
 - **Ask AI** in `ModEditorForm` (`ModAskAIBar`): `controller.reviseMod` → `PromptResponseParser.parseModRevision` (keeps id/rating/use count), diff preview (`ModFieldChange`, `ModChangesList`), Apply = one ChangeLog step.
 - **Tool calling**: `VisionProvider.send(instructions:images:tools:handler:)` loops up to `ToolSpec.maxRounds`. Claude: sends the whole assistant content back plus `tool_result` blocks. OpenAI/xAI Responses: `function_call` → `function_call_output` with `previous_response_id` (OpenAI tools get `strict: false`).
