@@ -141,12 +141,26 @@ final class ModStore {
             save()
         }
         addVideoStartersOnce()
+        addSurroundingsWearOnce()
         minRating = UserDefaults.standard.integer(forKey: "modMinRating")
         sort = ModSort(rawValue: UserDefaults.standard.string(forKey: "modSort") ?? "") ?? .manual
         let saved = UserDefaults.standard.string(forKey: Self.selectedTabKey).flatMap(UUID.init(uuidString:))
         selectedTabID = tabs.contains { $0.id == saved } ? saved : nil
         let savedSet = UserDefaults.standard.string(forKey: "selectedModSet").flatMap(UUID.init(uuidString:))
         selectedSetID = sets.contains { $0.id == savedSet } ? savedSet : nil
+    }
+
+    /// Photographer and style mods from before "Surroundings wear" get the aspect once (its rules come with Research Again).
+    private func addSurroundingsWearOnce() {
+        let key = "addedSurroundingsWearAspect"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        var changed = false
+        for index in mods.indices where mods[index].profile != nil && !mods[index].aspects.contains("Surroundings wear") {
+            mods[index].aspects.append("Surroundings wear")
+            changed = true
+        }
+        if changed { save() }
     }
 
     /// Libraries from before video mods get the starter video mods once, in a "Video" tab.

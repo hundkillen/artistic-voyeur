@@ -126,6 +126,7 @@ Key types and flows:
 ## Mods that change only some aspects
 
 - `QuickMod.aspects` ("Changes only"; editor `ModAspectsField`, Ask AI and Tom can set it) is filled from the capture chips when a mod is drafted. In rewrites `PromptBuilder.keepRule(for:)` / `keepRule(forStack:)` use `lockRule`: only those aspects change, everything else is locked, and rules that would touch locked things are dropped. Empty = the old keep rule. `aspectMeanings` defines the chips (Camera & lens = lens, focal length, DOF, grain, never angle/framing; Composition = angle, shot size, framing). Drafts get `draftLockRule`.
+- **Surroundings wear** aspect (Image row): the environment's wear, upkeep and clutter, never the location (`surroundingsWearMeaning`; drafts get `surroundingsCaptureRule`). Location type, architecture, layout and major objects stay; only existing surfaces and small details change, to the style's degree (clean stays clean). Setting wins when both are chosen. Part of `StyleProfile.lockedAspects` (older profiles get it once via `addSurroundingsWearOnce`); profile research also describes it.
 - `AspectChips` shows Technical / Image / Subject rows (`AspectGroup`; own chips guessed by keyword, moved with right-click → Move To, stored in AppStorage `customAspectGroups`).
 
 ## Photographers and styles

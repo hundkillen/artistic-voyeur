@@ -56,6 +56,7 @@ final class ProfileResearch {
                 saved.rules = researched.rules
                 saved.summary = researched.summary
                 saved.profile = researched.profile
+                for aspect in StyleProfile.lockedAspects where !saved.aspects.contains(aspect) { saved.aspects.append(aspect) }
                 store.mods[index] = saved
                 let note = saved.profile?.note.map { " \($0)" } ?? ""
                 controller.showToast(.init(message: "\(saved.name) researched and saved.\(note)", entryID: nil))

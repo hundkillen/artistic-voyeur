@@ -904,6 +904,10 @@ enum PromptBuilder {
             case "Mood": notes.append("Mood = the atmosphere and feeling.")
             case "Composition": notes.append("Composition = camera angle and height, shot size, framing, distance, subject placement and negative space.")
             case "Setting": notes.append("Setting = the location, background and environment.")
+            case "Surroundings wear":
+                notes.append(aspects.contains("Setting")
+                    ? "Surroundings wear is covered by Setting, which may change the location itself."
+                    : surroundingsWearMeaning)
             case "Wardrobe": notes.append("Wardrobe = clothing, shoes and accessories.")
             case "Body type": notes.append("Body type = build and proportions in neutral, fit-model words (overall build, shoulder-to-hip ratio, height, muscle tone); adults only.")
             default:
@@ -915,10 +919,33 @@ enum PromptBuilder {
         return notes.joined(separator: " ")
     }
 
+    /// "Surroundings wear": the environment's character (wear, clutter, upkeep), never the location itself.
+    static let surroundingsWearMeaning = """
+    Surroundings wear = how the environment is treated: surface textures, wear, upkeep, clutter, furnishings \
+    and signs of everyday use, NOT the location itself. Preserve the original location type, architecture, \
+    layout and major objects: a bedroom stays that bedroom; a restaurant stays that restaurant. Transfer the \
+    environmental character through plausible changes to existing surfaces and small scene details, such as \
+    scuffed paint, worn upholstery, rumpled fabrics, fingerprints, uneven finishes, casually placed belongings \
+    or ordinary clutter, where the style calls for them, chosen to suit the existing location. Match the \
+    style's degree of wear and disorder: keep clean spaces clean when that is what the style shows, and never \
+    turn every location into a distressed or abandoned setting. Describe the resulting details concretely.
+    """
+
+    /// For drafts that capture Surroundings wear from images or research.
+    static func surroundingsCaptureRule(_ aspects: [String], source: String) -> String {
+        guard aspects.contains("Surroundings wear"), !aspects.contains("Setting") else { return "" }
+        return """
+        Capture how \(source) treat their environments: surface textures, wear, upkeep, clutter, furnishings, and \
+        signs of everyday use, and how much of it there is (clean when they are clean). In the rules, tell the \
+        rewriting AI to keep the original location type, architecture, layout and major objects, and to bring in \
+        that character only through plausible changes to existing surfaces and small scene details, described concretely.
+        """
+    }
+
     /// For mod drafts: the rules may only touch the chosen aspects and must say the rest stays.
     static func draftLockRule(_ aspects: [String]) -> String {
         """
-        The rules must change ONLY these aspects. \(aspectMeanings(aspects)) Write nothing about anything else, \
+        The rules must change ONLY these aspects. \(aspectMeanings(aspects)) \(surroundingsCaptureRule(aspects, source: "the references")) Write nothing about anything else, \
         and end the rules with one sentence telling the rewriting AI to keep everything else in the prompt \
         exactly as written (name the main things, such as \(lockedExamples(aspects))).
         """
@@ -1005,7 +1032,7 @@ enum PromptBuilder {
 
     // MARK: Mod from a prompt
 
-    static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Wardrobe",
+    static let capturableAspects = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens", "Composition", "Setting", "Surroundings wear", "Wardrobe",
                                     "Pose", "Action", "Body language", "Body type"]
 
     /// Whether the chosen aspects are about how people pose and move (built-in or the user's own words).
@@ -1213,7 +1240,8 @@ enum PromptBuilder {
         and tonal treatment (palette with named colors, contrast, black-and-white or color, saturation), camera, \
         format, film stock or sensor look, lens and depth of field, focus and grain, the feel of the framing \
         (snapshot or formal, centered or loose, distance, without ordering a specific camera angle), printing or \
-        post-processing, and mood.
+        post-processing, and mood; and how the pictures treat their surroundings: surface textures, wear, upkeep, \
+        clutter, furnishings and signs of everyday use, and how much of it there is (not the places themselves).
         Never describe who is photographed, their ages, bodies, nudity, relationships or situations, and never \
         mention children or young people. Write nothing sexual. Don't name the \(kind == .photographer ? "photographer" : "style"), \
         other artists, books or works in the rules: describe the look itself, so a generator can reproduce it \
@@ -1223,7 +1251,9 @@ enum PromptBuilder {
         - summary: one short sentence describing the look.
         - rules: 5 to 8 sentences of concrete instructions for rewriting an image prompt to get this look \
         ("Render it as…", "Light it with…"), changing only light, color and grade, medium, camera and lens, \
-        grain and mood, and keeping the subject, pose, camera angle and framing as they are.
+        grain and mood, plus one or two sentences on the surroundings' wear and upkeep that keep the original \
+        location type, architecture, layout and major objects and change only existing surfaces and small details \
+        (clean stays clean if that is the look); keep the subject, pose, camera angle and framing as they are.
         - note: one short sentence if little reliable information was found or the name was ambiguous; else "".
         - sources: the URLs you used.
 

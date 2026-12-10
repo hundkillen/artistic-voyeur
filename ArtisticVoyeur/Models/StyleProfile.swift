@@ -22,7 +22,7 @@ struct StyleProfile: Codable, Hashable, Sendable {
     var note: String?
 
     /// What a profile mod changes; everything else in a prompt is locked (never the pose).
-    static let lockedAspects = ["Style/Medium", "Lighting", "Color grade", "Camera & lens", "Mood"]
+    static let lockedAspects = ["Style/Medium", "Lighting", "Color grade", "Camera & lens", "Mood", "Surroundings wear"]
 
     /// Removes sentences about young people. Profiles describe technique and aesthetics only, and the people
     /// in a prompt are always adults, so this can't be edited away.
