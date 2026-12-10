@@ -1043,6 +1043,25 @@ final class AnalysisController {
         return mod
     }
 
+    /// "What do you want to capture?" in Make a Style from Images: one text call that picks the aspect chips.
+    func captureAspects(goal: String, available: [String], settings: SettingsStore) async throws
+        -> (aspects: [String], suggested: [String], note: String) {
+        let instructions = PromptBuilder.captureAspectsInstructions(goal: goal, available: available)
+        let reply = try await CallContext.$label.withValue("Capture aspects") {
+            try await firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
+        }
+        guard let object = PromptResponseParser.jsonObject(in: reply) else { throw PromptResponseParser.unreadable(reply) }
+        let picked = (object["aspects"] as? [String] ?? []).compactMap { name in
+            available.first { $0.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+        }
+        let banned = ["face", "facial", "identity", "likeness", "lookalike", "look-alike"]
+        let suggested = (object["new_aspects"] as? [String] ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { name in !name.isEmpty && name.count <= 30 && !banned.contains { name.lowercased().contains($0) }
+                && !available.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
+        return (picked, Array(suggested.prefix(3)), (object["note"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// Sends each image alone, with a one-sentence question, to the active provider and returns the ones it
     /// declines, so the user can see and remove them. Only for finding images; the declined ones are not retried.
     func declinedStyleImages(_ images: [(id: UUID, data: Data)], lowDetail: Bool, settings: SettingsStore,

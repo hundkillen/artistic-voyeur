@@ -85,6 +85,12 @@ struct StyleFromImagesSheet: View {
     @AppStorage("styleLowDetail") private var lowDetail = false
     /// The user's own instruction that goes along with every style draft.
     @AppStorage("styleExtraInstruction") private var extraInstruction = ""
+    /// "What do you want to capture?": the AI picks chips from it, and it's the focus of the draft.
+    @State private var captureGoal = ""
+    @State private var isPickingAspects = false
+    @State private var captureNote: String?
+    @State private var suggestedAspects: [String] = []
+    @Environment(\.undoManager) private var undoManager
     /// Images the provider declined on their own (found with Find Declined Images).
     @State private var declined: Set<UUID> = []
     @State private var lastFailedAsRefusal = false
@@ -361,6 +367,76 @@ struct StyleFromImagesSheet: View {
         }
     }
 
+    private var captureGoalRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("What do you want to capture? (optional, e.g. the photographer's style, a character, only the light)",
+                          text: $captureGoal)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(pickAspects)
+                if isPickingAspects {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Pick Aspects", systemImage: "sparkles", action: pickAspects)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
+                        .disabled(captureGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help("The AI ticks the aspects needed to capture this (text only, no images). The text also guides the draft.")
+                }
+            }
+            if captureNote != nil || !suggestedAspects.isEmpty {
+                HStack(spacing: 8) {
+                    if let captureNote {
+                        Label(captureNote, systemImage: "info.circle")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    ForEach(suggestedAspects, id: \.self) { name in
+                        Button("Add “\(name)”", systemImage: "plus") {
+                            let added = AspectChips.addCustom(name)
+                            setAspects(aspects.union([added]))
+                            suggestedAspects.removeAll { $0 == name }
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help("Adds this as one of your own aspects and ticks it")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Changes the ticked aspects so ⌘Z brings the previous ones back.
+    private func setAspects(_ new: Set<String>) {
+        let old = aspects
+        guard new != old else { return }
+        withAnimation(.snappy) { aspects = new }
+        undoManager?.registerUndo(withTarget: UndoBox.shared) { _ in
+            Task { @MainActor in setAspects(old) }
+        }
+        undoManager?.setActionName("Pick Aspects")
+    }
+
+    private func pickAspects() {
+        let goal = captureGoal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty, !isPickingAspects else { return }
+        let available = AspectChips.ordered(Set(PromptBuilder.capturableAspects + AspectChips.custom(from: UserDefaults.standard.string(forKey: "customAspects") ?? "")))
+        isPickingAspects = true
+        captureNote = nil
+        suggestedAspects = []
+        Task {
+            defer { isPickingAspects = false }
+            do {
+                let result = try await controller.captureAspects(goal: goal, available: available, settings: settings)
+                if !result.aspects.isEmpty { setAspects(Set(result.aspects)) }
+                suggestedAspects = result.suggested
+                captureNote = result.note.isEmpty ? nil : result.note
+            } catch {
+                captureNote = PresentedError(error).title
+            }
+        }
+    }
+
     private var aspectRow: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -406,6 +482,7 @@ struct StyleFromImagesSheet: View {
             .controlSize(.small)
 
             VStack(alignment: .leading, spacing: 6) {
+                captureGoalRow
                 Text("Capture (the mod changes only these; everything else stays as it is)")
                     .font(.callout).foregroundStyle(.secondary)
                 AspectChips(selection: $aspects)
@@ -742,6 +819,15 @@ struct StyleFromImagesSheet: View {
         dismiss()
     }
 
+    /// The "Always add" instruction plus what the user wants to capture this time.
+    private var draftExtra: String {
+        let goal = captureGoal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty else { return extraInstruction }
+        return [extraInstruction.trimmingCharacters(in: .whitespacesAndNewlines),
+                "For this style, what the user wants to capture is: \(goal). Focus the rules on that, within the chosen aspects."]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     private func generate() {
         let images = picked.compactMap { id in candidates.first { $0.id == id }?.data }
         let chosen = AspectChips.ordered(aspects)
@@ -753,7 +839,7 @@ struct StyleFromImagesSheet: View {
             defer { isDrafting = false; draftStatus = nil }
             do {
                 draft = try await controller.draftStyleMod(
-                    images: images, aspects: chosen, lowDetail: lowDetail, extra: extraInstruction, settings: settings
+                    images: images, aspects: chosen, lowDetail: lowDetail, extra: draftExtra, settings: settings
                 ) { status in draftStatus = status }
             } catch {
                 if case ProviderError.refusal = error { lastFailedAsRefusal = true }
@@ -816,4 +902,10 @@ struct StyleFromImagesSheet: View {
         let images = Double(picked.count)
         return "\(picked.count) small calls, ≈ \(money(dollars(input: images * (tokensPerImage + 60), output: images * 40)))"
     }
+}
+
+/// A stable target for undo steps registered by SwiftUI views.
+@MainActor
+final class UndoBox {
+    static let shared = UndoBox()
 }

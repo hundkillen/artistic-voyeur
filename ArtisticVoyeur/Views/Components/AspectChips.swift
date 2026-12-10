@@ -83,6 +83,20 @@ struct AspectChips: View {
         return known.filter { selection.contains($0) } + selection.subtracting(known).sorted()
     }
 
+    /// Adds one of the user's own aspects (e.g. a chip the AI suggested), guessing its row; returns its name.
+    @discardableResult
+    static func addCustom(_ raw: String) -> String {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+        let defaults = UserDefaults.standard
+        let custom = custom(from: defaults.string(forKey: "customAspects") ?? "")
+        if let existing = (PromptBuilder.capturableAspects + custom).first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            return existing
+        }
+        defaults.set((custom + [name]).joined(separator: "\n"), forKey: "customAspects")
+        return name
+    }
+
     private var custom: [String] { Self.custom(from: stored) }
     private var groupOverrides: [String: AspectGroup] { Self.groups(from: storedGroups) }
 

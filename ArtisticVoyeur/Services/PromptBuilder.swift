@@ -1197,6 +1197,31 @@ enum PromptBuilder {
         return "\nThe user's standing instruction for every style they make (follow it unless it conflicts with the rules below): \(trimmed)\n"
     }
 
+    /// "What do you want to capture?": picks the aspect chips needed to imitate what the user names (text only).
+    static func captureAspectsInstructions(goal: String, available: [String]) -> String {
+        """
+        You help someone make a reusable style modifier from example images in an app that writes prompts for AI \
+        image generators. The modifier changes ONLY the aspects they tick; everything else in a prompt stays locked. \
+        They wrote what they want to capture:
+        "\(goal)"
+
+        Available aspects: \(available.joined(separator: ", ")).
+        \(aspectMeanings(available))
+
+        Choose EVERY aspect someone would need for a generator to really reproduce that, not just the obvious ones \
+        (for example, a photographer's style usually needs Style/Medium, Lighting, Color grade, Camera & lens, Mood \
+        and Surroundings wear, and often Composition; a person or character needs their build, wardrobe and body \
+        language), and leave out what would change things they didn't ask for. If something important for their \
+        goal has no aspect, suggest up to 3 short new aspect names (1 to 3 words each).
+        Faces, facial features and identity are never an aspect here: if they ask to copy a face, someone's \
+        identity or to make someone look like a person, don't suggest an aspect for it and say in the note that \
+        faces belong in Characters (Character Lock).
+
+        Reply with ONLY a JSON object, no markdown:
+        {"aspects": ["..."], "new_aspects": ["..."], "note": "one short sentence on why, or about faces"}
+        """
+    }
+
     /// Merges the drafts made from several batches of images into one modifier (text only).
     static func styleMergeInstructions(drafts: [QuickMod], imageCount: Int, aspects: [String], extra: String = "") -> String {
         let list = drafts.enumerated().map { "--- Batch \($0.offset + 1) ---\n" + modJSON($0.element) }.joined(separator: "\n\n")
