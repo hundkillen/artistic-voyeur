@@ -223,7 +223,9 @@ private struct ImagePreview: View {
         if controller.effectiveMainDepthMode != .off {
             HStack(spacing: 10) {
                 if let map = controller.mainDepthMap {
-                    DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth")
+                    DepthThumbnail(image: map, name: ((image.sourceName ?? "Image") as NSString).deletingPathExtension + " depth") {
+                        withAnimation(.snappy) { controller.useMainDepthMapAsPose() }
+                    }
                 } else if controller.isMakingDepthMap {
                     ProgressView().controlSize(.small)
                 }

@@ -1920,6 +1920,19 @@ final class AnalysisController {
         }
     }
 
+    /// The main image's depth map as a Depth (pose) reference: double-click on the map under the image.
+    /// Not added twice; Analyze isn't started.
+    func useMainDepthMapAsPose() {
+        guard let map = mainDepthMap, let png = ReferenceVision.pngData(map) else { return }
+        let name = ((image?.sourceName ?? "Image") as NSString).deletingPathExtension + " depth"
+        if references.contains(where: { $0.sourceName == name && $0.aspects.contains(ReferenceAspects.depth) }) {
+            showToast(.init(message: "Already a pose reference", entryID: nil))
+            return
+        }
+        addReferences([.data(png, name: name)], forceDepth: true)
+        showToast(.init(message: "Added as a pose reference", entryID: nil))
+    }
+
     func addReferencesFromDrop(_ providers: [NSItemProvider]) -> Bool {
         Task {
             var sources: [ImageImporter.Source] = []

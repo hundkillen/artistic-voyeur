@@ -92,6 +92,8 @@ struct DepthThumbnail: View {
     let image: CGImage
     var side: CGFloat = 72
     var name = "Depth Map"
+    /// Double-click (and a menu item): use this map as a pose reference.
+    var onUseAsPose: (() -> Void)?
     @Environment(AnalysisController.self) private var controller
 
     var body: some View {
@@ -101,11 +103,19 @@ struct DepthThumbnail: View {
             .frame(maxWidth: side, maxHeight: side)
             .clipShape(.rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
+            .contentShape(.rect)
+            .onTapGesture(count: 2) { onUseAsPose?() }
             .contextMenu {
+                if let onUseAsPose {
+                    Button("Use as Pose Reference", systemImage: "figure.stand", action: onUseAsPose)
+                    Divider()
+                }
                 Button("Save to Depth Library") { saveToLibrary() }
                 Button("Export PNG…") { PNGExport.save(ReferenceVision.pngData(image), name: name) }
             }
-            .help("Depth map made on this Mac (brighter = closer). Right-click to save it to the Depth Library or export it as PNG.")
+            .help(onUseAsPose == nil
+                  ? "Depth map made on this Mac (brighter = closer). Right-click to save it to the Depth Library or export it as PNG."
+                  : "Depth map made on this Mac (brighter = closer). Double-click to use it as a pose reference; right-click to save or export it.")
     }
 
     func saveToLibrary() {

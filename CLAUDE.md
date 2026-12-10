@@ -82,6 +82,7 @@ Key types and flows:
 - `DepthModelStore` downloads Apple's Depth Anything V2 Small F16 Core ML package (Apache 2.0, ~49 MB, Hugging Face `apple/coreml-depth-anything-v2-small`) on request into Application Support/DepthModel, compiles it with `MLModel.compileModel`, and can remove it. It's never bundled. `DepthEstimator.depthMap(for:)` makes brighter = closer maps (fixed 518×392 input, stretched).
 - Analyze has Depth Map Off / With Photo / Only Map (`AnalysisController.mainDepthMode`); references have Add / Replace Photo with Depth Map.
 - **Depth Library** (window id `depthLibrary`, File → Depth Library… ⌥⌘D): `DepthLibrary.shared` makes maps for a whole folder (optionally recursive) into a user-chosen folder (security-scoped bookmarks; `files.bookmarks.app-scope` entitlement), as `<name>-depth.png` plus `depth-index.json`; skips sources already done (path + modification date). Maps become Depth references with `addReferences(_:forceDepth:)`.
+- Double-click (or right-click → Use as Pose Reference) on the main image's depth-map thumbnail → `useMainDepthMapAsPose()`: adds it as a Depth reference named "<image> depth" (not twice), no Analyze.
 - A Depth reference claims the **Pose** aspect: it overrides the main image's pose/orientation/limbs/camera angle, and counts as Pose in `aspectConflicts`.
 
 ## Style from Images
