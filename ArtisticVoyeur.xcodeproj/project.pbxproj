@@ -97,6 +97,7 @@
 		CE3FD8589FD054E99C46E635 /* NegativeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC446120CB738CD99037985 /* NegativeStore.swift */; };
 		D01AC2E7EEB6044099F44318 /* CardPromptsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8597E950DEF2F7B6FEF6796E /* CardPromptsSettingsView.swift */; };
 		D136BFFD73EADDF6DCAB7ECA /* BrowserTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4ED884A7DDA7554483B961 /* BrowserTabs.swift */; };
+		D16FEFD7887B0F7484669C79 /* ModSetMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 738AB36008C6EF3D94466774 /* ModSetMenu.swift */; };
 		D39F32EAB02D1CDFCCE6AA4A /* ReferenceVision.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF073372A8590448E4DC2AB2 /* ReferenceVision.swift */; };
 		D45C47286C2EFD240173F141 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F806FA42F2E2874FBDA7B18E /* SettingsView.swift */; };
 		DB997F9F40E510CDF46E9D55 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67DBFFA888CD7B16B132379A /* HistoryStore.swift */; };
@@ -170,6 +171,7 @@
 		6EF97EA790F0CFE8665B0CD3 /* Languages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Languages.swift; sourceTree = "<group>"; };
 		6F59EA90800DF7DB2F8BB9A7 /* ChangeLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangeLog.swift; sourceTree = "<group>"; };
 		705AFB36BEA9B8F010101C70 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		738AB36008C6EF3D94466774 /* ModSetMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModSetMenu.swift; sourceTree = "<group>"; };
 		7452D23A01EF5041EFA3E2B3 /* QuickMod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickMod.swift; sourceTree = "<group>"; };
 		75179C55D2BD5C3BAFACC7FD /* ModFromPromptSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModFromPromptSheet.swift; sourceTree = "<group>"; };
 		77165A9735D50BD43F92F3AE /* ResponsesAPIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponsesAPIProvider.swift; sourceTree = "<group>"; };
@@ -326,6 +328,7 @@
 				3E0CB2E971ED0DDF8CCB6DD2 /* LoadedWorkspaceView.swift */,
 				FAFC80DF42E51853346BF16B /* MidjourneySheet.swift */,
 				04F08C490AF1A2CCC75201A4 /* ModChoicePicker.swift */,
+				738AB36008C6EF3D94466774 /* ModSetMenu.swift */,
 				82E00E1C3E000364787CBE14 /* OrganizedPromptView.swift */,
 				64B99CB44D99E83E588114FD /* QuickModsBar.swift */,
 				339A18EEE1B506A933511680 /* ResultImages.swift */,
@@ -609,6 +612,7 @@
 				40A0EEE52C1B849D39864663 /* ModChoicePicker.swift in Sources */,
 				27721B300615B7042D5D8B1F /* ModDraftSheet.swift in Sources */,
 				6BFF93B385361C49A2DEFBAE /* ModFromPromptSheet.swift in Sources */,
+				D16FEFD7887B0F7484669C79 /* ModSetMenu.swift in Sources */,
 				9897EA395B70A24D07BB5BAC /* ModStore.swift in Sources */,
 				BDE3401F3583ABF47861790B /* ModThumbnails.swift in Sources */,
 				0D617460939E307957341526 /* ModsSettingsView.swift in Sources */,

@@ -8,6 +8,14 @@ struct ModTab: Identifiable, Codable, Hashable, Sendable {
     var modIDs: [QuickMod.ID] = []
 }
 
+/// A named collection of mods, one level above tabs ("Fashion", "Artsy"…). While a set is chosen the
+/// Quick Mods show only its mods, and new mods join it. A mod can be in several sets.
+struct ModSet: Identifiable, Codable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var name: String
+    var modIDs: [QuickMod.ID] = []
+}
+
 /// How mods are ordered in the bar and the manager.
 enum ModSort: String, CaseIterable, Identifiable {
     case manual, rating, name, mostUsed, recentlyUsed
@@ -42,6 +50,8 @@ enum RatingFilter {
 private struct ModLibrary: Codable {
     var mods: [QuickMod]
     var tabs: [ModTab]
+    /// Missing in libraries from before sets.
+    var sets: [ModSet]?
 }
 
 /// Quick mods and their tabs, saved to mods.json whenever they change.
@@ -57,6 +67,15 @@ final class ModStore {
 
     var tabs: [ModTab] {
         didSet { save() }
+    }
+
+    var sets: [ModSet] = [] {
+        didSet { save() }
+    }
+
+    /// The chosen set; nil = every mod. Remembered between launches.
+    var selectedSetID: ModSet.ID? {
+        didSet { UserDefaults.standard.set(selectedSetID?.uuidString, forKey: "selectedModSet") }
     }
 
     /// The tab shown in the Quick Mods bar; nil means "All". Remembered between launches.
@@ -112,6 +131,7 @@ final class ModStore {
         if let library = AppFiles.load(ModLibrary.self, from: Self.fileName) {
             mods = library.mods
             tabs = library.tabs
+            sets = library.sets ?? []
         } else {
             // First launch, or a mods.json from before tabs existed: turn categories into tabs.
             let loaded = AppFiles.load([QuickMod].self, from: Self.fileName) ?? QuickMod.defaults
@@ -125,6 +145,8 @@ final class ModStore {
         sort = ModSort(rawValue: UserDefaults.standard.string(forKey: "modSort") ?? "") ?? .manual
         let saved = UserDefaults.standard.string(forKey: Self.selectedTabKey).flatMap(UUID.init(uuidString:))
         selectedTabID = tabs.contains { $0.id == saved } ? saved : nil
+        let savedSet = UserDefaults.standard.string(forKey: "selectedModSet").flatMap(UUID.init(uuidString:))
+        selectedSetID = sets.contains { $0.id == savedSet } ? savedSet : nil
     }
 
     /// Libraries from before video mods get the starter video mods once, in a "Video" tab.
@@ -145,7 +167,7 @@ final class ModStore {
     }
 
     private func save() {
-        AppFiles.save(ModLibrary(mods: mods, tabs: tabs), to: Self.fileName)
+        AppFiles.save(ModLibrary(mods: mods, tabs: tabs, sets: sets), to: Self.fileName)
     }
 
     private static func tabsFromCategories(_ mods: [QuickMod]) -> (mods: [QuickMod], tabs: [ModTab]) {
@@ -169,11 +191,12 @@ final class ModStore {
         return mods.firstIndex { $0.id == id }
     }
 
-    /// Mods in a tab (nil = All), in library order.
-    func mods(in tabID: ModTab.ID?) -> [QuickMod] {
-        guard let tabID, let tab = tabs.first(where: { $0.id == tabID }) else { return mods }
+    /// Mods in a tab (nil = All), in library order, limited to the chosen set.
+    func mods(in tabID: ModTab.ID?, limitedToSet: Bool = true) -> [QuickMod] {
+        let base = limitedToSet ? modsInSelectedSet : mods
+        guard let tabID, let tab = tabs.first(where: { $0.id == tabID }) else { return base }
         let members = Set(tab.modIDs)
-        return mods.filter { members.contains($0.id) }
+        return base.filter { members.contains($0.id) }
     }
 
     /// Mods for the Quick Mods bar: selected tab, star filter, search and sort applied.
@@ -260,6 +283,7 @@ final class ModStore {
         let suggested = new.category.trimmingCharacters(in: .whitespaces)
         new.category = ""
         mods.append(new)
+        joinSelectedSet(new.id)
         if let tabID { add(new.id, to: tabID) }
         if !suggested.isEmpty, let tab = tabs.first(where: { $0.name.caseInsensitiveCompare(suggested) == .orderedSame }) {
             add(new.id, to: tab.id)
@@ -279,6 +303,7 @@ final class ModStore {
         mod.profile = StyleProfile(kind: kind, subject: trimmed)
         mod.aspects = StyleProfile.lockedAspects
         mods.append(mod)
+        joinSelectedSet(mod.id)
         let tabID: ModTab.ID
         if let tab = tabs.first(where: { $0.name.caseInsensitiveCompare(kind.tabName) == .orderedSame }) {
             tabID = tab.id
@@ -297,6 +322,7 @@ final class ModStore {
         copy.name = uniqueName("\(mod.name) Copy")
         mods.insert(copy, at: (mods.firstIndex(of: mod) ?? mods.count - 1) + 1)
         for i in tabs.indices where tabs[i].modIDs.contains(mod.id) { tabs[i].modIDs.append(copy.id) }
+        for i in sets.indices where sets[i].modIDs.contains(mod.id) { sets[i].modIDs.append(copy.id) }
         if let thumbnail = ModThumbnails.shared.image(for: mod.id) { ModThumbnails.shared.set(thumbnail, for: copy.id) }
         return copy
     }
@@ -310,6 +336,7 @@ final class ModStore {
     func remove(id: QuickMod.ID) {
         mods.removeAll { $0.id == id }
         for i in tabs.indices { tabs[i].modIDs.removeAll { $0 == id } }
+        for i in sets.indices { sets[i].modIDs.removeAll { $0 == id } }
     }
 
     func move(from source: IndexSet, to destination: Int) {
@@ -334,8 +361,8 @@ final class ModStore {
         }
     }
 
-    func search(_ query: String, in tabID: ModTab.ID? = nil) -> [QuickMod] {
-        let base = mods(in: tabID)
+    func search(_ query: String, in tabID: ModTab.ID? = nil, limitedToSet: Bool = true) -> [QuickMod] {
+        let base = mods(in: tabID, limitedToSet: limitedToSet)
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return base }
         return base.filter {
@@ -348,6 +375,107 @@ final class ModStore {
         var n = 2
         while mods.contains(where: { $0.name == name }) { name = "\(base) \(n)"; n += 1 }
         return name
+    }
+
+    // MARK: Sets
+
+    var selectedSet: ModSet? { sets.first { $0.id == selectedSetID } }
+
+    /// Every mod, or only the chosen set's (in library order).
+    var modsInSelectedSet: [QuickMod] {
+        guard let set = selectedSet else { return mods }
+        let members = Set(set.modIDs)
+        return mods.filter { members.contains($0.id) }
+    }
+
+    /// How many of a tab's mods are shown with the chosen set.
+    func count(in tab: ModTab) -> Int {
+        guard let set = selectedSet else { return tab.modIDs.count }
+        let members = Set(set.modIDs)
+        return tab.modIDs.filter { members.contains($0) }.count
+    }
+
+    /// Tabs for the bar: with a set chosen, only tabs that have some of its mods (and the open tab).
+    var visibleTabs: [ModTab] {
+        guard selectedSet != nil else { return tabs }
+        return tabs.filter { $0.id == selectedTabID || count(in: $0) > 0 }
+    }
+
+    /// A new, empty set, chosen at once.
+    @discardableResult
+    func addSet(named name: String) -> ModSet {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var unique = trimmed.isEmpty ? "New Set" : trimmed
+        var n = 2
+        while sets.contains(where: { $0.name == unique }) { unique = "\(trimmed.isEmpty ? "New Set" : trimmed) \(n)"; n += 1 }
+        let set = ModSet(name: unique)
+        sets.append(set)
+        selectSet(set.id)
+        return set
+    }
+
+    func selectSet(_ id: ModSet.ID?) {
+        selectedSetID = id
+        // The open tab may have nothing in the new set.
+        if let tab = selectedTab, id != nil, count(in: tab) == 0 { selectedTabID = nil }
+    }
+
+    func renameSet(_ id: ModSet.ID, to name: String) {
+        guard let i = sets.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { sets[i].name = trimmed }
+    }
+
+    /// What happens to a deleted set's mods.
+    enum SetDeletion { case keepMods, deleteOnlyInThisSet, deleteEverywhere }
+
+    /// A set's mods split into those in no other set and those also in another set.
+    func setMembers(_ id: ModSet.ID) -> (onlyHere: [QuickMod.ID], shared: [QuickMod.ID]) {
+        guard let set = sets.first(where: { $0.id == id }) else { return ([], []) }
+        let others = Set(sets.filter { $0.id != id }.flatMap(\.modIDs))
+        let existing = set.modIDs.filter { index(of: $0) != nil }
+        return (existing.filter { !others.contains($0) }, existing.filter { others.contains($0) })
+    }
+
+    /// Deletes the set, and its mods as chosen. Returns how many mods were deleted.
+    @discardableResult
+    func deleteSet(_ id: ModSet.ID, mods deletion: SetDeletion = .keepMods) -> Int {
+        let members = setMembers(id)
+        let doomed: [QuickMod.ID] = switch deletion {
+        case .keepMods: []
+        case .deleteOnlyInThisSet: members.onlyHere
+        case .deleteEverywhere: members.onlyHere + members.shared
+        }
+        sets.removeAll { $0.id == id }
+        if selectedSetID == id { selectedSetID = nil }
+        for modID in doomed {
+            remove(id: modID)
+            stack.removeAll { $0 == modID }
+        }
+        return doomed.count
+    }
+
+    func contains(_ modID: QuickMod.ID, inSet setID: ModSet.ID) -> Bool {
+        sets.first { $0.id == setID }?.modIDs.contains(modID) ?? false
+    }
+
+    func add(_ modIDs: [QuickMod.ID], toSet setID: ModSet.ID) {
+        guard let i = sets.firstIndex(where: { $0.id == setID }) else { return }
+        for id in modIDs where !sets[i].modIDs.contains(id) { sets[i].modIDs.append(id) }
+    }
+
+    func remove(_ modID: QuickMod.ID, fromSet setID: ModSet.ID) {
+        guard let i = sets.firstIndex(where: { $0.id == setID }) else { return }
+        sets[i].modIDs.removeAll { $0 == modID }
+    }
+
+    func toggle(_ modID: QuickMod.ID, inSet setID: ModSet.ID) {
+        if contains(modID, inSet: setID) { remove(modID, fromSet: setID) } else { add([modID], toSet: setID) }
+    }
+
+    /// New mods join the chosen set.
+    func joinSelectedSet(_ modID: QuickMod.ID) {
+        if let setID = selectedSetID { add([modID], toSet: setID) }
     }
 
     // MARK: Tabs

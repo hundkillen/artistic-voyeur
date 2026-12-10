@@ -117,7 +117,7 @@ struct ChatTools {
                 var list = mods.mods
                 if let tabName = a.string("tab") {
                     let tab = try findTab(tabName)
-                    list = mods.mods(in: tab.id)
+                    list = mods.mods(in: tab.id, limitedToSet: false)
                 }
                 return json(list.map { mod in
                     var item: [String: Any] = [
@@ -249,6 +249,7 @@ struct ChatTools {
             after.name = mods.uniqueName(mod.name)
             let before = ModPlacement.capture(after.id, in: mods)
             mods.mods.append(after)
+            mods.joinSelectedSet(after.id)
             for tab in tabIDs { mods.add(after.id, to: tab) }
             let done = ModPlacement.capture(after.id, in: mods)
             return ({ before.restore(in: mods) }, { done.restore(in: mods) })

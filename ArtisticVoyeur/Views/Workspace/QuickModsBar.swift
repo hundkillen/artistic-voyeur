@@ -32,6 +32,7 @@ struct QuickModsBar: View {
             HStack(alignment: .center, spacing: 10) {
                 Label("Quick Mods", systemImage: "wand.and.stars")
                     .font(.headline)
+                ModSetMenu()
                 Text(statusText)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -111,6 +112,10 @@ struct QuickModsBar: View {
                             .padding(.vertical, 4)
                         } else if let tab = mods.selectedTab, visible.isEmpty {
                             EmptyTabHint(tabName: tab.name)
+                        } else if let set = mods.selectedSet, visible.isEmpty {
+                            Text("“\(set.name)” is empty. Make a mod below and it joins this set, or add existing mods: choose All Mods, then right-click a mod → Sets.")
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 4)
                         }
 
                     Button {
@@ -257,12 +262,12 @@ struct ModTabBar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
-                    TabPill(title: "All", count: mods.mods.count, isSelected: mods.selectedTabID == nil) {
+                    TabPill(title: "All", count: mods.modsInSelectedSet.count, isSelected: mods.selectedTabID == nil) {
                         mods.selectedTabID = nil
                     }
                     .help("Every mod")
 
-                    ForEach(mods.tabs) { tab in
+                    ForEach(mods.visibleTabs) { tab in
                         if renamingID == tab.id {
                             TextField("Tab name", text: $draftName)
                                 .textFieldStyle(.plain)
@@ -349,7 +354,7 @@ private struct DroppableTab: View {
 
     var body: some View {
         TabPill(
-            title: tab.name, count: tab.modIDs.count,
+            title: tab.name, count: mods.count(in: tab),
             isSelected: mods.selectedTabID == tab.id, isDropTarget: isTargeted, action: select
         )
         .draggable("tab:\(tab.id.uuidString)") {
@@ -705,6 +710,17 @@ struct ModChip: View {
             StrengthMenu(modID: mod.id, strength: mod.strength)
             ModSpeedMenu(modID: mod.id, speed: mod.speed)
             RatingMenu(modID: mod.id, rating: mod.rating)
+            Menu("Sets") {
+                if mods.sets.isEmpty {
+                    Text("No sets yet: make one in the set menu")
+                }
+                ForEach(mods.sets) { set in
+                    Toggle(set.name, isOn: Binding(
+                        get: { mods.contains(mod.id, inSet: set.id) },
+                        set: { _ in withAnimation(.snappy) { mods.toggle(mod.id, inSet: set.id) } }
+                    ))
+                }
+            }
             Menu("Add to Tab") {
                 if mods.tabs.isEmpty {
                     Text("No tabs yet")

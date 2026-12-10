@@ -35,7 +35,7 @@ struct ModsSettingsView: View {
                 .padding(8)
 
                 List(selection: $selection) {
-                    ForEach(store.arrange(store.search(search, in: filterTab))) { mod in
+                    ForEach(store.arrange(store.search(search, in: filterTab, limitedToSet: false))) { mod in
                         HStack(spacing: 8) {
                             ModIcon(mod: mod)
                                 .foregroundStyle(mod.color)
@@ -74,7 +74,7 @@ struct ModsSettingsView: View {
                     return .handled
                 }
                 .overlay {
-                    if store.arrange(store.search(search, in: filterTab)).isEmpty, !store.mods.isEmpty {
+                    if store.arrange(store.search(search, in: filterTab, limitedToSet: false)).isEmpty, !store.mods.isEmpty {
                         VStack(spacing: 8) {
                             Text("No mods match").foregroundStyle(.secondary)
                             Button("Clear Filters") {
@@ -293,6 +293,28 @@ struct ModEditorForm: View {
                             .help(choice.name.capitalized)
                             .accessibilityLabel(choice.name.capitalized)
                             .accessibilityAddTraits(mod.colorName == choice.name ? .isSelected : [])
+                        }
+                    }
+                }
+                if showsTabs, !store.sets.isEmpty {
+                    GridRow {
+                        Text("Sets").foregroundStyle(.secondary)
+                        FlowLayout(spacing: 6) {
+                            ForEach(store.sets) { set in
+                                let isIn = store.contains(mod.id, inSet: set.id)
+                                Button {
+                                    store.toggle(mod.id, inSet: set.id)
+                                } label: {
+                                    Label(set.name, systemImage: isIn ? "checkmark" : "plus")
+                                        .font(.callout.weight(.medium))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .foregroundStyle(isIn ? Color.white : Color.primary)
+                                }
+                                .buttonStyle(.plain)
+                                .glassEffect(isIn ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+                                .accessibilityAddTraits(isIn ? .isSelected : [])
+                            }
                         }
                     }
                 }
