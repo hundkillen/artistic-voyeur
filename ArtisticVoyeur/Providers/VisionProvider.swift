@@ -17,6 +17,10 @@ protocol VisionProvider: Sendable {
     /// answer is sent back, and this repeats (at most `ToolSpec.maxRounds` requests) until the model answers.
     func send(instructions: String, images: [ImagePart], tools: [ToolSpec], handler: ToolHandler?) async throws -> String
 
+    /// A text-only call where the model may search the web (the provider's own web search tool, at most
+    /// `maxSearches` searches). Returns the answer and the pages it used.
+    func research(instructions: String, maxSearches: Int) async throws -> WebResearch
+
     /// Makes a cheap authenticated request to check that the API key works.
     func validateKey() async throws
 }

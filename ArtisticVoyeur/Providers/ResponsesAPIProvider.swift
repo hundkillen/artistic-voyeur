@@ -108,6 +108,72 @@ struct ResponsesAPIProvider: VisionProvider {
         throw ProviderError.emptyResponse(kind)
     }
 
+    /// Web search: the Responses API's built-in `web_search` tool (OpenAI and xAI). OpenAI can list the pages
+    /// it consulted (`web_search_call.action.sources`); xAI lists them in `citations`.
+    func research(instructions: String, maxSearches: Int) async throws -> WebResearch {
+        var body: [String: Any] = [
+            "model": model,
+            "input": [["role": "user", "content": [["type": "input_text", "text": instructions]]]],
+            "tools": [["type": "web_search"]],
+        ]
+        // OpenAI documents max_tool_calls; xAI doesn't, so it isn't sent there.
+        if kind == .openAI { body["max_tool_calls"] = maxSearches }
+        body["include"] = kind == .openAI ? ["web_search_call.action.sources"] : ["no_inline_citations"]
+        if let effort { body["reasoning"] = ["effort": effort] }
+
+        var request = request(path: "responses", method: "POST")
+        request.httpBody = try HTTP.json(body)
+        let started = ContinuousClock.now
+        let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
+        if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
+            if ProviderError.isContentPolicy(body: (try? HTTP.json(json)) ?? Data(), message: message) { throw ProviderError.refusal(kind) }
+            throw ProviderError.server(kind, 200, message)
+        }
+        let usage = json["usage"] as? [String: Any]
+        if let usage {
+            await UsageLog.shared.recordText(provider: kind, input: usage["input_tokens"] as? Int ?? 0, output: usage["output_tokens"] as? Int ?? 0)
+        }
+        await logCall(waited: started.duration(to: .now), body: request.httpBody, instructions: instructions, usage: usage)
+
+        var texts: [String] = []
+        var sources: [String] = (json["citations"] as? [String]) ?? []
+        var searches = 0
+        var refused = false
+        for item in json["output"] as? [[String: Any]] ?? [] {
+            switch item["type"] as? String {
+            case "web_search_call":
+                searches += 1
+                let action = item["action"] as? [String: Any]
+                for source in action?["sources"] as? [[String: Any]] ?? [] {
+                    if let url = source["url"] as? String { sources.append(url) }
+                }
+            case "message":
+                for part in item["content"] as? [[String: Any]] ?? [] {
+                    switch part["type"] as? String {
+                    case "output_text":
+                        if let text = part["text"] as? String { texts.append(text) }
+                        for note in part["annotations"] as? [[String: Any]] ?? [] {
+                            if let url = note["url"] as? String { sources.append(url) }
+                        }
+                    case "refusal": refused = true
+                    default: break
+                    }
+                }
+            default: break
+            }
+        }
+        let text = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty && refused { throw ProviderError.refusal(kind) }
+        if json["status"] as? String == "incomplete" {
+            let reason = (json["incomplete_details"] as? [String: Any])?["reason"] as? String
+            if reason == "content_filter" { throw ProviderError.refusal(kind) }
+            throw ProviderError.truncated(kind)
+        }
+        guard !text.isEmpty else { throw ProviderError.emptyResponse(kind) }
+        var seen = Set<String>()
+        return WebResearch(text: text, sources: sources.filter { seen.insert($0).inserted }, searches: max(searches, 1))
+    }
+
     func validateKey() async throws {
         _ = try await HTTP.send(request(path: "models", method: "GET"), provider: kind)
     }

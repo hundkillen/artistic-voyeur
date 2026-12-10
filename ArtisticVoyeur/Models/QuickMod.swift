@@ -41,6 +41,25 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
     /// The aspects the mod changes ("Changes only"); everything else in a prompt is locked. Empty = no lock
     /// (mods written by hand or made before this existed).
     var aspects: [String] = []
+    /// Set for photographer and style mods: what was researched, with sources.
+    var profile: StyleProfile?
+
+    /// A profile mod that hasn't been researched or written yet.
+    var needsResearch: Bool {
+        profile != nil && rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The name used in rewrite instructions: never a photographer's or style's name.
+    var promptLabel: String {
+        guard let profile else { return name }
+        return profile.kind == .photographer ? "Photographer look" : "Visual style"
+    }
+
+    /// The rules as sent to the rewriting AI (profiles: technique and aesthetics only).
+    var promptRules: String {
+        let text = rules.trimmingCharacters(in: .whitespacesAndNewlines)
+        return profile == nil ? text : StyleProfile.technicalOnly(text)
+    }
 
     init(
         id: UUID = UUID(), name: String, icon: String = "wand.and.stars", colorName: String = "purple",
@@ -80,6 +99,7 @@ struct QuickMod: Identifiable, Codable, Hashable, Sendable {
         kind = (try? c.decodeIfPresent(ModKind.self, forKey: .kind)) ?? .image
         changesPose = (try? c.decodeIfPresent(Bool.self, forKey: .changesPose)) ?? false
         aspects = (try? c.decodeIfPresent([String].self, forKey: .aspects)) ?? []
+        profile = try? c.decodeIfPresent(StyleProfile.self, forKey: .profile)
     }
 }
 

@@ -184,10 +184,10 @@ enum PromptBuilder {
 
         return """
         You are an expert prompt engineer for AI image generators. Rewrite each prompt below by applying the \
-        modifier "\(mod.name)".
+        modifier "\(mod.promptLabel)".
 
         Modifier rules:
-        \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(mod.promptRules)
         \(variantsLine(mod, canAsk: ask.allowQuestion))
         \(mod.strengthInstruction)
 
@@ -782,6 +782,10 @@ enum PromptBuilder {
 
     /// What a mod may not touch. Mods with saved aspects lock everything else; others keep the old rule.
     static func keepRule(for mod: QuickMod) -> String {
+        mod.profile == nil ? baseKeepRule(for: mod) : baseKeepRule(for: mod) + "\n" + profileRule
+    }
+
+    private static func baseKeepRule(for mod: QuickMod) -> String {
         guard !mod.aspects.isEmpty else {
             return mod.changesPose ? poseChangeRule : """
             - Keep everything else exactly as described: subject, pose, composition, details and level of detail.
@@ -793,6 +797,10 @@ enum PromptBuilder {
     }
 
     static func keepRule(forStack mods: [QuickMod]) -> String {
+        mods.contains { $0.profile != nil } ? baseKeepRule(forStack: mods) + "\n" + profileRule : baseKeepRule(forStack: mods)
+    }
+
+    private static func baseKeepRule(forStack mods: [QuickMod]) -> String {
         let changesPose = mods.contains(where: \.changesPose)
         guard mods.allSatisfy({ !$0.aspects.isEmpty }) else {
             return changesPose ? poseChangeRule : """
@@ -806,6 +814,13 @@ enum PromptBuilder {
         let all = mods.flatMap(\.aspects).filter { seen.insert($0.lowercased()).inserted }
         return lockRule(aspects: all, changesPose: changesPose)
     }
+
+    /// For photographer and style mods.
+    static let profileRule = """
+    - The look comes from a photographer or style profile. Never write a photographer's, artist's or style's \
+    name in the prompts: describe the look itself (light, color, film and lens, grain, mood). The people in \
+    the prompts are adults; never make anyone look younger.
+    """
 
     /// "Changes only these aspects; everything else is locked."
     static func lockRule(aspects: [String], changesPose: Bool) -> String {
@@ -895,7 +910,7 @@ enum PromptBuilder {
             return block
         }.joined(separator: "\n\n")
         let modList = mods.enumerated().map { i, mod in
-            "\(i + 1). \(mod.name) [\(mod.strengthInstruction)]\(mod.aspects.isEmpty ? "" : " (changes only: \(mod.aspects.joined(separator: ", ")))"): \(mod.rules.trimmingCharacters(in: .whitespacesAndNewlines))"
+            "\(i + 1). \(mod.promptLabel) [\(mod.strengthInstruction)]\(mod.aspects.isEmpty ? "" : " (changes only: \(mod.aspects.joined(separator: ", ")))"): \(mod.promptRules)"
                 + (mod.hasOptions ? " " + variantsLine(mod, canAsk: ask.allowQuestion) : "")
         }.joined(separator: "\n")
 
@@ -1088,6 +1103,39 @@ enum PromptBuilder {
 
         Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
         {"name": "...", "icon": "...", "color": "...", "summary": "...", "category": "...", "rules": "...", "options": []}
+        """
+    }
+
+    // MARK: Photographer and style research
+
+    /// One web-search call that turns a photographer's or style's name into a profile: technique and
+    /// aesthetics only, written as rules for rewriting image prompts, without names.
+    static func profileResearchInstructions(kind: StyleProfile.Kind, name: String) -> String {
+        let what = kind == .photographer ? "the photographer \"\(name)\"" : "the visual style \"\(name)\""
+        return """
+        Search the web and research \(what), so their look can be described for AI image generators. Read a few \
+        reliable sources (museum, gallery, publisher, interview, encyclopedia or well-known photo sites).
+
+        Describe ONLY technique and aesthetics: the light (sources, direction, quality, flash or daylight), color \
+        and tonal treatment (palette with named colors, contrast, black-and-white or color, saturation), camera, \
+        format, film stock or sensor look, lens and depth of field, focus and grain, the feel of the framing \
+        (snapshot or formal, centered or loose, distance, without ordering a specific camera angle), printing or \
+        post-processing, and mood.
+        Never describe who is photographed, their ages, bodies, nudity, relationships or situations, and never \
+        mention children or young people. Write nothing sexual. Don't name the \(kind == .photographer ? "photographer" : "style"), \
+        other artists, books or works in the rules: describe the look itself, so a generator can reproduce it \
+        without any name.
+
+        Write:
+        - summary: one short sentence describing the look.
+        - rules: 5 to 8 sentences of concrete instructions for rewriting an image prompt to get this look \
+        ("Render it as…", "Light it with…"), changing only light, color and grade, medium, camera and lens, \
+        grain and mood, and keeping the subject, pose, camera angle and framing as they are.
+        - note: one short sentence if little reliable information was found or the name was ambiguous; else "".
+        - sources: the URLs you used.
+
+        Reply with ONLY a JSON object and nothing else: no markdown, no code fences:
+        {"summary": "...", "rules": "...", "note": "", "sources": ["https://..."]}
         """
     }
 

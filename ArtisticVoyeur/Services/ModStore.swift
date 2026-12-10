@@ -267,6 +267,30 @@ final class ModStore {
         return new
     }
 
+    /// A photographer or style mod, in the Photographers or Styles tab (made when needed). With no text it's
+    /// researched online the first time it's used.
+    @discardableResult
+    func addProfile(_ kind: StyleProfile.Kind, name: String, rules: String = "") -> QuickMod {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var mod = QuickMod(
+            name: uniqueName(trimmed.isEmpty ? kind.title : trimmed), icon: kind.symbol,
+            colorName: kind == .photographer ? "indigo" : "teal", rules: rules
+        )
+        mod.profile = StyleProfile(kind: kind, subject: trimmed)
+        mod.aspects = StyleProfile.lockedAspects
+        mods.append(mod)
+        let tabID: ModTab.ID
+        if let tab = tabs.first(where: { $0.name.caseInsensitiveCompare(kind.tabName) == .orderedSame }) {
+            tabID = tab.id
+        } else {
+            let tab = ModTab(name: kind.tabName)
+            tabs.append(tab)
+            tabID = tab.id
+        }
+        add(mod.id, to: tabID)
+        return mod
+    }
+
     func duplicate(_ mod: QuickMod) -> QuickMod {
         var copy = mod
         copy.id = UUID()

@@ -1741,6 +1741,44 @@ final class AnalysisController {
     }
 
     /// For small one-off requests (previews, drafts): first provider in the chain that doesn't decline.
+    /// Researches a photographer or style online (one web-search call, through the provider chain) and
+    /// returns the mod with its profile: technique and aesthetics only, plus the sources.
+    func researchProfile(_ mod: QuickMod, settings: SettingsStore) async throws -> QuickMod {
+        guard let profile = mod.profile else { return mod }
+        let instructions = PromptBuilder.profileResearchInstructions(kind: profile.kind, name: profile.subject)
+        var firstRefusal: ProviderError?
+        for kind in settings.providerChain(startingWith: settings.activeProvider) {
+            let provider = try settings.provider(for: kind)
+            do {
+                let result = try await CallContext.$label.withValue("Research \(profile.kind.title.lowercased())") {
+                    try await provider.research(instructions: instructions, maxSearches: ProfileResearch.maxSearches)
+                }
+                guard let object = PromptResponseParser.jsonObject(in: result.text) else {
+                    throw PromptResponseParser.unreadable(result.text)
+                }
+                let rules = StyleProfile.technicalOnly((object["rules"] as? String) ?? "")
+                guard !rules.isEmpty else { throw ProviderError.emptyResponse(kind) }
+                var updated = mod
+                updated.rules = rules
+                if let summary = (object["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+                    updated.summary = summary
+                }
+                var seen = Set<String>()
+                let sources = (PromptResponseParser.stringArray(object["sources"]) + result.sources)
+                    .filter { $0.hasPrefix("http") && seen.insert($0).inserted }
+                updated.profile?.sources = Array(sources.prefix(12))
+                updated.profile?.researchedAt = .now
+                let note = ((object["note"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                updated.profile?.note = note.isEmpty ? nil : note
+                return updated
+            } catch let refusal as ProviderError {
+                guard case .refusal = refusal else { throw refusal }
+                firstRefusal = firstRefusal ?? refusal
+            }
+        }
+        throw firstRefusal ?? ProviderError.unreadableResponse
+    }
+
     private func firstAnswer(
         settings: SettingsStore, _ call: (VisionProvider) async throws -> String
     ) async throws -> String {

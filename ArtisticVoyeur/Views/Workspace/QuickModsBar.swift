@@ -15,6 +15,8 @@ struct QuickModsBar: View {
     @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
     @State private var showingDraft = false
     @State private var showingCamera = false
+    @State private var showingProfile = false
+    private var research: ProfileResearch { ProfileResearch.shared }
     @State private var query = ""
     /// Chips or a gallery of larger tiles (thumbnails), remembered separately for the Mods and Video tabs.
     @AppStorage("modGalleryImage") private var galleryImage = false
@@ -135,6 +137,18 @@ struct QuickModsBar: View {
                     .help("Make a mod from the shared look of 3 to 20 images: from web pages, files or History")
 
                     Button {
+                        showingProfile = true
+                    } label: {
+                        Label("Photographer or Style", systemImage: "camera.aperture")
+                            .font(.body.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Add a photographer's or style's look: researched online the first time, then saved and editable")
+
+                    Button {
                         edit(nil)
                     } label: {
                         Label("Manage Mods…", systemImage: "slider.horizontal.3")
@@ -157,6 +171,17 @@ struct QuickModsBar: View {
         }
         .padding(16)
         .background(.regularMaterial.opacity(0.6), in: .rect(cornerRadius: 22))
+        .sheet(isPresented: $showingProfile) { ProfileAddSheet() }
+        .alert(
+            research.pending.map { "Research \($0.profile?.subject ?? $0.name) online?" } ?? "",
+            isPresented: Binding(get: { research.pending != nil }, set: { if !$0 { research.pending = nil } }),
+            presenting: research.pending
+        ) { mod in
+            Button("Research") { research.run(mod, store: mods, controller: controller, settings: settings) }
+            Button("Cancel", role: .cancel) { research.pending = nil }
+        } message: { mod in
+            Text("This is the first time \(mod.name) is used. One AI call with web search looks up the \(mod.profile?.kind == .photographer ? "photographer's" : "style's") light, color, film and lens (\(research.estimate(settings: settings))). The result is saved on this Mac, used without going online next time, and you can edit it.")
+        }
         .sheet(isPresented: $showingDraft) {
             ModDraftSheet { added in
                 if let tab = mods.selectedTabID { mods.add(added.id, to: tab) }
@@ -171,6 +196,13 @@ struct QuickModsBar: View {
             // ⌘-click or Stack mode queues the mod instead of applying it.
             if mods.stackMode || NSEvent.modifierFlags.contains(.command) {
                 withAnimation(.snappy) { mods.toggleInStack(mod.id) }
+            } else if mod.needsResearch {
+                guard !research.isWorking(mod.id) else { return }
+                let ids = scopeIDs
+                research.ask(mod) { researched in
+                    mods.recordUse(researched.id)
+                    controller.apply(researched, to: ids, targets: targets.targets, settings: settings)
+                }
             } else {
                 mods.recordUse(mod.id)
                 controller.apply(mod, to: scopeIDs, targets: targets.targets, settings: settings)
@@ -191,6 +223,9 @@ struct QuickModsBar: View {
     private var scopeIDs: Set<PromptResult.ID> { controller.cardIDs(scope, in: targets.targets) }
 
     private var statusText: String {
+        if let researching = mods.mods.first(where: { research.isWorking($0.id) }) {
+            return "Researching \(researching.name) online…"
+        }
         if let applying = controller.applyingMod {
             let who = controller.workingWith.map { " with \($0.displayName)" } ?? ""
             return "Applying \(applying.name)\(who)…"
@@ -736,6 +771,11 @@ struct ModStackTray: View {
                 Button("Clear") { withAnimation(.snappy) { mods.stack = []; reason = nil } }
                 Button {
                     let stack = mods.stackedMods
+                    // A photographer or style that hasn't been researched yet is researched first.
+                    if let first = stack.first(where: \.needsResearch) {
+                        ProfileResearch.shared.ask(first)
+                        return
+                    }
                     for mod in stack { mods.recordUse(mod.id) }
                     controller.applyStackAsking(stack, to: controller.cardIDs(scope, in: targets.targets), targets: targets.targets, settings: settings)
                 } label: {

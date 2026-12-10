@@ -235,6 +235,8 @@ struct ModEditorForm: View {
                 }
             }
 
+            ProfileInfoSection(mod: $mod)
+
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     Text("Icon").foregroundStyle(.secondary)

@@ -93,6 +93,63 @@ struct AnthropicProvider: VisionProvider {
         throw ProviderError.emptyResponse(kind)
     }
 
+    /// Web search: the `web_search_20260209` server tool (Claude searches and reads, then answers).
+    /// A long search turn can stop with `pause_turn`; the paused reply is sent back unchanged to resume.
+    func research(instructions: String, maxSearches: Int) async throws -> WebResearch {
+        var messages: [[String: Any]] = [["role": "user", "content": [["type": "text", "text": instructions]]]]
+        var texts: [String] = []
+        var sources: [String] = []
+        var searches = 0
+        for _ in 0..<5 {
+            var body: [String: Any] = [
+                "model": model,
+                "max_tokens": 16000,
+                "messages": messages,
+                "tools": [["type": "web_search_20260209", "name": "web_search", "max_uses": maxSearches]],
+            ]
+            if let effort { body["output_config"] = ["effort": effort] }
+            var request = request(path: "messages", method: "POST")
+            request.httpBody = try HTTP.json(body)
+            let started = ContinuousClock.now
+            let json = try HTTP.object(from: try await HTTP.send(request, provider: kind))
+            let usage = json["usage"] as? [String: Any]
+            if let usage {
+                await UsageLog.shared.recordText(provider: kind, input: usage["input_tokens"] as? Int ?? 0, output: usage["output_tokens"] as? Int ?? 0)
+                searches += (usage["server_tool_use"] as? [String: Any])?["web_search_requests"] as? Int ?? 0
+            }
+            await logCall(waited: started.duration(to: .now), body: request.httpBody, instructions: instructions, usage: usage)
+            let stopReason = json["stop_reason"] as? String
+            if stopReason == "refusal" { throw ProviderError.refusal(kind) }
+
+            let blocks = json["content"] as? [[String: Any]] ?? []
+            for block in blocks {
+                switch block["type"] as? String {
+                case "text":
+                    if let text = block["text"] as? String { texts.append(text) }
+                    for citation in block["citations"] as? [[String: Any]] ?? [] {
+                        if let url = citation["url"] as? String { sources.append(url) }
+                    }
+                case "web_search_tool_result":
+                    for item in block["content"] as? [[String: Any]] ?? [] {
+                        if let url = item["url"] as? String { sources.append(url) }
+                    }
+                default: break
+                }
+            }
+            if stopReason == "pause_turn" {
+                try Task.checkCancellation()
+                messages.append(["role": "assistant", "content": blocks])
+                continue
+            }
+            if stopReason == "max_tokens" { throw ProviderError.truncated(kind) }
+            break
+        }
+        let text = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw ProviderError.emptyResponse(kind) }
+        var seen = Set<String>()
+        return WebResearch(text: text, sources: sources.filter { seen.insert($0).inserted }, searches: searches)
+    }
+
     func validateKey() async throws {
         _ = try await HTTP.send(request(path: "models", method: "GET"), provider: kind)
     }

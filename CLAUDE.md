@@ -122,3 +122,9 @@ Key types and flows:
 
 - `QuickMod.aspects` ("Changes only"; editor `ModAspectsField`, Ask AI and Tom can set it) is filled from the capture chips when a mod is drafted. In rewrites `PromptBuilder.keepRule(for:)` / `keepRule(forStack:)` use `lockRule`: only those aspects change, everything else is locked, and rules that would touch locked things are dropped. Empty = the old keep rule. `aspectMeanings` defines the chips (Camera & lens = lens, focal length, DOF, grain, never angle/framing; Composition = angle, shot size, framing). Drafts get `draftLockRule`.
 - `AspectChips` shows Technical / Image / Subject rows (`AspectGroup`; own chips guessed by keyword, moved with right-click → Move To, stored in AppStorage `customAspectGroups`).
+
+## Photographers and styles
+
+- A `QuickMod` with `profile: StyleProfile` (kind photographer/style, subject, sources, researchedAt, note) lives in the Photographers / Styles tab (`ModStore.addProfile`). Its rules are the profile text; empty rules = `needsResearch`. `aspects` = `StyleProfile.lockedAspects` (never pose).
+- Research: `VisionProvider.research(instructions:maxSearches:)`: Claude `web_search_20260209` server tool (`max_uses`, `pause_turn` resumed by sending the reply back), OpenAI/xAI Responses `{"type":"web_search"}` (OpenAI `max_tool_calls` + `include: web_search_call.action.sources`; xAI `include: no_inline_citations`, top-level `citations`). `AnalysisController.researchProfile` runs it through the provider chain with `PromptBuilder.profileResearchInstructions`. `ProfileResearch.shared` asks first with a price estimate (5 searches max; $10/1k Claude and OpenAI, $5/1k xAI, plus tokens), saves, then applies.
+- Rewrites use `mod.promptLabel` (never the name) and `mod.promptRules` (`StyleProfile.technicalOnly` drops sentences about young people), plus `PromptBuilder.profileRule` (no names in prompts, people are adults).
