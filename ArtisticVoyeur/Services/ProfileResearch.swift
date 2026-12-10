@@ -19,8 +19,11 @@ final class ProfileResearch {
     var pending: QuickMod?
     @ObservationIgnored var afterResearch: ((QuickMod) -> Void)?
     private(set) var working: Set<QuickMod.ID> = []
+    /// Research that failed this launch (shown on the chip; clicking tries again).
+    private(set) var failed: Set<QuickMod.ID> = []
 
     func isWorking(_ id: QuickMod.ID) -> Bool { working.contains(id) }
+    func hasFailed(_ id: QuickMod.ID) -> Bool { failed.contains(id) }
 
     /// "up to about $0.18 with Claude (at most 5 web searches)".
     func estimate(settings: SettingsStore) -> String {
@@ -43,6 +46,7 @@ final class ProfileResearch {
         pending = nil
         afterResearch = nil
         working.insert(mod.id)
+        failed.remove(mod.id)
         Task {
             defer { working.remove(mod.id) }
             do {
@@ -57,6 +61,7 @@ final class ProfileResearch {
                 controller.showToast(.init(message: "\(saved.name) researched and saved.\(note)", entryID: nil))
                 then?(saved)
             } catch {
+                failed.insert(mod.id)
                 let presented = PresentedError(error)
                 controller.showToast(.init(message: "Couldn't research \(mod.name): \(presented.title)", entryID: nil))
             }

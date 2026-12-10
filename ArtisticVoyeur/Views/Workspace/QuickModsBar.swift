@@ -180,7 +180,7 @@ struct QuickModsBar: View {
             Button("Research") { research.run(mod, store: mods, controller: controller, settings: settings) }
             Button("Cancel", role: .cancel) { research.pending = nil }
         } message: { mod in
-            Text("This is the first time \(mod.name) is used. One AI call with web search looks up the \(mod.profile?.kind == .photographer ? "photographer's" : "style's") light, color, film and lens (\(research.estimate(settings: settings))). The result is saved on this Mac, used without going online next time, and you can edit it.")
+            Text("\(mod.needsResearch ? "This is the first time \(mod.name) is used." : "This replaces the current text of \(mod.name).") One AI call with web search looks up the \(mod.profile?.kind == .photographer ? "photographer's" : "style's") light, color, film and lens (\(research.estimate(settings: settings))). The result is saved on this Mac, used without going online next time, and you can edit it.")
         }
         .sheet(isPresented: $showingDraft) {
             ModDraftSheet { added in
@@ -450,6 +450,50 @@ struct ModChip: View {
     @State private var showingChoices = false
     @State private var renameText = ""
 
+    /// Photographer and style mods: being researched, failed, or not researched yet.
+    private enum ResearchState { case working, failed, pending }
+
+    private var researchState: ResearchState? {
+        guard mod.profile != nil else { return nil }
+        if ProfileResearch.shared.isWorking(mod.id) { return .working }
+        guard mod.needsResearch else { return nil }
+        return ProfileResearch.shared.hasFailed(mod.id) ? .failed : .pending
+    }
+
+    /// The mod's icon, or a spinner or warning while its profile isn't ready.
+    @ViewBuilder
+    private func stateIcon(size: CGFloat?) -> some View {
+        switch researchState {
+        case .working:
+            ProgressView().controlSize(size == nil ? .small : .regular)
+                .accessibilityLabel("Researching")
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityLabel("Not researched")
+        default:
+            ModIcon(mod: mod).foregroundStyle(mod.color)
+        }
+    }
+
+    private var researchLabel: String? {
+        switch researchState {
+        case .working: "Researching…"
+        case .failed: "Not researched"
+        case .pending: "Not researched yet"
+        case nil: nil
+        }
+    }
+
+    private var stateHelp: String? {
+        switch researchState {
+        case .working: "Researching \(mod.name) online… It can be used when it's done."
+        case .failed: "Not researched: the research didn't work. Click to try again."
+        case .pending: "Not researched yet: it's looked up online (once) the first time you use it."
+        case nil: nil
+        }
+    }
+
     var body: some View {
         withBehavior(AnyView(Button {
             let queues = mods.stackMode || NSEvent.modifierFlags.contains(.command)
@@ -458,6 +502,8 @@ struct ModChip: View {
             if tile { tileLabel } else { chipLabel }
         }
         .buttonStyle(.plain)
+        .disabled(researchState == .working)
+        .opacity(researchState == .working ? 0.6 : 1)
         .glassEffect(.regular.tint(mod.color.opacity(0.22)).interactive(),
                      in: tile ? AnyShape(.rect(cornerRadius: 18)) : AnyShape(.capsule))))
     }
@@ -466,7 +512,12 @@ struct ModChip: View {
         VStack(spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 Group {
-                    if let thumbnail = ModThumbnails.shared.image(for: mod.id) {
+                    if researchState == .working || researchState == .failed {
+                        stateIcon(size: 34)
+                            .font(.system(size: 34))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(mod.color.opacity(0.14))
+                    } else if let thumbnail = ModThumbnails.shared.image(for: mod.id) {
                         Image(nsImage: thumbnail)
                             .resizable()
                             .scaledToFill()
@@ -496,6 +547,11 @@ struct ModChip: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+            if let label = researchLabel {
+                Text(label)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(researchState == .failed ? Color.orange : Color.secondary)
+            }
             markers
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -531,9 +587,20 @@ struct ModChip: View {
 
     private var chipLabel: some View {
             HStack(spacing: 6) {
-                ModIcon(mod: mod)
-                    .foregroundStyle(mod.color)
+                stateIcon(size: nil)
                 Text(mod.name)
+                if let label = researchLabel {
+                    if researchState == .pending {
+                        Image(systemName: "globe")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(label)
+                    } else {
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(researchState == .failed ? Color.orange : Color.secondary)
+                    }
+                }
                 if mod.hasOptions {
                     Image(systemName: mod.allowsMultiple ? "chevron.down.2" : "chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -590,7 +657,7 @@ struct ModChip: View {
                 .padding(.vertical, 7)
                 .background(mod.color.opacity(0.3), in: .capsule)
         }
-        .help(mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary)
+        .help(stateHelp ?? (mod.summary.isEmpty ? "Apply \(mod.name) to every prompt" : mod.summary))
         .popover(isPresented: $showingChoices, arrowEdge: .bottom) {
             ModChoicePicker(
                 title: "Which \(mod.name)?",
@@ -620,6 +687,16 @@ struct ModChip: View {
             Button("Cancel", role: .cancel) {}
         }
         .contextMenu {
+            if mod.profile != nil {
+                if researchState == .working {
+                    Text("Researching \(mod.name)…")
+                } else {
+                    Button(mod.needsResearch ? "Research Online…" : "Research Again…", systemImage: "globe") {
+                        ProfileResearch.shared.ask(mod)
+                    }
+                }
+                Divider()
+            }
             Button("Apply to All Prompts", action: action)
             Button(mods.stack.contains(mod.id) ? "Remove from Stack" : "Add to Stack") {
                 withAnimation(.snappy) { mods.toggleInStack(mod.id) }
