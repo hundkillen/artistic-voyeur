@@ -64,6 +64,13 @@ enum PromptBuilder {
     identifiable people in sexual descriptions.
     """
 
+    /// Every prompt-writing request: a character's locked face sentence stays exactly as it is.
+    static let faceLockRule = """
+    If a prompt contains a sentence that starts with "\(FaceCode.lockLead.trimmingCharacters(in: .whitespaces))", it is a \
+    locked character face: keep that sentence exactly, word for word, in its place, and don't describe those \
+    features again elsewhere (only a translation may translate it).
+    """
+
     /// Adult content on, but a real person's face is used (a face reference or a saved character).
     static let adultLikenessRule = """
     Adult content: a real person's face or likeness is used here, so write nothing sexual about anyone. Nudity may \
@@ -72,7 +79,7 @@ enum PromptBuilder {
 
     /// The content rules every prompt-writing request carries: the age line, then Tasteful or Adult content.
     static func contentRules(tasteful: Bool, likeness: Bool = false) -> String {
-        var parts = [ageRule]
+        var parts = [ageRule, faceLockRule]
         if tasteful {
             parts.append(tastefulRule)
         } else if adultContent {
@@ -1694,7 +1701,13 @@ enum PromptBuilder {
         the character's, worded naturally for the target. Describe them by their looks only; do not use a name. \
         Keep the pose, expression, setting, lighting, camera, colors and style exactly as they are.
 
-        Character appearance: \(character.appearance)
+        Character appearance: \(character.appearance)\(character.faceSentence.map { """
+
+        Locked face sentence: put this sentence into every prompt exactly as written, word for word, right after \
+        the age line, and don't describe these face features anywhere else (other looks such as build and hair \
+        style still come from the appearance above):
+        \($0)
+        """ } ?? "")
         \(outfit)
         The character is an adult; never make them look younger.
         \("\n" + contentRules(tasteful: tasteful, likeness: true) + "\n")

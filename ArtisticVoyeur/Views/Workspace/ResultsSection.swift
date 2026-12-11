@@ -224,6 +224,10 @@ struct ResultCardView: View {
                 ModTags(names: result.appliedMods)
             }
 
+            if result.hasFaceLock {
+                FaceLockTag(name: result.characterName, seed: result.characterSeed)
+            }
+
             promptBody
 
             if let variables = result.variables, !variables.isEmpty {
@@ -686,6 +690,35 @@ private struct ModTags: View {
                 .foregroundStyle(mod?.color ?? .secondary)
             }
         }
+    }
+}
+
+/// "Face locked: Mira · Seed 123456": the card carries a character's locked face sentence.
+private struct FaceLockTag: View {
+    let name: String?
+    let seed: UInt32?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(name.map { "Face locked: \($0)" } ?? "Face locked", systemImage: "lock.fill")
+                .help("This character's face sentence is kept word for word through mods, chat and other changes.")
+            if let seed {
+                Text("·").foregroundStyle(.tertiary)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(String(seed), forType: .string)
+                } label: {
+                    Label("Seed \(String(seed))", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .help("Copy the seed, for the seed field in your generator")
+            }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.teal)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.teal.opacity(0.14), in: .capsule)
     }
 }
 

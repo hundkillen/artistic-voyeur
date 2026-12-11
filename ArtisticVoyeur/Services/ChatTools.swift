@@ -210,7 +210,7 @@ struct ChatTools {
             case "delete_negative":
                 return propose(.deleteNegative(try findNegative(a.string("preset"))))
             case "list_characters":
-                return json(characters.characters.map { ["name": $0.name, "appearance": $0.appearance, "outfit": $0.outfit, "keepOutfit": $0.keepOutfit] })
+                return json(characters.characters.map { ["name": $0.name, "appearance": $0.appearance, "outfit": $0.outfit, "keepOutfit": $0.keepOutfit, "face": $0.faceSentence ?? ""] })
             case "create_character":
                 guard let name = a.string("name"), let appearance = a.string("appearance") else { throw ToolProblem("name and appearance are required") }
                 let character = SavedCharacter(name: name, appearance: appearance, outfit: a.string("outfit") ?? "", keepOutfit: a.bool("keepOutfit") ?? false)

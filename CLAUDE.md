@@ -145,3 +145,11 @@ Key types and flows:
 
 - `ModSet` (id, name, modIDs) is stored in mods.json as `sets` (optional, so older files decode). `ModStore.selectedSetID` (UserDefaults `selectedModSet`) limits `mods(in:)`/`search` for the Quick Mods bar; Manage Mods and ChatTools pass `limitedToSet: false`. `visibleTabs` hides tabs with nothing in the set, `count(in:)` gives per-set tab counts.
 - New mods join the chosen set (`joinSelectedSet` in `add(_:toTab:)`, `addProfile`, ChatTools createMod); duplicates copy set membership. `deleteSet(_:mods:)` with `SetDeletion` keepMods / deleteOnlyInThisSet / deleteEverywhere. UI: `ModSetMenu` in the Quick Mods header, chip menu → Sets, editor Sets row.
+
+## Face Code (Character Lock)
+
+- `SavedCharacter.face: FaceCode?` = fixed values per `FaceTrait` (face, eyes and brows, nose, mouth, skin, hair, marks); each option has ONE fixed phrase. `FaceCode.sentence` = the locked "Face: …; …." sentence; `code` = "FC1-" + one base-36 digit per trait (copy/paste). AI characters only, adults; the likeness rule still applies to saved characters.
+- `FaceMeasure` (Apple Vision `DetectFaceLandmarksRequest`, on device, roll-levelled, refuses yaw > 25°) sets only proportions landmarks show (face shape, eye shape/size/spacing/tilt, brow arch, nose width/length, lips, mouth width); thresholds are estimates, the user fine-tunes (sliders for scales, menus for the rest). "From Current Image" also measures.
+- `insertCharacter` puts the sentence right after the age line (`FaceCode.ensure`) and sets `PromptResult.faceLock/characterName/characterSeed`. While the current text contains the lock, `PromptResult.update` puts it back word for word after any change except "Translated…"; `PromptBuilder.faceLockRule` (in `contentRules`) tells every model to keep it. Remove This Change of the inserting step clears the lock.
+- `SavedCharacter.seed` (UInt32, optional) is only shown/copied (editor and the card's "Face locked" tag), never sent to the AI.
+

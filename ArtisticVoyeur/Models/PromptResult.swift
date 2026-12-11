@@ -74,6 +74,18 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var variables: [PromptVariable]?
     /// How the prompt did in the generator you used it in (nil = not marked).
     var outcome: PromptOutcome?
+    /// A character's locked "Face: …" sentence. While the current text contains it, later AI changes keep it
+    /// word for word (the app puts it back if a change drops or rewords it).
+    var faceLock: String?
+    /// The character the face belongs to, and its seed, shown on the card.
+    var characterName: String?
+    var characterSeed: UInt32?
+
+    /// True when this card's current text carries its locked face sentence.
+    var hasFaceLock: Bool {
+        guard let faceLock, !faceLock.isEmpty else { return false }
+        return prompt.contains(faceLock)
+    }
 
     /// The cached classification of the current text, if any.
     var currentOrganization: OrganizedPrompt? {
@@ -114,6 +126,11 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     /// Replaces the text (keeping this card's identity) and records it.
     mutating func update(prompt: String, negativePrompt: String?, mods: [String], cause: String, provider: AIProviderKind?) {
         commitManualEdit()
+        var prompt = prompt
+        // Keep the locked face sentence word for word (translations may translate it).
+        if hasFaceLock, let faceLock, !cause.hasPrefix("Translated") {
+            prompt = FaceCode.ensure(faceLock, in: prompt)
+        }
         self.prompt = prompt
         self.negativePrompt = negativePrompt
         self.appliedMods = mods

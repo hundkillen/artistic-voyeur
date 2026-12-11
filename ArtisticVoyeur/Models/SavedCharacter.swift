@@ -12,6 +12,13 @@ struct SavedCharacter: Identifiable, Hashable, Codable, Sendable {
     /// Small picture shown in lists (file in Characters/), if made from an image.
     var thumbFile: String?
     var created: Date = Date()
+    /// Fixed face values, written into prompts as one locked "Face: …" sentence (optional so older files load).
+    var face: FaceCode?
+    /// A seed to reuse in generators that take one (shown and copied; never sent to the AI).
+    var seed: UInt32?
+
+    /// The locked sentence, if the face has any values.
+    var faceSentence: String? { face?.sentence }
 }
 
 /// Why a character couldn't be saved from an image.

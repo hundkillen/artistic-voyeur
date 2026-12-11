@@ -48,7 +48,7 @@ struct CharactersSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 760, height: 520)
+        .frame(width: 820, height: 640)
         .onAppear {
             if let prefill {
                 let new = SavedCharacter(name: prefill.name.isEmpty ? "New Character" : prefill.name,
@@ -157,8 +157,13 @@ struct CharactersSheet: View {
                     store.update(character)
                     return
                 }
-                let new = SavedCharacter(name: draft.name.isEmpty ? "New Character" : draft.name,
+                var new = SavedCharacter(name: draft.name.isEmpty ? "New Character" : draft.name,
                                          appearance: draft.appearance, outfit: draft.outfit)
+                // Start the Face Code from the same image, measured on this Mac (no extra call).
+                if let data = controller.image?.archive, let image = FaceMeasure.cgImage(from: data),
+                   let measured = try? await FaceMeasure.measure(image, base: FaceCode()) {
+                    new.face = measured.face
+                }
                 store.add(new, thumbnail: controller.image?.preview)
                 withAnimation { selection = new.id }
             } catch {
@@ -207,6 +212,9 @@ private struct CharacterEditor: View {
                 Text("Off: the character wears whatever the prompt already describes.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            FaceCodeSections(face: Binding(get: { character.face ?? FaceCode() },
+                                           set: { character.face = $0.isEmpty ? nil : $0 }))
+            SeedSection(seed: $character.seed)
         }
         .formStyle(.grouped)
         .onChange(of: character) { if character != external { onChange(character) } }

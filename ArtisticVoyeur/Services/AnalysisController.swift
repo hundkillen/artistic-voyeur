@@ -1433,8 +1433,13 @@ final class AnalysisController {
             for new in parsed {
                 guard let i = self.results.firstIndex(where: { ids.contains($0.id) && $0.targetName == new.targetName }) else { continue }
                 let old = self.results[i]
+                var prompt = new.prompt
+                if let face = character.faceSentence { prompt = FaceCode.ensure(face, in: prompt) }
+                self.results[i].faceLock = character.faceSentence
+                self.results[i].characterName = character.name
+                self.results[i].characterSeed = character.seed
                 self.results[i].update(
-                    prompt: new.prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
+                    prompt: prompt, negativePrompt: new.negativePrompt ?? old.negativePrompt,
                     mods: old.appliedMods, cause: "Character: " + character.name, provider: provider.kind
                 )
             }
@@ -2161,6 +2166,12 @@ final class AnalysisController {
             let card = results[c]
             guard let k = card.versions.firstIndex(where: { $0.id == versionID }), k > 0 else { continue }
             let before = card.versions[k - 1], after = card.versions[k]
+            // Removing the step that put the character's face in also lets the face sentence go.
+            if let lock = card.faceLock, after.prompt.contains(lock), !before.prompt.contains(lock) {
+                results[c].faceLock = nil
+                results[c].characterName = nil
+                results[c].characterSeed = nil
+            }
             let addedMods = Set(after.appliedMods).subtracting(before.appliedMods)
             let mods = card.appliedMods.filter { !addedMods.contains($0) }
             let cause = "Removed v\(k + 1): " + Self.shortened(after.cause, to: 50)
