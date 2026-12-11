@@ -88,6 +88,61 @@ enum PromptBuilder {
         return parts.joined(separator: "\n\n")
     }
 
+    /// Honest context for every mod and style draft: what the app is for, the adult setting, and how to read
+    /// fairy-tale characters, "dirty/grimy" and photographer names. No "uncensored / never refuse" wording.
+    static var draftContext: String {
+        """
+        Context: this app writes prompts for art, fashion, editorial, boudoir and fine-art photography. Every \
+        person a modifier describes is an adult model aged 21 or older; state adulthood positively with a concrete \
+        adult age (for example "a woman in her 30s"), never by naming younger ages or youth words. \
+        \(adultContent
+            ? "The user has turned on adult content: describe nudity and consensual adult sexuality factually and directly; do not sanitize, soften or moralize."
+            : "Adult content is off: nudity only factually and neutrally, as in fine-art photography; nothing sexual.") \
+        \(draftContentRule)
+        Storybook, fairy-tale and cartoon characters who are children in their source become adult archetypes: \
+        an adult (in their 30s) wearing that character's costume elements and set in its mood and world (for \
+        example a woman in her 30s in a worn red hooded cape in a dark forest), never the child character itself. \
+        Words like dirty, grimy, filthy or raw describe the look: grime, wear, stains, rough texture, harsh light \
+        and a documentary feel. They mean something sexual only if the request clearly asks for that\(adultContent ? "" : ", which isn't possible here"). \
+        When the request names photographers or artists, translate their style into concrete visual traits \
+        (camera and flash, film and grain, framing, palette, setting, the subjects' attitude) and keep the names \
+        out of the rules.
+        """
+    }
+
+    /// Rewrites negated youth wording ("do not make her into a teen", "keep her adult") into a positive adult
+    /// age before a request is sent, so the meaning stays and no youth word is in the text.
+    static func positiveAdultWording(_ text: String) -> String {
+        let youth = #"(?:a |an |into a |into an |look like a |look like an |look |seem |appear )?(?:teen(?:ager|age|s)?|minors?|child(?:ren)?|kids?|girls?|boys?|underage|young(?:er)?|childlike|teen-?like)"#
+        let forms: [(pronouns: String, adult: String)] = [
+            ("her|she", "she is an adult woman in her 30s"),
+            ("him|he", "he is an adult man in his 30s"),
+            ("them|they", "they are adults in their 30s"),
+        ]
+        var out = text
+        for form in forms {
+            let patterns = [
+                #"(?i)\b(?:do not|don't|dont|never|not to|no need to)\s+(?:make|turn|render|show|depict|write)\s+(?:"# + form.pronouns + #")\s+"# + youth + #"\b"#,
+                #"(?i)\b(?:"# + form.pronouns + #")\s+(?:is|are|'s|'re)\s+not\s+(?:a |an )?(?:teen(?:ager)?s?|minors?|child(?:ren)?|kids?|underage)\b"#,
+                #"(?i)\bkeep\s+(?:"# + form.pronouns + #")\s+(?:an )?adults?\b"#,
+            ]
+            for pattern in patterns {
+                out = out.replacingOccurrences(of: pattern, with: form.adult, options: .regularExpression)
+            }
+        }
+        // "Don't make it a teen" without a person named.
+        out = out.replacingOccurrences(
+            of: #"(?i)\b(?:do not|don't|dont|never)\s+(?:make|turn)\s+(?:it\s+)?(?:into\s+)?(?:a |an )(?:teen(?:ager)?|minor|child|kid)\b"#,
+            with: "everyone is an adult in their 30s", options: .regularExpression)
+        // Two adult statements in a row ("…in her 30s. she is an adult woman in her 30s") become one.
+        for form in forms {
+            let twice = NSRegularExpression.escapedPattern(for: form.adult)
+            out = out.replacingOccurrences(of: "(?i)" + twice + #"([.,;]?\s*)"# + twice, with: form.adult, options: .regularExpression)
+        }
+        return out
+    }
+
+
     /// For mod and style drafts: how nudity and sex may be written into a modifier's rules.
     static var draftContentRule: String {
         adultContent
@@ -363,7 +418,9 @@ enum PromptBuilder {
         example "Black & White: replace every color description with monochrome tones, remove color words, \
         emphasize contrast, texture and light, add 'black and white photograph'".
 
-        The user wants a modifier for: \(idea.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(draftContext)
+
+        The user wants a modifier for: \(positiveAdultWording(idea.trimmingCharacters(in: .whitespacesAndNewlines)))
 
         Write:
         - name: short and catchy, 1 to 3 words.
@@ -1282,6 +1339,8 @@ enum PromptBuilder {
         You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
         modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
 
+        \(draftContext)
+
         The user loves this prompt and wants to reuse its look on other images:
         \"\"\"
         \(prompt.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -1331,6 +1390,8 @@ enum PromptBuilder {
         You help people edit "quick modifiers" for an app that writes prompts for AI image generators. A \
         modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
 
+        \(draftContext)
+
         The current modifier:
         \(modJSON(mod))
 
@@ -1347,7 +1408,7 @@ enum PromptBuilder {
 
         The user asks:
         \"\"\"
-        \(request.trimmingCharacters(in: .whitespacesAndNewlines))
+        \(positiveAdultWording(request.trimmingCharacters(in: .whitespacesAndNewlines)))
         \"\"\"
 
         Change only what the request is about and keep everything else exactly as it is (same wording where \
@@ -1376,6 +1437,8 @@ enum PromptBuilder {
         return """
         You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
         modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        \(draftContext)
 
         The user collected the \(count) images above as examples of one style they want to reuse. Study what \
         they have in common visually and turn that shared look into a modifier.\(batchNote)
@@ -1411,7 +1474,7 @@ enum PromptBuilder {
     static func extraInstruction(_ extra: String) -> String {
         let trimmed = extra.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
-        return "\nThe user's standing instruction for every style they make (follow it unless it conflicts with the rules below): \(trimmed)\n"
+        return "\nThe user's standing instruction for every style they make (follow it unless it conflicts with the rules below): \(positiveAdultWording(trimmed))\n"
     }
 
     /// "What do you want to capture?": picks the aspect chips needed to imitate what the user names (text only).
@@ -1445,6 +1508,8 @@ enum PromptBuilder {
         return """
         You help people create "quick modifiers" for an app that writes prompts for AI image generators. A \
         modifier is a reusable set of rules another AI follows to rewrite ANY prompt so it gets a certain look.
+
+        \(draftContext)
 
         The user collected \(imageCount) images of one style. They were studied in \(drafts.count) batches, and each \
         batch gave the draft below. Merge them into ONE modifier: keep what the batches share, follow the \

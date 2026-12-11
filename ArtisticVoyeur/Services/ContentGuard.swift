@@ -56,13 +56,21 @@ enum ContentGuard {
     static func problem(in text: String) -> String? {
         let lower = text.lowercased()
         guard firstMatch(sexualPatterns, in: lower) != nil else { return nil }
-        if let word = firstMatch(youthPatterns, in: lower) {
+        if let word = firstMatch(youthPatterns, in: withoutNegations(lower)) {
             return "a sexual or nude description together with “\(word)”"
         }
         if let age = ages(in: lower).first(where: { $0 < minimumAge }) {
             return "a sexual or nude description with someone aged \(age) (the minimum is \(minimumAge))"
         }
         return nil
+    }
+
+    /// Removes youth words that are clearly negated ("never a teen", "not childlike", "no minors", "nothing
+    /// youth-coded"), so a rule that keeps people adult doesn't trip the check. A youth word anywhere else still counts.
+    static func withoutNegations(_ lower: String) -> String {
+        let youth = #"(?:teen(?:s|age|aged|ager|agers)?|pre-?teens?|tweens?|child(?:like|ish|ren)?|kids?|minors?|under-?age\w*|adolescen\w*|(?:pre)?pubescent|youth(?:-coded|ful)?|young(?:er)?(?:-looking| looking)?)"#
+        let negation = #"\b(?:not|never|no|nor|without|nothing|non|avoid(?:s|ing)?|isn't|aren't|don't|do not|must not|mustn't)\b(?:[ ,/-]+(?:a|an|any|one|even|remotely|ever|be|look|looks|looking|like|seem|seems|appear|appears|make|made|her|him|them|into|of|or|and|anyone|anybody|people|person|subjects?|everyone|coded|youth-coded)){0,4}[ ,/-]+"# + youth + #"(?:[ ,/-]+(?:or|and|nor|/)[ ,/-]+"# + youth + #")*\b"#
+        return lower.replacingOccurrences(of: negation, with: " ", options: .regularExpression)
     }
 
     static func check(_ texts: [String]) throws {

@@ -13,13 +13,20 @@ struct ModDraftSheet: View {
     @State private var draft: QuickMod?
     @State private var isDrafting = false
     @State private var errorText: String?
+    @AppStorage("fastModDrafts") private var fastDrafts = true
+
+    /// Who drafts: Grok first when there's a Grok key.
+    private var drafter: String {
+        guard KeychainService.hasKey(for: .xAI) else { return settings.activeProvider.displayName }
+        return fastDrafts ? "Grok (grok-4.3, fast)" : "Grok"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Help me make a mod", systemImage: "sparkles")
                     .font(.title2.weight(.semibold))
-                Text("Describe the effect in your own words. \(settings.activeProvider.displayName) drafts the name, icon and rules, and you can tweak them before saving.")
+                Text("Describe the effect in your own words. \(drafter) drafts the name, icon and rules, and you can tweak them before saving.")
                     .foregroundStyle(.secondary)
             }
 
@@ -60,6 +67,11 @@ struct ModDraftSheet: View {
             }
 
             HStack {
+                if KeychainService.hasKey(for: .xAI) {
+                    Toggle("Fast drafts", isOn: $fastDrafts)
+                        .toggleStyle(.checkbox)
+                        .help("Draft with Grok's fastest setting (grok-4.3, no reasoning). Off: Grok's model and speed from Settings.")
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)

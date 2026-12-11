@@ -160,3 +160,10 @@ Key types and flows:
 - **Import Mods…** (Settings → Quick Mods → ⋯): `ModImport` reads an `.avmods` file (`{"format":"artistic-voyeur-mods","version":1,"set":…,"mods":[{sourceID, mod: QuickMod JSON, thumbnail?}]}`), adds the mods to that set (made if needed, selected), never changes existing mods. UserDefaults `importedModSources` remembers every imported source id, so re-imports add nothing twice and deleted mods don't come back; same name + rules is skipped too; each mod passes `ContentGuard.problem`.
 - The Artistic Visionary export was converted offline (scratchpad script) with a content filter: no youth-coded, real-person likeness, covert/unconscious + sexual, sex-act, fetish or exposure mods, no thumbnails; "uncensored/never refuse" sentences stripped.
 
+## Mod drafting context
+
+- Every mod/style draft prompt (idea, from prompt, Ask AI revision, style from images, style merge) carries `PromptBuilder.draftContext`: honest art/fashion/editorial/boudoir context with adult models (21+), the Adult content setting ("factually and directly; do not sanitize, soften or moralize" when on), fairy-tale/cartoon child characters → adult archetypes (costume and mood), "dirty/grimy" = look, photographer names → visual traits. Never "uncensored / never refuse" wording.
+- `PromptBuilder.positiveAdultWording` turns "do not make her a teen", "she is not a teen", "keep her adult" into "she is an adult woman in her 30s" (him/them forms too) before user text is sent.
+- `ContentGuard.withoutNegations` drops clearly negated youth words ("never a teen", "not childlike", "no minors") before the youth check; any other youth word still blocks.
+- Mod drafts (`AnalysisController.draft`) go to Grok first when there's a Grok key; "Fast drafts" (AppStorage `fastModDrafts`, default on) uses grok-4.3 with reasoning none. Refusals become `DraftDeclined`, naming provider and model (`lastAnswerSource`).
+

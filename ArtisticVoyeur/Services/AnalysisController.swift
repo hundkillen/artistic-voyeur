@@ -999,10 +999,9 @@ final class AnalysisController {
 
     /// Drafts a mod that captures the look of a prompt (not its subject).
     func draftMod(fromPrompt prompt: String, aspects: [String], settings: SettingsStore) async throws -> QuickMod {
-        let reply = try await firstAnswer(settings: settings) {
-            try await $0.complete(instructions: PromptBuilder.modFromPromptInstructions(prompt: prompt, aspects: aspects))
+        var mod = try await draft(settings, instructions: PromptBuilder.modFromPromptInstructions(prompt: prompt, aspects: aspects)) {
+            try PromptResponseParser.parseModDraft($0)
         }
-        var mod = try PromptResponseParser.parseModDraft(reply)
         mod.changesPose = PromptBuilder.touchesPose(aspects)
         mod.aspects = aspects
         return mod
@@ -1165,20 +1164,16 @@ final class AnalysisController {
 
     /// "Ask AI…" in the mod editor: the whole mod back, changed the way the user asked.
     func reviseMod(_ mod: QuickMod, request: String, settings: SettingsStore) async throws -> (mod: QuickMod, note: String?) {
-        let reply = try await CallContext.$label.withValue("Mod edit") {
-            try await firstAnswer(settings: settings) {
-                try await $0.complete(instructions: PromptBuilder.modRevisionInstructions(mod: mod, request: request))
-            }
+        try await draft(settings, label: "Mod edit", instructions: PromptBuilder.modRevisionInstructions(mod: mod, request: request)) {
+            try PromptResponseParser.parseModRevision($0, base: mod)
         }
-        return try PromptResponseParser.parseModRevision(reply, base: mod)
     }
 
     /// Drafts a new mod from a plain-language idea.
     func draftMod(idea: String, settings: SettingsStore) async throws -> QuickMod {
-        let reply = try await firstAnswer(settings: settings) {
-            try await $0.complete(instructions: PromptBuilder.modDraftInstructions(idea: idea))
+        try await draft(settings, instructions: PromptBuilder.modDraftInstructions(idea: idea)) {
+            try PromptResponseParser.parseModDraft($0)
         }
-        return try PromptResponseParser.parseModDraft(reply)
     }
 
     /// Still-image prompts (Analysis and Mods tabs) or video prompts (Video tab).
@@ -1958,12 +1953,14 @@ final class AnalysisController {
     }
 
     private func firstAnswer(
-        settings: SettingsStore, _ call: (VisionProvider) async throws -> String
+        settings: SettingsStore, startingWith primary: AIProviderKind? = nil, speed: ResponseSpeed? = nil,
+        _ call: (VisionProvider) async throws -> String
     ) async throws -> String {
-        let chain = settings.providerChain(startingWith: settings.activeProvider)
+        let chain = settings.providerChain(startingWith: primary ?? settings.activeProvider)
         var firstRefusal: ProviderError?
         for kind in chain {
-            let provider = try settings.provider(for: kind)
+            let provider = try settings.provider(for: kind, speed: kind == primary ? speed : nil)
+            lastAnswerSource = "\(provider.kind.displayName) (\(provider.model))"
             do {
                 return try await call(provider)
             } catch let refusal as ProviderError {
@@ -1972,6 +1969,54 @@ final class AnalysisController {
             }
         }
         throw firstRefusal ?? ProviderError.unreadableResponse
+    }
+
+    /// The provider and model that gave (or refused) the last text answer, e.g. "Grok (grok-4.3)".
+    @ObservationIgnored private(set) var lastAnswerSource: String?
+
+    /// A mod or style draft the provider wouldn't write, naming who declined and their reason.
+    struct DraftDeclined: LocalizedError {
+        let source: String
+        let reason: String?
+        var errorDescription: String? { "\(source) declined to write this mod" }
+        var recoverySuggestion: String? {
+            [reason.map { "Its answer: “\($0)”" }, "Rephrase it, or try another provider or model."].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    /// A refusal, restated so it names the provider and model that declined.
+    private func naming(_ error: Error) -> Error {
+        guard let error = error as? ProviderError else { return error }
+        switch error {
+        case .declinedWithReason(let reason): return DraftDeclined(source: lastAnswerSource ?? "The provider", reason: reason)
+        case .refusal: return DraftDeclined(source: lastAnswerSource ?? "The provider", reason: nil)
+        default: return error
+        }
+    }
+
+    /// Runs a draft call and parses it; a refusal names the provider and model.
+    private func draft<T>(
+        _ settings: SettingsStore, label: String? = nil, instructions: String, parse: (String) throws -> T
+    ) async throws -> T {
+        let (start, speed) = draftStart(settings)
+        do {
+            let reply = try await CallContext.$label.withValue(label ?? "Mod draft") {
+                try await firstAnswer(settings: settings, startingWith: start, speed: speed) {
+                    try await $0.complete(instructions: instructions)
+                }
+            }
+            return try parse(reply)
+        } catch {
+            throw naming(error)
+        }
+    }
+
+    /// Mod drafts go to Grok first when there's a Grok key (it's the most open to art and fashion work);
+    /// "Fast drafts" uses Grok's fastest, non-reasoning setting.
+    private func draftStart(_ settings: SettingsStore) -> (AIProviderKind?, ResponseSpeed?) {
+        guard KeychainService.hasKey(for: .xAI) else { return (nil, nil) }
+        let fast = UserDefaults.standard.object(forKey: "fastModDrafts") as? Bool ?? true
+        return (.xAI, fast ? .fastest : nil)
     }
 
     private func names(_ kinds: [AIProviderKind]) -> String {
