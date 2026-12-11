@@ -586,7 +586,42 @@ final class AnalysisController {
     // MARK: Analysis
 
     /// Runs the analysis. `provider` overrides the default for this run only (used by "Try with …").
-    func analyze(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil) {
+    // MARK: Lock Character
+
+    /// The saved characters (set by the app), for Lock Character.
+    @ObservationIgnored weak var characters: CharacterStore?
+    /// The character chosen in "Character: ▾" beside Analyze (kept between launches).
+    var lockedCharacterID: UUID? = UserDefaults.standard.string(forKey: "lockedCharacter").flatMap(UUID.init) {
+        didSet { UserDefaults.standard.set(lockedCharacterID?.uuidString, forKey: "lockedCharacter") }
+    }
+    /// "Don't ask again this session": use the locked character on every analysis without asking.
+    var alwaysUseLockedCharacter = false
+    /// The question shown before analyzing with a locked character.
+    var characterQuestion: CharacterQuestion?
+
+    struct CharacterQuestion: Identifiable {
+        let id = UUID()
+        let character: SavedCharacter
+        let targets: [GeneratorTarget]
+        let settings: SettingsStore
+        let provider: AIProviderKind?
+    }
+
+    var lockedCharacter: SavedCharacter? {
+        guard let lockedCharacterID else { return nil }
+        return characters?.characters.first { $0.id == lockedCharacterID }
+    }
+
+    /// Answer to the character question: run the analysis with or without the character.
+    func answerCharacterQuestion(use: Bool, dontAskAgain: Bool) {
+        guard let question = characterQuestion else { return }
+        characterQuestion = nil
+        if dontAskAgain { alwaysUseLockedCharacter = use }
+        if dontAskAgain && !use { lockedCharacterID = nil }
+        analyze(targets: question.targets, settings: question.settings, provider: question.provider, useCharacter: use)
+    }
+
+    func analyze(targets: [GeneratorTarget], settings: SettingsStore, provider override: AIProviderKind? = nil, useCharacter: Bool? = nil) {
         if references.contains(where: { !$0.aspects.isEmpty }) {
             analyzeWithReferences(targets: targets, settings: settings, provider: override)
             return
@@ -603,11 +638,27 @@ final class AnalysisController {
             error = PresentedError(title: "Choose at least one target", suggestion: "Pick the image generators you want prompts for.")
             return
         }
+        // Lock Character: ask first (unless "don't ask again"), then use the character for the main person.
+        var character: SavedCharacter?
+        if let locked = lockedCharacter,
+           !locked.appearance.trimmingCharacters(in: .whitespaces).isEmpty || locked.faceSentence != nil {
+            switch useCharacter ?? (alwaysUseLockedCharacter ? true : nil) {
+            case true?: character = locked
+            case false?: break
+            case nil:
+                characterQuestion = CharacterQuestion(character: locked, targets: targets, settings: settings, provider: override)
+                return
+            }
+        }
+        let characterNote = character.map(PromptBuilder.lockedCharacterNote) ?? ""
         let instructions = PromptBuilder.analysisInstructions(
             targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance,
-            language: settings.analysisLanguage
-        )
-        lastAction = .analyze(targets)
+            language: settings.analysisLanguage, likeness: character != nil
+        ) + characterNote
+        let usedCharacter = character != nil
+        lastAction = .custom { [weak self] in
+            self?.analyze(targets: targets, settings: settings, provider: $0, useCharacter: usedCharacter)
+        }
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
@@ -644,12 +695,12 @@ final class AnalysisController {
                                                           includeMain: depthMode == .withPhoto)
                 else { throw DepthEstimatorError.failed }
                 parts = request.images
-                fullInstructions = request.instructions + (depthMode == .withPhoto ? cameraNote : "")
+                fullInstructions = request.instructions + (depthMode == .withPhoto ? cameraNote : "") + characterNote
             }
             let reply = try await provider.analyze(images: parts, instructions: fullInstructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: enabled)
-            self.mergeAnalysis(parsed, provider: provider.kind, declined: declined)
+            self.mergeAnalysis(parsed, provider: provider.kind, declined: declined, character: character)
         }
         if isAnalyzing { pendingTargetNames = enabled.map(\.name) }
     }
@@ -693,7 +744,7 @@ final class AnalysisController {
     /// Keeps each card's identity and history when the same target is analyzed again.
     private func mergeAnalysis(
         _ parsed: [PromptResult], provider: AIProviderKind, declined: [AIProviderKind],
-        firstCause: String = "Analysis", againCause: String = "Analyze Again"
+        firstCause: String = "Analysis", againCause: String = "Analyze Again", character: SavedCharacter? = nil
     ) {
         let base = results.isEmpty ? firstCause : againCause
         let cause = declined.isEmpty ? base : "\(base) (\(names(declined)) declined)"
@@ -709,13 +760,24 @@ final class AnalysisController {
             new.negativePrompt = NegativeStore.merge(negative, adding: autoTerms)
             return new
         }
+        let face = character?.faceSentence
+        let causeWithCharacter = character.map { cause + " · " + $0.name } ?? cause
         results = parsed.map { new in
+            let prompt = face.map { FaceCode.ensure($0, in: new.prompt) } ?? new.prompt
+            // A new analysis starts the face lock fresh (or drops an old one).
             if var card = results.first(where: { $0.targetName == new.targetName }) {
-                card.update(prompt: new.prompt, negativePrompt: new.negativePrompt, mods: [], cause: cause, provider: provider)
+                card.faceLock = face
+                card.characterName = face == nil ? nil : character?.name
+                card.characterSeed = face == nil ? nil : character?.seed
+                card.update(prompt: prompt, negativePrompt: new.negativePrompt, mods: [], cause: causeWithCharacter, provider: provider)
                 return card
             }
             var card = new
-            card.record(cause: cause, provider: provider)
+            card.prompt = prompt
+            card.faceLock = face
+            card.characterName = face == nil ? nil : character?.name
+            card.characterSeed = face == nil ? nil : character?.seed
+            card.record(cause: causeWithCharacter, provider: provider)
             return card
         }
         resultProvider = provider

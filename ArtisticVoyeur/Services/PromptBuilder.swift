@@ -108,11 +108,40 @@ enum PromptBuilder {
         image: LoadedImage?,
         tasteful: Bool = false,
         guidance: String = defaultGuidance,
-        language: String = "English"
+        language: String = "English",
+        likeness: Bool = false
     ) -> String {
         let trimmed = guidance.trimmingCharacters(in: .whitespacesAndNewlines)
         let intro = trimmed.isEmpty ? defaultGuidance : trimmed
-        return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language)
+        return intro + "\n\n" + lockedSection(targets: targets, image: image, tasteful: tasteful, language: language, likeness: likeness)
+    }
+
+    /// Lock Character: the image's main person is described with a saved character's looks instead.
+    static func lockedCharacterNote(_ character: SavedCharacter) -> String {
+        var text = """
+
+
+        Saved character: in every prompt, the MAIN person of the image (the most prominent one) is this saved \
+        adult character. Describe their lasting looks (age impression, build, face, eyes, skin, hair color and \
+        texture, facial hair, marks) only from the character below, never from the person in the image, and \
+        don't use a name. Everything else comes from the image exactly as usual: pose and body orientation, \
+        expression, hair style as worn, \(character.keepOutfit && !character.outfit.isEmpty ? "" : "clothing, ")setting, \
+        lighting, camera, colors and style. Other people in the image are described from the image as usual.
+        Character appearance: \(character.appearance)
+        """
+        if character.keepOutfit, !character.outfit.isEmpty {
+            text += "\nDress the character in their signature outfit instead of the clothing in the image: \(character.outfit)"
+        }
+        if let face = character.faceSentence {
+            text += """
+
+            Locked face sentence: put this sentence into every prompt exactly as written, word for word, right \
+            after the age line, and don't describe these face features anywhere else:
+            \(face)
+            """
+        }
+        text += "\n" + adultLikenessRule
+        return text
     }
 
     /// Frames from one video clip → prompts for video generators that recreate the clip.
@@ -133,7 +162,8 @@ enum PromptBuilder {
     }
 
     /// The part the app always adds after the guidance.
-    static func lockedSection(targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool, language: String = "English") -> String {
+    static func lockedSection(targets: [GeneratorTarget], image: LoadedImage?, tasteful: Bool, language: String = "English",
+                              likeness: Bool = false) -> String {
         let sizeLine: String
         if let image {
             let ratio = image.aspectRatio
@@ -153,7 +183,7 @@ enum PromptBuilder {
             }.joined(separator: "\n\n")
 
         var parts: [String] = []
-        parts.append(contentRules(tasteful: tasteful))
+        parts.append(contentRules(tasteful: tasteful, likeness: likeness))
         parts.append(sizeLine)
         parts.append(orientationRule)
         parts.append(likenessRule)

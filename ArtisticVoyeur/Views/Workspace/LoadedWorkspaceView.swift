@@ -390,6 +390,7 @@ private struct AnalyzePanel: View {
 
             if controller.image != nil {
                 MainDepthPicker()
+                LockCharacterPicker()
             }
 
             HStack(spacing: 4) {

@@ -42,6 +42,9 @@ struct ContentView: View {
         .sheet(item: $controller.pendingModQuestion) { question in
             ModQuestionSheet(question: question)
         }
+        .sheet(item: $controller.characterQuestion) { question in
+            CharacterQuestionSheet(question: question)
+        }
         .fileImporter(isPresented: $controller.isImporterPresented, allowedContentTypes: [.image]) { result in
             if case .success(let url) = result { controller.load(url: url) }
         }
