@@ -119,6 +119,9 @@ struct ModsSettingsView: View {
                     Spacer()
 
                     Menu {
+                        Button("Import Mods…") {
+                            if let id = ModImport.importWithPanel(into: store) { selection = id }
+                        }
                         Button("Restore Starter Mods…") { confirmingRestore = true }
                     } label: {
                         Image(systemName: "ellipsis.circle")
