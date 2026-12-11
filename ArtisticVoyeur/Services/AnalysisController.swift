@@ -465,8 +465,9 @@ final class AnalysisController {
         var all: [(String, Int)] = []
         let sources = results + history.entries.filter { $0.id != currentEntryID }.flatMap(\.results)
         for result in sources {
-            guard let rating = result.rating, seen.insert(result.prompt).inserted else { continue }
-            all.append((result.prompt, rating))
+            for rated in result.ratedVersions where seen.insert(rated.prompt).inserted {
+                all.append((rated.prompt, rated.rating))
+            }
         }
         return all.sorted { $0.1 > $1.1 }
     }

@@ -22,6 +22,10 @@ struct PromptVersion: Identifiable, Hashable, Codable, Sendable {
     /// What made this version, e.g. "Analysis", "Mod: Black & White", "Manual edit".
     var cause: String
     var provider: AIProviderKind?
+    /// Your score for this exact version, 1–10 (nil = not rated). Optional so older History entries still load.
+    var rating: Int?
+    /// How this exact version did in the generator (nil = not marked).
+    var outcome: PromptOutcome?
 }
 
 /// One generated prompt, tailored to one target, with its version history.
@@ -63,8 +67,11 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var appliedMods: [String] = []
     var versions: [PromptVersion] = []
     var versionIndex: Int = 0
-    /// Your score, 1–10 (nil = not rated). Used to learn your taste for "Surprise Me".
-    var rating: Int?
+    /// The CURRENT version's score, 1–10 (nil = not rated). Each version keeps its own (`PromptVersion.rating`);
+    /// this mirrors the shown one, so setting it rates the version you're looking at.
+    var rating: Int? {
+        didSet { if versions.indices.contains(versionIndex) { versions[versionIndex].rating = rating } }
+    }
     /// Result images for this card (generated in the app or added by you), newest last.
     /// Optional so older History entries still load.
     var generations: [GeneratedImage]?
@@ -72,8 +79,10 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     var organizedCache: [OrganizedPrompt]?
     /// Changeable parts of the prompt (optional so older History entries still load).
     var variables: [PromptVariable]?
-    /// How the prompt did in the generator you used it in (nil = not marked).
-    var outcome: PromptOutcome?
+    /// The CURRENT version's verdict in the generator (nil = not marked); each version keeps its own.
+    var outcome: PromptOutcome? {
+        didSet { if versions.indices.contains(versionIndex) { versions[versionIndex].outcome = outcome } }
+    }
     /// A character's locked "Face: …" sentence. While the current text contains it, later AI changes keep it
     /// word for word (the app puts it back if a change drops or rewords it).
     var faceLock: String?
@@ -117,10 +126,52 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     /// Records the current text as a new version at the end of the timeline.
     /// Nothing is ever dropped: changing a prompt after undoing keeps the undone versions in the timeline.
     mutating func record(cause: String, provider: AIProviderKind? = nil) {
+        adoptCardRating()
         versions.append(PromptVersion(
             prompt: prompt, negativePrompt: negativePrompt, appliedMods: appliedMods, cause: cause, provider: provider
         ))
         versionIndex = versions.count - 1
+        syncRating()
+    }
+
+    /// Cards saved before ratings were per version kept one rating for the whole card: give it to the version
+    /// that was showing when it was saved, once, before the timeline moves.
+    private mutating func adoptCardRating() {
+        guard versions.indices.contains(versionIndex),
+              versions.allSatisfy({ $0.rating == nil && $0.outcome == nil }) else { return }
+        if rating != nil { versions[versionIndex].rating = rating }
+        if outcome != nil { versions[versionIndex].outcome = outcome }
+    }
+
+    /// Shows the current version's own rating and verdict.
+    private mutating func syncRating() {
+        guard versions.indices.contains(versionIndex) else { return }
+        let version = versions[versionIndex]
+        if rating != version.rating { rating = version.rating }
+        if outcome != version.outcome { outcome = version.outcome }
+    }
+
+    /// The nearest earlier version that was rated, for the "v2: 8/10" hint on unrated versions.
+    var earlierRating: (version: Int, rating: Int)? {
+        guard rating == nil, versions.indices.contains(versionIndex) else { return nil }
+        for i in stride(from: versionIndex - 1, through: 0, by: -1) {
+            if let r = versions[i].rating { return (i + 1, r) }
+        }
+        return nil
+    }
+
+    /// Every rated version's text with its rating (the card's own rating for older cards).
+    var ratedVersions: [(prompt: String, rating: Int)] {
+        let rated = versions.compactMap { v in v.rating.map { (v.prompt, $0) } }
+        if rated.isEmpty, let rating { return [(prompt, rating)] }
+        return rated
+    }
+
+    /// Every marked version's text with its verdict (the card's own verdict for older cards).
+    var markedVersions: [(prompt: String, outcome: PromptOutcome)] {
+        let marked = versions.compactMap { v in v.outcome.map { (v.prompt, $0) } }
+        if marked.isEmpty, let outcome { return [(prompt, outcome)] }
+        return marked
     }
 
     /// Replaces the text (keeping this card's identity) and records it.
@@ -143,6 +194,7 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
 
     mutating func undo() {
         commitManualEdit()
+        adoptCardRating()
         guard canUndo else { return }
         versionIndex -= 1
         restore()
@@ -150,6 +202,7 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
 
     mutating func redo() {
         guard canRedo else { return }
+        adoptCardRating()
         versionIndex += 1
         restore()
     }
@@ -159,6 +212,7 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
         prompt = version.prompt
         negativePrompt = version.negativePrompt
         appliedMods = version.appliedMods
+        syncRating()
     }
 
     /// Brings back an earlier version as a new step in the timeline.

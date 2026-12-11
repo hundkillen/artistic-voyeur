@@ -276,6 +276,12 @@ struct ResultCardView: View {
                     PromptRatingBar(rating: $result.rating)
                         .fixedSize()
                     OutcomePicker(outcome: $result.outcome)
+                    if let earlier = result.earlierRating {
+                        Text("v\(earlier.version): \(earlier.rating)/10")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                            .help("This version isn't rated yet. v\(earlier.version) got \(earlier.rating)/10.")
+                    }
                     Spacer(minLength: 8)
                     if hasHistory {
                         historyControls
@@ -853,7 +859,7 @@ struct PromptRatingBar: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .leading)
         }
-        .help("Rate this prompt 1–10. Ratings teach Surprise Me your taste.")
+        .help("Rate this version of the prompt 1–10. Each version keeps its own rating; ratings teach Surprise Me your taste.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(rating.map { "Rated \($0) of 10" } ?? "Not rated")
         .accessibilityAdjustableAction { direction in

@@ -114,6 +114,20 @@ private struct TimelineRow: View {
                     Text(item.version.cause)
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
+                    if let outcome = item.version.outcome {
+                        Image(systemName: outcome.symbol)
+                            .font(.caption)
+                            .foregroundStyle(outcome == .works ? .green : outcome == .weak ? .orange : .red)
+                            .help(outcome.title)
+                    }
+                    if let rating = item.version.rating {
+                        Text("\(rating)/10")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background((rating >= 8 ? Color.green : rating >= 5 ? Color.accentColor : Color.orange).opacity(0.18), in: .capsule)
+                            .foregroundStyle(rating >= 8 ? Color.green : rating >= 5 ? Color.accentColor : Color.orange)
+                    }
                     if isCurrent {
                         Text("Current")
                             .font(.caption2.weight(.semibold))

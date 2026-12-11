@@ -33,13 +33,14 @@ struct CommonThreadsSheet: View {
         var seen = Set<String>()
         for entry in entries.sorted(by: { $0.updatedAt > $1.updatedAt }) {
             for result in entry.results where generator == nil || result.targetName == generator {
-                let prompt = result.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !prompt.isEmpty, result.outcome != nil, seen.insert(prompt).inserted else { continue }
-                switch result.outcome {
-                case .works?: if samples.works.count < 20 { samples.works.append(prompt) }
-                case .weak?: if samples.weak.count < 8 { samples.weak.append(prompt) }
-                case .refused?: if generator != nil, samples.refused.count < 15 { samples.refused.append(prompt) }
-                case nil: break
+                for marked in result.markedVersions.reversed() {
+                    let prompt = marked.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !prompt.isEmpty, seen.insert(prompt).inserted else { continue }
+                    switch marked.outcome {
+                    case .works: if samples.works.count < 20 { samples.works.append(prompt) }
+                    case .weak: if samples.weak.count < 8 { samples.weak.append(prompt) }
+                    case .refused: if generator != nil, samples.refused.count < 15 { samples.refused.append(prompt) }
+                    }
                 }
             }
         }
@@ -50,7 +51,7 @@ struct CommonThreadsSheet: View {
     static func markedGenerators(in entries: [HistoryEntry]) -> [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
         for entry in entries {
-            for result in entry.results where result.outcome != nil { counts[result.targetName, default: 0] += 1 }
+            for result in entry.results where !result.markedVersions.isEmpty { counts[result.targetName, default: 0] += 1 }
         }
         return counts.map { ($0.key, $0.value) }
             .sorted { $0.count == $1.count ? $0.name < $1.name : $0.count > $1.count }

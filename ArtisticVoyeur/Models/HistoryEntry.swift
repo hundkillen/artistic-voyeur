@@ -26,8 +26,8 @@ struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     var tags: [String]?
 
     /// Highest prompt rating in the entry (1–10), if any.
-    var bestRating: Int? { results.compactMap(\.rating).max() }
-    func has(_ outcome: PromptOutcome) -> Bool { results.contains { $0.outcome == outcome } }
+    var bestRating: Int? { results.flatMap(\.ratedVersions).map(\.rating).max() }
+    func has(_ outcome: PromptOutcome) -> Bool { results.contains { $0.markedVersions.contains { $0.outcome == outcome } } }
 
     /// Every mod applied to any card, current or past.
     var usedMods: Set<String> {
