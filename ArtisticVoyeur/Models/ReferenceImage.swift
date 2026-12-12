@@ -172,6 +172,11 @@ struct PosePerspective: Codable, Hashable, Sendable {
     /// Plain-language sentences appended to the pose description. With the head lower than the hips, "eye level"
     /// is near the ground, and "upright" is left out.
     func sentence(headBelowHips low: Bool = false) -> String {
+        [cameraSentence(headBelowHips: low), bodySentence(headBelowHips: low, framed: true)].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Where the camera is. Shared by everyone in the picture.
+    func cameraSentence(headBelowHips low: Bool = false) -> String {
         var parts: [String] = []
         if let cameraAngle {
             switch cameraAngle {
@@ -186,6 +191,14 @@ struct PosePerspective: Codable, Hashable, Sendable {
             default: parts.append("Camera: \(cameraAngle).")
             }
         }
+        return parts.joined(separator: " ")
+    }
+
+    var framingSentence: String { framing.map { "Framing: \($0.lowercased())." } ?? "" }
+
+    /// How one body is turned, leans and reaches.
+    func bodySentence(headBelowHips low: Bool = false, framed: Bool = false) -> String {
+        var parts: [String] = []
         if let orientation {
             switch orientation {
             case "Facing camera": parts.append("Body facing the camera.")
@@ -201,7 +214,7 @@ struct PosePerspective: Codable, Hashable, Sendable {
         let torsoMarked = (limbDepth["torso"] ?? .neutral) != .neutral
         if torsoMarked, lean == "Leaning toward camera" || lean == "Leaning back" {}
         else if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright", !low { parts.append("Standing or sitting upright.") }
-        if let framing { parts.append("Framing: \(framing.lowercased()).") }
+        if framed, !framingSentence.isEmpty { parts.append(framingSentence) }
         parts += depthSentences
         return parts.joined(separator: " ")
     }
@@ -228,6 +241,12 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var perspective = PosePerspective()
     /// Shaped in the Face tab: sent as words instead of the photo's own expression. nil = the photo decides.
     var expression: FaceExpression?
+    /// Everyone in the image when there's more than one person (see FigurePeople.swift); empty = only one.
+    var people: [FigurePerson] = []
+    /// Whose values the fields above are.
+    var activePerson: UUID?
+    /// Who is nearest the camera, when the user has said so.
+    var frontPerson: UUID?
 
     init(id: UUID = UUID(), sourceName: String?, pixelWidth: Int, pixelHeight: Int) {
         self.id = id
@@ -250,6 +269,9 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
         depthNearIsBright = try c.decodeIfPresent(Bool.self, forKey: .depthNearIsBright)
         perspective = try c.decodeIfPresent(PosePerspective.self, forKey: .perspective) ?? PosePerspective()
         expression = try c.decodeIfPresent(FaceExpression.self, forKey: .expression)
+        people = try c.decodeIfPresent([FigurePerson].self, forKey: .people) ?? []
+        activePerson = try c.decodeIfPresent(UUID.self, forKey: .activePerson)
+        frontPerson = try c.decodeIfPresent(UUID.self, forKey: .frontPerson)
     }
 }
 

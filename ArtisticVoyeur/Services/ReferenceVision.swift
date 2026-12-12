@@ -38,39 +38,80 @@ enum ReferenceVision {
     ]
 
     struct Result: Sendable {
-        var pose: PoseData?
-        var headCrop: CGRect?
+        /// Everyone found, left to right. People much smaller than the largest one start as not included.
+        var people: [FigurePerson] = []
+        /// The largest figure: edited first.
+        var main: UUID?
+
+        /// Puts what was found on a reference.
+        func apply(to reference: inout ReferenceImage) { reference.setPeople(people, active: main) }
     }
 
     /// Runs pose and face detection on a reference image.
     static func analyze(_ image: CGImage) async -> Result {
-        var result = Result()
         let aspect = Double(image.width) / Double(max(image.height, 1))
-
-        if let observations = try? await DetectHumanBodyPoseRequest().perform(on: image),
-           let best = observations.max(by: { $0.allJoints().count < $1.allJoints().count }) {
+        var poses: [PoseData] = []
+        var observations = (try? await DetectHumanBodyPoseRequest().perform(on: image)) ?? []
+        // Vision's first search after launch can come back empty, without an error, on an image that works the second time.
+        if observations.isEmpty { observations = (try? await DetectHumanBodyPoseRequest().perform(on: image)) ?? [] }
+        for observation in observations {
             var joints: [String: CGPoint] = [:]
-            for (name, joint) in best.allJoints() where joint.confidence > 0.3 {
+            for (name, joint) in observation.allJoints() where joint.confidence > 0.3 {
                 guard let key = jointNames[name] else { continue }
                 // Vision is bottom-left origin; we store top-left.
                 joints[key] = CGPoint(x: joint.location.x, y: 1 - joint.location.y)
             }
-            if joints.count >= 5 {
-                result.pose = PoseData(joints: joints, description: describe(joints, aspect: aspect))
-            }
+            if joints.count >= 5 { poses.append(PoseData(joints: joints, description: describe(joints, aspect: aspect))) }
         }
+        let faces = ((try? await DetectFaceRectanglesRequest().perform(on: image)) ?? []).map { face in
+            // Top-left origin.
+            CGRect(x: face.boundingBox.origin.x, y: 1 - face.boundingBox.origin.y - face.boundingBox.height,
+                   width: face.boundingBox.width, height: face.boundingBox.height)
+        }
+        return people(poses: poses, faces: faces, aspect: aspect)
+    }
 
-        if let faces = try? await DetectFaceRectanglesRequest().perform(on: image),
-           let face = faces.max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) {
-            let box = face.boundingBox
-            // Top-left origin, then grow generously for hair, chin and a little shoulder.
-            let w = box.width, h = box.height
-            let x = box.origin.x, y = 1 - box.origin.y - h
-            var crop = CGRect(x: x - w * 0.8, y: y - h * 0.9, width: w * 2.6, height: h * 2.6)
-            crop = crop.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-            if !crop.isNull, crop.width > 0.02 { result.headCrop = crop }
+    /// Sorts out who is who: drops a body found twice, gives each person their own face, orders them left to right.
+    static func people(poses: [PoseData], faces: [CGRect], aspect: Double) -> Result {
+        func size(_ pose: PoseData) -> Double { pose.box.map { hypot($0.width * aspect, $0.height) } ?? 0 }
+        var kept: [PoseData] = []
+        for pose in poses.sorted(by: { size($0) > size($1) }) where !kept.contains(where: { $0.isSameBody(as: pose, aspect: aspect) }) {
+            kept.append(pose)
         }
-        return result
+        kept = Array(kept.prefix(ReferenceImage.maxPeople))
+        let faces = faces.sorted { $0.width * $0.height > $1.width * $1.height }
+        guard let largest = kept.first else {
+            var person = FigurePerson()
+            person.headCrop = faces.first.flatMap(headCrop(around:))
+            return Result(people: [person], main: person.id)
+        }
+        // Each face goes to the figure whose head is in it.
+        var free = faces
+        var people: [(person: FigurePerson, x: Double)] = []
+        for pose in kept {
+            var person = FigurePerson(pose: pose)
+            let head = ["nose", "leftEye", "rightEye"].compactMap { pose.joints[$0] }
+            if let at = free.firstIndex(where: { face in
+                let area = face.insetBy(dx: -face.width * 0.15, dy: -face.height * 0.15)
+                return head.contains { area.contains($0) }
+            }) {
+                person.headCrop = headCrop(around: free.remove(at: at))
+            } else if kept.count == 1, let face = faces.first {
+                person.headCrop = headCrop(around: face)
+            }
+            person.included = size(pose) >= size(largest) * 0.4
+            people.append((person, Double(pose.center?.x ?? 0)))
+        }
+        let main = people[0].person.id
+        return Result(people: people.sorted { $0.x < $1.x }.map(\.person), main: main)
+    }
+
+    /// Grows a face box generously for hair, chin and a little shoulder.
+    private static func headCrop(around face: CGRect) -> CGRect? {
+        let w = face.width, h = face.height
+        let crop = CGRect(x: face.minX - w * 0.8, y: face.minY - h * 0.9, width: w * 2.6, height: h * 2.6)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return crop.isNull || crop.width <= 0.02 ? nil : crop
     }
 
     // MARK: Perspective from 3D
@@ -253,10 +294,6 @@ enum ReferenceVision {
         guard let ankles = middle("leftAnkle", "rightAnkle") else { return .bent }
         // Kneeling: the shins lie back on the ground, so the ankles aren't much lower than the knees.
         return ankles.y < knees.y + thigh * 0.35 ? .bentOnKnees : .bentOnFeet
-    }
-
-    static func describe(_ pose: PoseData, aspect: Double) -> String {
-        describe(pose.joints, aspect: aspect, hands: pose.handContacts ?? [:])
     }
 
     /// "The subject's left hand rests flat on the subject's left buttock."
@@ -442,8 +479,32 @@ enum ReferenceVision {
 
     // MARK: Stick figure
 
+    /// Each person's colour when there are several: the subject's left side lighter, the right side darker.
+    static func tint(_ index: Int, left: Bool? = nil) -> NSColor {
+        let hues: [CGFloat] = [0.08, 0.56, 0.36, 0.88, 0.15, 0.74]
+        let hue = hues[index % hues.count]
+        switch left {
+        case true?: return NSColor(hue: hue, saturation: 0.5, brightness: 1, alpha: 1)
+        case false?: return NSColor(hue: hue, saturation: 1, brightness: 0.78, alpha: 1)
+        case nil: return NSColor(hue: hue, saturation: 0.8, brightness: 0.95, alpha: 1)
+        }
+    }
+
+    /// The colour of one line: the standard OpenPose one, or the person's own.
+    static func lineColor(_ a: String, _ b: String, standard: NSColor, person: Int?) -> NSColor {
+        guard let person else { return standard }
+        let name = b == "nose" ? a : b
+        return tint(person, left: name.hasPrefix("left") ? true : name.hasPrefix("right") ? false : nil)
+    }
+
     /// OpenPose-style stick figure on black (usable as a ControlNet pose image).
     static func stickFigure(_ pose: PoseData, width: Int, height: Int) -> CGImage? {
+        stickFigures([(pose, nil, nil)], width: width, height: height)
+    }
+
+    /// Several figures in one picture, the last one in front. `person` gives a figure its own colour, `letter` a label
+    /// over its head; without them it's a plain OpenPose figure.
+    static func stickFigures(_ figures: [(pose: PoseData, person: Int?, letter: String?)], width: Int, height: Int) -> CGImage? {
         let maxSide = 768.0
         let scale = min(1, maxSide / Double(max(width, height)))
         let w = max(Int(Double(width) * scale), 64), h = max(Int(Double(height) * scale), 64)
@@ -453,25 +514,47 @@ enum ReferenceVision {
         else { return nil }
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        func point(_ name: String) -> CGPoint? {
-            pose.joints[name].map { CGPoint(x: $0.x * Double(w), y: (1 - $0.y) * Double(h)) }
-        }
         let lineWidth = max(4, Double(min(w, h)) / 70)
         ctx.setLineCap(.round)
         ctx.setLineWidth(lineWidth)
-        for (a, b, color) in limbs {
-            guard let p = point(a), let q = point(b) else { continue }
-            ctx.setStrokeColor(color.withAlphaComponent(0.85).cgColor)
-            ctx.move(to: p)
-            ctx.addLine(to: q)
-            ctx.strokePath()
+        for figure in figures {
+            func point(_ name: String) -> CGPoint? {
+                figure.pose.joints[name].map { CGPoint(x: $0.x * Double(w), y: (1 - $0.y) * Double(h)) }
+            }
+            for (a, b, color) in limbs {
+                guard let p = point(a), let q = point(b) else { continue }
+                ctx.setStrokeColor(lineColor(a, b, standard: color, person: figure.person).withAlphaComponent(figure.person == nil ? 0.85 : 1).cgColor)
+                ctx.move(to: p)
+                ctx.addLine(to: q)
+                ctx.strokePath()
+            }
+            for (_, location) in figure.pose.joints {
+                let p = CGPoint(x: location.x * Double(w), y: (1 - location.y) * Double(h))
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.fillEllipse(in: CGRect(x: p.x - lineWidth * 0.7, y: p.y - lineWidth * 0.7, width: lineWidth * 1.4, height: lineWidth * 1.4))
+            }
         }
-        for (_, location) in pose.joints {
-            let p = CGPoint(x: location.x * Double(w), y: (1 - location.y) * Double(h))
-            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-            ctx.fillEllipse(in: CGRect(x: p.x - lineWidth * 0.7, y: p.y - lineWidth * 0.7, width: lineWidth * 1.4, height: lineWidth * 1.4))
+        // Letters last, so no figure covers them.
+        for figure in figures {
+            guard let letter = figure.letter, let at = labelPoint(figure.pose) else { continue }
+            let size = max(lineWidth * 4.5, 18)
+            let text = NSAttributedString(string: letter, attributes: [
+                .font: NSFont.boldSystemFont(ofSize: size),
+                .foregroundColor: figure.person.map { tint($0) } ?? .white,
+            ])
+            let line = CTLineCreateWithAttributedString(text)
+            let wide = CTLineGetTypographicBounds(line, nil, nil, nil)
+            ctx.textPosition = CGPoint(x: min(max(at.x * Double(w) - wide / 2, 2), Double(w) - wide - 2),
+                                       y: min(max((1 - at.y) * Double(h) + lineWidth * 2, 2), Double(h) - size))
+            CTLineDraw(line, ctx)
         }
         return ctx.makeImage()
+    }
+
+    /// Just over the head (or over the highest joint there is).
+    static func labelPoint(_ pose: PoseData) -> CGPoint? {
+        let head = ["leftEye", "rightEye", "nose", "leftEar", "rightEar"].compactMap { pose.joints[$0] }
+        return (head.isEmpty ? Array(pose.joints.values) : head).min { $0.y < $1.y }
     }
 
     static func pngData(_ image: CGImage) -> Data? {

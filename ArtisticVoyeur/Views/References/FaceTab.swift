@@ -447,6 +447,7 @@ struct FaceTab: View {
 
     private func read() {
         guard let archive = controller.referenceImages[referenceID]?.archive else { return }
+        let person = index.map { controller.references[$0].activePersonID }
         isReading = true
         message = nil
         Task {
@@ -456,6 +457,8 @@ struct FaceTab: View {
                 if image == nil { image = FaceMeasure.cgImage(from: archive) }
                 guard let image else { throw FaceMeasure.Problem.unreadable }
                 let found = try await ExpressionReader.read(image)
+                // Someone else was picked meanwhile.
+                guard person == index.map({ controller.references[$0].activePersonID }) else { return }
                 remember()
                 set(found)
                 message = "Read from the image. Set brows, gaze and mood yourself."

@@ -73,7 +73,7 @@ enum PromptBuilder {
 
     /// An expression shaped in the Face tab stays until something is meant to change it.
     static let expressionRule = """
-    If a prompt contains a sentence that starts with "\(FaceExpression.lead.trimmingCharacters(in: .whitespaces))", the \
+    If a prompt contains a sentence that starts with "\(FaceExpression.lead.trimmingCharacters(in: .whitespaces))" or "\(FaceExpression.leadOf)", the \
     user shaped that expression, gaze and head position: keep the sentence word for word, unless this request is \
     itself about the expression, gaze, head or pose (only a translation may translate it).
     """
@@ -1043,7 +1043,12 @@ enum PromptBuilder {
             parts.append("""
             If a reference can't be brought in without breaking something else in the prompt (for example a new \
             pose leaves no hand free for something the subject holds), do NOT silently drop anything: reply with a \
-            short note and 2 to 3 concrete ways to resolve it (each one short line), and no prompts.
+            short note and 2 to 3 concrete ways to resolve it (each one short line), and no prompts.\
+            \(references.contains { $0.notes.contains { $0.contains("Person B") } } ? """
+             Do the same when you can't tell which person in the prompt Person A or B is, or when the prompt has \
+            another number of people: ask who is who, and write each way out in words (for example "A is the woman \
+            in red, B is the man").
+            """ : "")
             """)
         }
         parts.append(contentRules(tasteful: tasteful, likeness: likeness))

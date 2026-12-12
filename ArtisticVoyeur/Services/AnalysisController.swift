@@ -2068,12 +2068,11 @@ final class AnalysisController {
                 var reference = ReferenceImage(sourceName: loaded.sourceName, pixelWidth: loaded.pixelWidth, pixelHeight: loaded.pixelHeight)
                 if let cg = loaded.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                     let found = await ReferenceVision.analyze(cg)
-                    reference.pose = found.pose
-                    reference.headCrop = found.headCrop
+                    found.apply(to: &reference)
                     // A depth map is tagged Depth right away, with limb depth read from it.
                     if let depth = DepthMap.read(cg), forceDepth || depth.looksLikeDepthMap {
                         reference.aspects = [ReferenceAspects.depth]
-                        reference.headCrop = nil
+                        reference.forEachPerson { $0.headCrop = nil }
                         Self.applyDepth(depth, to: &reference)
                     }
                 }
@@ -2162,8 +2161,7 @@ final class AnalysisController {
         var reference = ReferenceImage(sourceName: name, pixelWidth: loaded.pixelWidth, pixelHeight: loaded.pixelHeight)
         if image != nil, let cg = loaded.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             let found = await ReferenceVision.analyze(cg)
-            reference.pose = found.pose
-            reference.headCrop = found.headCrop
+            found.apply(to: &reference)
         }
         reference.expression = FaceExpression()
         reference.aspects = [ReferenceAspects.expression]
@@ -2193,6 +2191,9 @@ final class AnalysisController {
                 // Same framing as the photo, so the pose found on the photo lines up with the map.
                 reference.pose = original.pose
                 reference.perspective = original.perspective
+                reference.people = original.people
+                reference.activePerson = original.activePerson
+                reference.frontPerson = original.frontPerson
                 if let reading = DepthMap.read(map) { Self.applyDepth(reading, to: &reference) }
                 reference.depthNearIsBright = true
                 referenceImages[reference.id] = depthImage
@@ -2219,10 +2220,12 @@ final class AnalysisController {
     /// Stores which way round the depth map is and fills limb depth (toward/away) where you haven't set it.
     private static func applyDepth(_ depth: DepthMap.Reading, to reference: inout ReferenceImage) {
         reference.depthNearIsBright = depth.nearIsBright
-        guard let pose = reference.pose else { return }
-        for (limb, value) in DepthMap.limbDepth(depth, pose: pose)
-        where (reference.perspective.limbDepth[limb] ?? .neutral) == .neutral {
-            reference.perspective.limbDepth[limb] = value
+        reference.forEachPerson { reference in
+            guard let pose = reference.pose else { return }
+            for (limb, value) in DepthMap.limbDepth(depth, pose: pose)
+            where (reference.perspective.limbDepth[limb] ?? .neutral) == .neutral {
+                reference.perspective.limbDepth[limb] = value
+            }
         }
     }
 
@@ -2274,7 +2277,7 @@ final class AnalysisController {
                     $0 == ReferenceAspects.depth
                         ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
                         // Words only: no face from a photo is used.
-                        : $0 == ReferenceAspects.expression && item.reference.expression != nil
+                        : $0 == ReferenceAspects.expression && item.reference.expressionIsWordsOnly
                         ? "Expression, gaze and head position (given in words)"
                         : $0
                 },
@@ -2520,18 +2523,55 @@ final class AnalysisController {
         guard let i = references.firstIndex(where: { $0.id == id }), let image = referenceImages[id],
               let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return false }
+        let person = references[i].activePersonID
         let pose2D = references[i].pose
-        guard let estimate = await ReferenceVision.estimatePerspective(cg, pose2D: pose2D),
-              let j = references.firstIndex(where: { $0.id == id })
+        var estimate: PosePerspective?
+        if references[i].hasSeveralPeople, let pose = pose2D, let box = pose.box {
+            // The 3D reading takes one person, so show it only the one being edited. Some cuts give it nothing: try a few
+            // margins, the tight ones first, so the others stay out of the picture.
+            for margin in [0.15, 0.3, 0, 0.5] where estimate == nil {
+                let area = box.insetBy(dx: -box.width * margin, dy: -box.height * margin).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                guard area.width > 0.01, area.height > 0.01, let cut = ReferencePayload.crop(cg, area, maxSide: 2048) else { continue }
+                var inside = pose
+                inside.joints = pose.joints.mapValues { CGPoint(x: ($0.x - area.minX) / area.width, y: ($0.y - area.minY) / area.height) }
+                estimate = await ReferenceVision.estimatePerspective(cut, pose2D: inside)
+            }
+        } else {
+            estimate = await ReferenceVision.estimatePerspective(cg, pose2D: pose2D)
+        }
+        guard let estimate,
+              let j = references.firstIndex(where: { $0.id == id }), references[j].activePersonID == person
         else { return false }
         references[j].perspective = estimate
         return true
     }
 
+    /// "Find Everyone": looks again and adds the people who don't have a figure yet. Returns how many were added.
+    func findMorePeople(for id: UUID) async -> Int {
+        guard let image = referenceImages[id], let cg = image.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        let found = await ReferenceVision.analyze(cg)
+        guard let i = references.firstIndex(where: { $0.id == id }) else { return 0 }
+        let aspect = references[i].aspectRatio
+        // A figure the user has moved is still the person it was found on.
+        let known = references[i].allPeople.compactMap { person in
+            person.pose.map { PoseData(joints: $0.original ?? $0.joints, description: "") }
+        }
+        let new = found.people.filter { person in
+            person.pose.map { pose in !known.contains { $0.isSameBody(as: pose, aspect: aspect) } } ?? false
+        }
+        let before = references[i].allPeople.count
+        if !new.isEmpty { references[i].addPeople(new) }
+        return references[i].allPeople.count - before
+    }
+
     /// Exports a reference's pose as an OpenPose-style PNG (for ControlNet).
     func posePNG(for id: UUID) -> Data? {
-        guard let ref = references.first(where: { $0.id == id }), let pose = ref.pose,
-              let figure = ReferenceVision.stickFigure(pose, width: ref.pixelWidth, height: ref.pixelHeight)
+        guard let ref = references.first(where: { $0.id == id }) else { return nil }
+        // Plain OpenPose colours and no letters: that's what ControlNet reads.
+        let front = ref.includedPeople.filter { $0.person.id == ref.frontPerson }
+        let figures = (ref.includedPeople.filter { $0.person.id != ref.frontPerson } + front)
+            .compactMap { item in item.person.pose.map { (pose: $0, person: Int?.none, letter: String?.none) } }
+        guard !figures.isEmpty, let figure = ReferenceVision.stickFigures(figures, width: ref.pixelWidth, height: ref.pixelHeight)
         else { return nil }
         return ReferenceVision.pngData(figure)
     }

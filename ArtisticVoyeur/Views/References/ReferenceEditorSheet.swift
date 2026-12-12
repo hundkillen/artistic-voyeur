@@ -46,7 +46,9 @@ struct ReferenceEditorSheet: View {
     @State private var exportPose: CardPNGDocument?
     /// The joint being dragged in the Pose tool.
     @State private var dragJoint: String?
-    @State private var poseUndo: [PoseData] = []
+    @State private var poseUndo: [(person: UUID, pose: PoseData)] = []
+    /// Someone else's figure under the pointer: a click edits them.
+    @State private var hoverPerson: (letter: String, at: CGPoint)?
     @State private var showingPerspective = false
     /// The joint under the pointer in the Pose tool, with where to show its name.
     @State private var hoverJoint: (name: String, at: CGPoint)?
@@ -103,8 +105,13 @@ struct ReferenceEditorSheet: View {
                     }
                     Text(tool.help).font(.callout).foregroundStyle(.secondary)
 
+                    if reference.hasSeveralPeople, tool == .pose || tool == .head || tool == .face {
+                        PeopleBar(referenceID: referenceID)
+                    }
+
                     if tool == .face {
                         FaceTab(referenceID: referenceID)
+                            .id(reference.activePersonID)
                     } else {
                         canvas(image: image, reference: reference)
 
@@ -123,7 +130,8 @@ struct ReferenceEditorSheet: View {
             }
             .frame(width: sheetSize.width, height: sheetSize.height)
             .background { EditorWindowBridge(viewport: viewport) { parentSize = $0 } }
-            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil; hoverPart = nil; viewport.pointer = nil }
+            .onChange(of: reference.activePersonID) { if dragJoint == nil { selectedJoint = nil }; hoverJoint = nil; hoverPart = nil; hoverPerson = nil; lastNudge = nil }
+            .onChange(of: tool) { selectedJoint = nil; hoverPerson = nil; hoverJoint = nil; hoverPart = nil; viewport.pointer = nil }
             .onChange(of: viewport.zoom) { hoverJoint = nil; hoverPart = nil }
             .task(id: reference) { await rebuild(reference: reference, archive: image.archive) }
             .fileExporter(
@@ -178,10 +186,30 @@ struct ReferenceEditorSheet: View {
                 }
                 .allowsHitTesting(false)
 
+                if tool == .pose, reference.hasSeveralPeople {
+                    ForEach(Array(reference.allPeople.enumerated()), id: \.element.id) { i, person in
+                        if person.id != reference.activePersonID, let pose = person.pose {
+                            PoseOverlay(pose: pose, handleSize: 6, imageRect: fitted, person: i)
+                                .opacity(person.included ? 0.65 : 0.25)
+                        }
+                    }
+                    if let hover = hoverPerson, dragJoint == nil {
+                        Text("Person \(hover.letter): click to edit")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .glassEffect(.regular, in: .capsule)
+                            .fixedSize()
+                            .position(x: hover.at.x, y: hover.at.y - 24)
+                            .allowsHitTesting(false)
+                    }
+                }
+
                 if tool == .pose, let pose = reference.pose {
                     ZStack {
                         PoseOverlay(pose: pose, handleSize: 12, highlighted: dragJoint ?? hoverJoint?.name,
-                                    selected: selectedJoint, imageRect: fitted)
+                                    selected: selectedJoint, imageRect: fitted,
+                                    person: reference.hasSeveralPeople ? reference.activeIndex : nil)
                         LimbDepthMarkers(pose: pose, perspective: reference.perspective,
                                          highlighted: dragJoint == nil ? hoverPart?.name : nil)
                             .frame(width: fitted.width, height: fitted.height)
@@ -240,6 +268,16 @@ struct ReferenceEditorSheet: View {
             }
             .onContinuousHover { phase in
                 if case .active(let location) = phase { viewport.pointer = location } else { viewport.pointer = nil }
+                if tool == .pose, case .active(let location) = phase, reference.hasSeveralPeople,
+                   !isOnActive(location, reference: reference, fitted: fitted),
+                   let other = person(near: location, reference: reference, fitted: fitted) {
+                    hoverJoint = nil
+                    hoverPart = nil
+                    hoverPerson = (reference.letter(of: other) ?? "", location)
+                    NSCursor.pointingHand.set()
+                    return
+                }
+                if hoverPerson != nil { hoverPerson = nil; NSCursor.arrow.set() }
                 guard tool == .pose, case .active(let location) = phase, let pose = reference.pose else {
                     if hoverJoint != nil { hoverJoint = nil }
                     if hoverPart != nil { hoverPart = nil }
@@ -301,7 +339,7 @@ struct ReferenceEditorSheet: View {
         default: delta.height = step
         }
         // A run of key presses is one Undo Move.
-        if lastNudge?.joint != joint || Date().timeIntervalSince(lastNudge?.time ?? .distantPast) > 1 { poseUndo.append(pose) }
+        if lastNudge?.joint != joint || Date().timeIntervalSince(lastNudge?.time ?? .distantPast) > 1 { remember(pose) }
         lastNudge = (joint, Date())
         if pose.original == nil { pose.original = pose.joints }
         pose.move(joint, to: CGPoint(x: at.x + delta.width / fitted.width, y: at.y + delta.height / fitted.height))
@@ -314,8 +352,41 @@ struct ReferenceEditorSheet: View {
     private func save(_ pose: PoseData, at index: Int) {
         var pose = pose
         let ref = controller.references[index]
-        pose.description = ReferenceVision.describe(pose, aspect: ref.aspectRatio)
+        pose.description = ReferenceVision.describe(pose.joints, aspect: ref.aspectRatio)
         controller.references[index].pose = pose
+    }
+
+    private func remember(_ pose: PoseData) {
+        guard let index else { return }
+        poseUndo.append((controller.references[index].activePersonID, pose))
+    }
+
+    private func undoPose() {
+        guard let index else { return }
+        // Skip steps of someone who has been removed since.
+        while let last = poseUndo.popLast() {
+            guard controller.references[index].allPeople.contains(where: { $0.id == last.person }) else { continue }
+            controller.references[index].select(last.person)
+            controller.references[index].pose = last.pose
+            lastNudge = nil
+            return
+        }
+    }
+
+    /// Whether a spot belongs to the figure being edited (it wins where figures overlap).
+    private func isOnActive(_ spot: CGPoint, reference: ReferenceImage, fitted: CGRect) -> Bool {
+        guard let pose = reference.pose else { return false }
+        return joint(near: spot, in: pose, fitted: fitted, reach: Self.dotReach) != nil
+            || part(at: spot, in: pose, aspect: reference.aspectRatio, fitted: fitted) != nil
+    }
+
+    /// Someone else's figure at a spot.
+    private func person(near spot: CGPoint, reference: ReferenceImage, fitted: CGRect) -> UUID? {
+        reference.allPeople.first { person in
+            guard person.id != reference.activePersonID, let pose = person.pose else { return false }
+            return joint(near: spot, in: pose, fitted: fitted, reach: Self.dotReach) != nil
+                || part(at: spot, in: pose, aspect: reference.aspectRatio, fitted: fitted) != nil
+        }?.id
     }
 
     /// The joint nearest a spot on the canvas, within `reach` points.
@@ -355,8 +426,19 @@ struct ReferenceEditorSheet: View {
                     if dragJoint == nil, hypot(value.translation.width, value.translation.height) > 3 {
                         // Start dragging the joint nearest the press (within ~20 pt).
                         dragJoint = joint(near: value.startLocation, in: pose, fitted: fitted, reach: 20)
+                        if dragJoint == nil {
+                            let reference = controller.references[index]
+                            if let other = reference.allPeople.first(where: { person in
+                                person.id != reference.activePersonID
+                                    && person.pose.map { joint(near: value.startLocation, in: $0, fitted: fitted, reach: Self.dotReach) != nil } ?? false
+                            }), let figure = other.pose {
+                                controller.references[index].select(other.id)
+                                pose = figure
+                                dragJoint = joint(near: value.startLocation, in: figure, fitted: fitted, reach: Self.dotReach)
+                            }
+                        }
                         if dragJoint != nil {
-                            poseUndo.append(pose)
+                            remember(pose)
                             if pose.original == nil { pose.original = pose.joints }
                             selectedJoint = dragJoint
                             lastNudge = nil
@@ -406,6 +488,8 @@ struct ReferenceEditorSheet: View {
                               let part = part(at: value.location, in: pose, aspect: controller.references[index].aspectRatio, fitted: fitted) {
                         let current = controller.references[index].perspective.limbDepth[part] ?? .neutral
                         controller.references[index].perspective.limbDepth[part] = current.next
+                    } else if isClick, let other = person(near: value.location, reference: controller.references[index], fitted: fitted) {
+                        controller.references[index].select(other)
                     } else if isClick {
                         selectedJoint = nil
                         if isDoubleClick { viewport.fit() }
@@ -417,7 +501,7 @@ struct ReferenceEditorSheet: View {
 
     private func revertPose() {
         guard let index, var pose = controller.references[index].pose, let original = pose.original else { return }
-        poseUndo.append(pose)
+        remember(pose)
         pose.joints = original
         lastNudge = nil
         save(pose, at: index)
@@ -456,7 +540,7 @@ struct ReferenceEditorSheet: View {
                             set: { if let index { controller.references[index].detailBoxes[i].label = $0 } }
                         ), prompt: Text("Label, e.g. rose tattoo"))
                         .textFieldStyle(.roundedBorder)
-                        if let place = ReferenceVision.bodyLocation(of: box.rect, pose: reference.pose) {
+                        if let place = ReferencePayload.boxLocation(box.rect, in: reference) {
                             Text(place).font(.caption).foregroundStyle(.secondary)
                         }
                         Button {
@@ -479,12 +563,13 @@ struct ReferenceEditorSheet: View {
             .buttonStyle(.glass)
         case .pose:
             // Two compact rows, so the image stays big.
-            let described = reference.pose.map { ReferenceVision.describe($0, aspect: reference.aspectRatio) }
+            let described = reference.activeDescription
             if let pose = reference.pose {
                 HStack(spacing: 10) {
-                    handMenu("left", pose: pose)
-                    handMenu("right", pose: pose)
+                    handMenu("left", pose: pose, reference: reference)
+                    handMenu("right", pose: pose, reference: reference)
                     Spacer(minLength: 0)
+                    if !reference.hasSeveralPeople { AddPersonMenu(referenceID: referenceID) }
                 }
                 .alert("The subject's \(typingHand ?? "left") hand…", isPresented: Binding(get: { typingHand != nil }, set: { if !$0 { typingHand = nil } })) {
                     TextField("e.g. holds the edge of the table", text: $handText)
@@ -516,15 +601,13 @@ struct ReferenceEditorSheet: View {
                     }
                     .help("Camera height and which limbs point toward or away from the camera")
                 }
-                Button("Undo Move") {
-                    if let index, let last = poseUndo.popLast() { controller.references[index].pose = last; lastNudge = nil }
-                }
+                Button("Undo Move") { undoPose() }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(poseUndo.isEmpty)
                 Button(reference.pose == nil ? "Add Figure" : "Reset Figure") {
                     if let index {
                         let old = controller.references[index].pose
-                        if let old { poseUndo.append(old) }
+                        if let old { remember(old) }
                         var figure = ReferenceVision.defaultFigure(aspect: Double(reference.pixelWidth) / Double(max(reference.pixelHeight, 1)))
                         figure.original = old?.original ?? old?.joints
                         figure.handContacts = old?.handContacts
@@ -545,21 +628,34 @@ struct ReferenceEditorSheet: View {
     }
 
     /// "Left hand: Auto ▾": what the hand rests on. The subject's own left and right.
-    private func handMenu(_ side: String, pose: PoseData) -> some View {
+    private func handMenu(_ side: String, pose: PoseData, reference: ReferenceImage) -> some View {
         let place = pose.handContacts?[side]
+        let label = place.flatMap { reference.contactLabel($0) }
         return Menu {
             Toggle("Auto (from the dots)", isOn: Binding(get: { place == nil }, set: { _ in setHand(side, to: nil) }))
             Divider()
             ForEach(PoseData.handPlaces, id: \.self) { option in
                 Toggle(option, isOn: Binding(get: { place == option }, set: { _ in setHand(side, to: option) }))
             }
+            // On someone else.
+            if reference.hasSeveralPeople {
+                Divider()
+                ForEach(reference.includedPeople.filter { $0.person.id != reference.activePersonID }, id: \.person.id) { item in
+                    Menu("Person \(item.letter)") {
+                        ForEach(ReferenceImage.otherPlaces, id: \.self) { spot in
+                            let stored = ReferenceImage.contact(on: item.person.id, place: spot)
+                            Toggle(spot, isOn: Binding(get: { place == stored }, set: { _ in setHand(side, to: stored) }))
+                        }
+                    }
+                }
+            }
             Divider()
             Button("Own Words…") {
-                handText = place.flatMap { PoseData.handPlaces.contains($0) ? nil : $0 } ?? ""
+                handText = place.flatMap { PoseData.handPlaces.contains($0) || ReferenceImage.otherContact($0) != nil ? nil : $0 } ?? ""
                 typingHand = side
             }
         } label: {
-            Label("\(side.capitalized) hand on: \(place ?? "Auto")", systemImage: "hand.raised")
+            Label("\(side.capitalized) hand on: \(label ?? "Auto")", systemImage: "hand.raised")
                 .lineLimit(1)
         }
         .menuStyle(.button)
@@ -571,7 +667,7 @@ struct ReferenceEditorSheet: View {
 
     private func setHand(_ side: String, to place: String?) {
         guard let index, var pose = controller.references[index].pose else { return }
-        poseUndo.append(pose)
+        remember(pose)
         lastNudge = nil
         let trimmed = place?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var hands = pose.handContacts ?? [:]

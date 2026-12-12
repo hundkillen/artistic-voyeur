@@ -63,6 +63,12 @@ struct FaceExpression: Codable, Hashable, Sendable {
         Self.lead + sentence.components(separatedBy: CharacterSet(charactersIn: ".\n")).joined(separator: ",") + "."
     }
 
+    static let leadOf = "Expression of "
+    /// For one of several people: "Expression of the man: …", with their own left and right.
+    func promptSentence(of who: String) -> String {
+        Self.leadOf + who + ": " + promptSentence.dropFirst(Self.lead.count).replacingOccurrences(of: "the subject's", with: "their")
+    }
+
     private func side(_ left: Bool) -> String { left ? "the subject's left" : "the subject's right" }
 
     private var browWords: String? {

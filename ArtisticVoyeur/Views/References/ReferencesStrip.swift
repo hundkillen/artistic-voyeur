@@ -118,8 +118,13 @@ private struct ReferenceTile: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .overlay {
-                            if reference.aspects.contains("Pose"), let pose = reference.pose {
-                                PoseOverlay(pose: pose)
+                            if reference.aspects.contains("Pose") {
+                                let people = reference.includedPeople
+                                ForEach(people, id: \.person.id) { item in
+                                    if let pose = item.person.pose {
+                                        PoseOverlay(pose: pose, person: people.count > 1 ? item.index : nil)
+                                    }
+                                }
                             }
                         }
                         .overlay(alignment: .bottomTrailing) {
@@ -317,6 +322,8 @@ struct PoseOverlay: View {
     var selected: String? = nil
     /// Where the image is on the canvas (nil = it fills it). Lets a zoomed image keep a canvas the size of the view.
     var imageRect: CGRect? = nil
+    /// With several people: whose figure this is, drawn in their colour with their letter.
+    var person: Int? = nil
 
     var body: some View {
         Canvas { context, size in
@@ -329,7 +336,7 @@ struct PoseOverlay: View {
                 var path = Path()
                 path.move(to: p)
                 path.addLine(to: q)
-                context.stroke(path, with: .color(Color(nsColor: color)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                context.stroke(path, with: .color(Color(nsColor: ReferenceVision.lineColor(a, b, standard: color, person: person))), style: StrokeStyle(lineWidth: 3, lineCap: .round))
             }
             for name in pose.joints.keys {
                 guard let p = point(name) else { continue }
@@ -346,6 +353,12 @@ struct PoseOverlay: View {
                 if handleSize > 6 {
                     context.stroke(Path(ellipseIn: rect), with: .color(.accentColor), lineWidth: 2)
                 }
+            }
+            if let person, let top = ReferenceVision.labelPoint(pose) {
+                let at = CGPoint(x: image.minX + top.x * image.width, y: image.minY + top.y * image.height - 24)
+                let circle = CGRect(x: at.x - 9, y: at.y - 9, width: 18, height: 18)
+                context.fill(Path(ellipseIn: circle), with: .color(Color(nsColor: ReferenceVision.tint(person))))
+                context.draw(Text(ReferenceImage.letter(person)).font(.caption.bold()).foregroundStyle(.black), at: at)
             }
         }
         .allowsHitTesting(false)

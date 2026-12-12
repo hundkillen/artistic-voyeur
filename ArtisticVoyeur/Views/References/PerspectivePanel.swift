@@ -15,7 +15,8 @@ struct PerspectivePanel: View {
             let perspective = controller.references[index].perspective
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Perspective", systemImage: "cube.transparent").font(.headline)
+                    Label(controller.references[index].hasSeveralPeople
+                          ? "Perspective: Person \(ReferenceImage.letter(controller.references[index].activeIndex))" : "Perspective", systemImage: "cube.transparent").font(.headline)
                     Spacer()
                     if isEstimating { ProgressView().controlSize(.small) }
                     Button {
@@ -35,6 +36,10 @@ struct PerspectivePanel: View {
                     Button("Reset") { controller.references[index].perspective = PosePerspective(); message = nil }
                         .buttonStyle(.glass)
                         .disabled(perspective.isEmpty)
+                }
+                if controller.references[index].hasSeveralPeople {
+                    Text("Camera and framing are the same for everyone. The rest is only for this person.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if let message {
                     Text(message).font(.caption).foregroundStyle(.secondary)

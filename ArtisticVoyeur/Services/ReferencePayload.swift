@@ -20,15 +20,22 @@ enum ReferencePayload {
         let aspects = reference.aspects
         guard !aspects.isEmpty, let full = covered(archive: archive, strokes: reference.coverStrokes) else { return [] }
         var parts: [Part] = []
+        let sent = reference.includedPeople
+        let several = sent.count > 1
+        guard !sent.isEmpty else {
+            return [Part(title: "Reference \(letter)", image: nil, note: "No person is picked in reference \(letter), so it isn't used.", preview: nil)]
+        }
         let kinds = Dictionary(grouping: aspects, by: ReferenceAspects.kind(of:))
 
         if let pose = kinds[.pose], !pose.isEmpty {
-            if let p = reference.pose, let fig = ReferenceVision.stickFigure(p, width: reference.pixelWidth, height: reference.pixelHeight),
-               let png = ReferenceVision.pngData(fig) {
+            let figures = sent.filter { $0.person.pose != nil }
+            if !figures.isEmpty, let fig = figure(reference, figures), let png = ReferenceVision.pngData(fig) {
                 parts.append(Part(
-                    title: "Reference \(letter): pose (stick figure only)",
+                    title: figures.count > 1
+                        ? "Reference \(letter): poses of \(figures.count) people (stick figures only)"
+                        : "Reference \(letter): pose (stick figure only)",
                     image: EncodedImage(data: png, mediaType: "image/png"),
-                    note: "Pose description: " + poseNote(reference, p),
+                    note: (figures.count > 1 ? "" : "Pose description: ") + peopleNote(reference, figures),
                     preview: fig
                 ))
             } else {
@@ -43,33 +50,51 @@ enum ReferencePayload {
                 ? "In this map DARKER means closer (it's inverted: the background is the brightest)."
                 : "In this map brighter means closer and darker means farther (the background is darkest)."
             var note = "This is a depth map, not a photo. \(polarity)"
-            if let p = reference.pose { note += " On-device pose reading: " + poseNote(reference, p) }
+            let figures = sent.filter { $0.person.pose != nil }
+            if !figures.isEmpty { note += " On-device pose reading: " + peopleNote(reference, figures) }
             else if !reference.perspective.isEmpty { note += " Perspective: \(reference.perspective.sentence())" }
             parts.append(Part(title: "Reference \(letter): depth map (pose and 3D shape only)",
                               image: EncodedImage(data: jpeg, mediaType: "image/jpeg"), note: note, preview: scaled))
         }
 
         // A shaped expression goes as words, so the photo isn't needed for it.
-        let shaped = aspects.contains(ReferenceAspects.expression) ? reference.expression : nil
-        if let shaped {
+        let wantsExpression = aspects.contains(ReferenceAspects.expression)
+        let shaped = wantsExpression ? sent.compactMap { item in item.person.expression.map { (item, $0) } } : []
+        if let only = shaped.first, !several {
             parts.append(Part(
                 title: "Reference \(letter): expression, gaze and head position (words only)", image: nil,
-                note: """
+                note: whose(reference, only.0.person) + """
                 Chosen by the user. Put this sentence in every prompt exactly as written, right after the age line and \
-                any "Face:" sentence, translated only when the prompt is in another language: "\(shaped.promptSentence)" \
-                It replaces every other mention of facial expression, mood of the face, gaze and head position, and goes \
-                before what a pose or photo shows of the head. It says nothing about who the person is: facial features, \
-                age, hair and makeup stay as they are.
+                any "Face:" sentence, translated only when the prompt is in another language: "\(only.1.promptSentence)" \
+                \(expressionScope)
+                """,
+                preview: nil
+            ))
+        } else if !shaped.isEmpty {
+            let lines = shaped.map { item, face in
+                "\(heading(reference, item)): \"\(face.promptSentence(of: "<who this is in the prompt>"))\""
+            }
+            parts.append(Part(
+                title: "Reference \(letter): expressions, gaze and head positions (words only)", image: nil,
+                note: """
+                Chosen by the user. Put one sentence per person in every prompt, right after the age line and any "Face:" \
+                sentence, exactly as written (translated only when the prompt is in another language); replace only the \
+                part in angle brackets with a few words for that person: \(lines.joined(separator: " ")) \(labelRule) \
+                Left and right with "their" are the person's own. \(expressionScope)
                 """,
                 preview: nil
             ))
         }
 
-        if let head = kinds[.head]?.filter({ shaped == nil || $0 != ReferenceAspects.expression }), !head.isEmpty {
-            let rect = reference.headCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-            if let crop = crop(full, rect, maxSide: 1024), let jpeg = jpeg(crop) {
-                parts.append(Part(title: "Reference \(letter): \(head.joined(separator: ", ")) (head crop)",
-                                  image: EncodedImage(data: jpeg, mediaType: "image/jpeg"), note: nil, preview: crop))
+        if let head = kinds[.head], !head.isEmpty {
+            for item in sent {
+                let wanted = head.filter { !(wantsExpression && item.person.expression != nil) || $0 != ReferenceAspects.expression }
+                let rect = item.person.headCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+                guard !wanted.isEmpty, let crop = crop(full, rect, maxSide: 1024), let jpeg = jpeg(crop) else { continue }
+                let who = several ? ", \(heading(reference, item))" : ""
+                parts.append(Part(title: "Reference \(letter): \(wanted.joined(separator: ", ")) (head crop)\(who)",
+                                  image: EncodedImage(data: jpeg, mediaType: "image/jpeg"),
+                                  note: several ? "The head crop of Person \(item.letter) goes to that person only. \(labelRule)" : nil, preview: crop))
             }
         }
 
@@ -83,7 +108,7 @@ enum ReferencePayload {
                         .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
                     guard let crop = crop(full, padded, maxSide: 768), let jpeg = jpeg(crop) else { continue }
                     let label = box.label.isEmpty ? details.joined(separator: ", ") : box.label
-                    let location = ReferenceVision.bodyLocation(of: box.rect, pose: reference.pose)
+                    let location = boxLocation(box.rect, in: reference)
                     parts.append(Part(
                         title: "Reference \(letter): close-up \(index + 1), \(label)",
                         image: EncodedImage(data: jpeg, mediaType: "image/jpeg"),
@@ -109,12 +134,98 @@ enum ReferencePayload {
         return parts
     }
 
-    /// The pose in words plus the perspective, worded so they agree with each other.
-    private static func poseNote(_ reference: ReferenceImage, _ pose: PoseData) -> String {
+    // MARK: People
+
+    private typealias Sent = (letter: String, index: Int, person: FigurePerson)
+
+    private static let expressionScope = """
+    It replaces every other mention of facial expression, mood of the face, gaze and head position, and goes \
+    before what a pose or photo shows of the head. It says nothing about who the person is: facial features, \
+    age, hair and makeup stay as they are.
+    """
+
+    private static let labelRule = """
+    The letters are only labels in these notes: never write "Person A" or a letter in a prompt, name each one the way \
+    the prompt does.
+    """
+
+    /// Who one picked person is when others in the image were left out.
+    private static func whose(_ reference: ReferenceImage, _ person: FigurePerson) -> String {
+        let role = person.role.trimmingCharacters(in: .whitespacesAndNewlines)
+        return role.isEmpty ? "" : "This is only for \(role) in the prompt. "
+    }
+
+    /// "Person A (left in the frame; in the prompt: the woman in red)".
+    private static func heading(_ reference: ReferenceImage, _ item: Sent) -> String {
+        let role = item.person.role.trimmingCharacters(in: .whitespacesAndNewlines)
+        let about = [reference.place(of: item.person.id), role.isEmpty ? nil : "in the prompt: \(role)"].compactMap { $0 }
+        return "Person \(item.letter)" + (about.isEmpty ? "" : " (\(about.joined(separator: "; ")))")
+    }
+
+    /// The figures in one picture: one plain figure, or several in their own colours with letters.
+    private static func figure(_ reference: ReferenceImage, _ people: [Sent]) -> CGImage? {
+        // The one in front is drawn last.
+        let ordered = people.filter { $0.person.id != reference.frontPerson } + people.filter { $0.person.id == reference.frontPerson }
+        let several = people.count > 1
+        return ReferenceVision.stickFigures(
+            ordered.compactMap { item in item.person.pose.map { ($0, several ? item.index : nil, several ? item.letter : nil) } },
+            width: reference.pixelWidth, height: reference.pixelHeight)
+    }
+
+    /// The poses in words. Written fresh, so poses saved by an earlier version get the current wording too.
+    private static func peopleNote(_ reference: ReferenceImage, _ people: [Sent]) -> String {
+        guard people.count > 1 else {
+            guard let item = people.first, let pose = item.person.pose else { return "" }
+            return whose(reference, item.person) + poseNote(reference, item.person, pose)
+        }
         let aspect = reference.aspectRatio
-        let perspective = reference.perspective.sentence(headBelowHips: ReferenceVision.posture(pose.joints, aspect: aspect).headBelowHips)
-        // Written fresh, so poses saved by an earlier version get the current wording too.
-        return ReferenceVision.describe(pose, aspect: aspect) + (perspective.isEmpty ? "" : " Perspective: " + perspective)
+        let lows = people.map { item in item.person.pose.map { ReferenceVision.posture($0.joints, aspect: aspect).headBelowHips } ?? false }
+        var lines = ["""
+        \(people.count) people, each in one color with a letter over the head. \(labelRule) Match each one to a person in \
+        the prompt by what "in the prompt" says, otherwise by where they are in the frame and what they do. Give everyone \
+        their own pose, never swap or merge them, and keep the distance, overlap and touch between them as in the picture. \
+        When you name someone's own left or right, make clear whose it is.
+        """]
+        let shared = [reference.perspective.cameraSentence(headBelowHips: lows.allSatisfy { $0 }), reference.perspective.framingSentence]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        if !shared.isEmpty { lines.append("For the whole picture: " + shared.replacingOccurrences(of: "the subject's lowered eyes", with: "their lowered eyes").replacingOccurrences(of: "the subject", with: "them")) }
+        for (item, low) in zip(people, lows) {
+            guard let pose = item.person.pose else { continue }
+            let body = item.person.perspective.bodySentence(headBelowHips: low)
+            let text = ReferenceVision.describe(pose.joints, aspect: aspect, hands: reference.hands(of: item.person))
+                + (body.isEmpty ? "" : " " + body)
+            lines.append(heading(reference, item) + ": " + named(text, "Person \(item.letter)"))
+        }
+        if let front = people.first(where: { $0.person.id == reference.frontPerson }) {
+            lines.append("Person \(front.letter) is in front, nearest the camera.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The same sentences about a named person instead of "the subject".
+    static func named(_ text: String, _ name: String) -> String {
+        text.replacingOccurrences(of: "The subject", with: name).replacingOccurrences(of: "the subject", with: name)
+    }
+
+    /// One pose in words plus the perspective, worded so they agree with each other.
+    private static func poseNote(_ reference: ReferenceImage, _ person: FigurePerson, _ pose: PoseData) -> String {
+        let aspect = reference.aspectRatio
+        let perspective = person.perspective.sentence(headBelowHips: ReferenceVision.posture(pose.joints, aspect: aspect).headBelowHips)
+        return ReferenceVision.describe(pose.joints, aspect: aspect, hands: reference.hands(of: person))
+            + (perspective.isEmpty ? "" : " Perspective: " + perspective)
+    }
+
+    /// Where on the body a box sits; with several people, on whose.
+    static func boxLocation(_ rect: CGRect, in reference: ReferenceImage) -> String? {
+        let sent = reference.includedPeople
+        guard sent.count > 1 else { return ReferenceVision.bodyLocation(of: rect, pose: sent.first?.person.pose) }
+        let at = CGPoint(x: rect.midX, y: rect.midY)
+        func distance(_ pose: PoseData) -> Double {
+            pose.joints.values.map { hypot(($0.x - at.x) * reference.aspectRatio, $0.y - at.y) }.min() ?? .infinity
+        }
+        let near = sent.filter { $0.person.pose != nil }.min { distance($0.person.pose!) < distance($1.person.pose!) }
+        guard let near, let place = ReferenceVision.bodyLocation(of: rect, pose: near.person.pose) else { return nil }
+        return "\(place) of \(heading(reference, near))"
     }
 
     // MARK: Image helpers
