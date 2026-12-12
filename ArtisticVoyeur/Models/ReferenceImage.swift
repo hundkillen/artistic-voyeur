@@ -91,22 +91,78 @@ struct PosePerspective: Codable, Hashable, Sendable {
     var orientation: String?
     var lean: String?
     var framing: String?
-    /// "leftArm", "rightArm", "leftLeg", "rightLeg" → depth.
+    /// One of `parts` → depth. For "shoulders" and "hips", toward = the subject's left side is nearer the camera,
+    /// away = the right side.
     var limbDepth: [String: LimbDepth] = [:]
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cameraAngle = try c.decodeIfPresent(String.self, forKey: .cameraAngle)
+        orientation = try c.decodeIfPresent(String.self, forKey: .orientation)
+        lean = try c.decodeIfPresent(String.self, forKey: .lean)
+        framing = try c.decodeIfPresent(String.self, forKey: .framing)
+        limbDepth = try c.decodeIfPresent([String: LimbDepth].self, forKey: .limbDepth) ?? [:]
+        // Saved before each part had its own direction: a marked arm or leg was the whole one.
+        for (limb, halves) in Self.wholeLimbs {
+            guard let depth = limbDepth.removeValue(forKey: limb) else { continue }
+            for half in halves where limbDepth[half] == nil { limbDepth[half] = depth }
+        }
+    }
 
     static let cameraAngles = ["Eye level", "Low angle", "High angle", "Bird's-eye", "Worm's-eye", "Dutch tilt"]
     static let orientations = ["Facing camera", "3/4 left", "3/4 right", "Profile left", "Profile right", "Back to camera"]
     static let leans = ["Upright", "Leaning toward camera", "Leaning back", "Leaning left", "Leaning right"]
     static let framings = ["Full body", "Three-quarter (knees up)", "Cowboy shot", "Waist up", "Close-up"]
-    static let limbs = ["leftArm", "rightArm", "leftLeg", "rightLeg"]
+    /// The parts of the figure that can be marked, each with the joints it lies between.
+    static let limbParts = ["leftUpperArm", "leftForearm", "leftThigh", "leftShin",
+                            "rightUpperArm", "rightForearm", "rightThigh", "rightShin"]
+    static let bodyParts = ["torso", "shoulders", "hips"]
+    static let parts = bodyParts + limbParts
+    static let wholeLimbs = ["leftArm": ["leftUpperArm", "leftForearm"], "rightArm": ["rightUpperArm", "rightForearm"],
+                             "leftLeg": ["leftThigh", "leftShin"], "rightLeg": ["rightThigh", "rightShin"]]
 
-    static func limbName(_ limb: String) -> String {
-        switch limb {
-        case "leftArm": "Left arm"
-        case "rightArm": "Right arm"
-        case "leftLeg": "Left leg"
-        default: "Right leg"
+    /// "leftUpperArm" → "Left upper arm".
+    static func partName(_ part: String) -> String { PoseData.displayName(part) }
+
+    /// What a marking means for this part ("Toward camera", "Left side nearer").
+    static func label(_ depth: LimbDepth, for part: String) -> String {
+        guard part == "shoulders" || part == "hips", depth != .neutral else { return depth.label }
+        return depth == .toward ? "Left side nearer" : "Right side nearer"
+    }
+
+    /// Torso, shoulders, hips, then each arm and leg; two halves going the same way are said as one limb.
+    private var depthSentences: [String] {
+        func depth(_ part: String) -> LimbDepth? { limbDepth[part].flatMap { $0 == .neutral ? nil : $0 } }
+        var out: [String] = []
+        if let torso = depth("torso") {
+            out.append(torso == .toward
+                ? "The torso points toward the viewer: the head and shoulders are nearer the camera than the hips."
+                : "The torso points away from the viewer: the hips are nearer the camera than the head and shoulders.")
         }
+        for (part, one) in [("shoulders", "shoulder"), ("hips", "hip")] {
+            guard let side = depth(part) else { continue }
+            let (near, far) = side == .toward ? ("left", "right") : ("right", "left")
+            out.append("The subject's \(near) \(one) is nearer the camera than the \(far) \(one).")
+        }
+        func way(_ d: LimbDepth) -> String { d == .toward ? "comes toward the viewer" : "points away from the viewer, into the scene" }
+        for side in ["left", "right"] {
+            for (whole, upper, lower) in [("arm", "upper arm", "forearm"), ("leg", "thigh", "shin")] {
+                let halves = Self.wholeLimbs[side + whole.capitalized] ?? []
+                guard halves.count == 2 else { continue }
+                switch (depth(halves[0]), depth(halves[1])) {
+                case (nil, nil): break
+                case let (a?, b?) where a == b:
+                    out.append("The subject's \(side) \(whole) \(a == .toward ? "reaches toward the viewer" : way(a)).")
+                case let (a?, b?):
+                    out.append("The subject's \(side) \(upper) \(way(a)), but the \(side) \(lower) \(way(b)).")
+                case let (a?, nil): out.append("The subject's \(side) \(upper) \(way(a)).")
+                case let (nil, b?): out.append("The subject's \(side) \(lower) \(way(b)).")
+                }
+            }
+        }
+        return out
     }
 
     var isEmpty: Bool {
@@ -141,13 +197,12 @@ struct PosePerspective: Codable, Hashable, Sendable {
             default: parts.append("Body orientation: \(orientation).")
             }
         }
-        if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright", !low { parts.append("Standing or sitting upright.") }
+        // A marked torso says it more exactly.
+        let torsoMarked = (limbDepth["torso"] ?? .neutral) != .neutral
+        if torsoMarked, lean == "Leaning toward camera" || lean == "Leaning back" {}
+        else if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright", !low { parts.append("Standing or sitting upright.") }
         if let framing { parts.append("Framing: \(framing.lowercased()).") }
-        for limb in Self.limbs {
-            guard let depth = limbDepth[limb], depth != .neutral else { continue }
-            let name = Self.limbName(limb).lowercased().replacingOccurrences(of: "left", with: "subject's left").replacingOccurrences(of: "right", with: "subject's right")
-            parts.append(depth == .toward ? "The \(name) reaches toward the viewer." : "The \(name) points away from the viewer, into the scene.")
-        }
+        parts += depthSentences
         return parts.joined(separator: " ")
     }
 }

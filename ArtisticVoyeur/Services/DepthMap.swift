@@ -77,19 +77,15 @@ enum DepthMap {
         return reading.nearIsBright ? value : 1 - value
     }
 
-    /// Which limbs reach toward or away from the camera, compared with the torso.
+    /// Which parts of the arms and legs go toward or away from the camera: each part's far end against its near end.
     static func limbDepth(_ reading: Reading, pose: PoseData) -> [String: LimbDepth] {
-        let torsoJoints = ["leftShoulder", "rightShoulder", "leftHip", "rightHip"].compactMap { pose.joints[$0] }
-        guard torsoJoints.count >= 2 else { return [:] }
-        let torso = torsoJoints.map { nearness(reading, at: $0) }.reduce(0, +) / Double(torsoJoints.count)
-        let ends = ["leftArm": "leftWrist", "rightArm": "rightWrist", "leftLeg": "leftAnkle", "rightLeg": "rightAnkle"]
         var result: [String: LimbDepth] = [:]
-        for (limb, joint) in ends {
-            guard let point = pose.joints[joint] else { continue }
-            let diff = nearness(reading, at: point) - torso
+        for (part, from, to) in ReferenceVision.partLines where PosePerspective.limbParts.contains(part) {
+            guard let start = pose.joints[from], let end = pose.joints[to] else { continue }
+            let diff = nearness(reading, at: end) - nearness(reading, at: start)
             // Legs stand on the floor, which often gets lighter toward the camera; ask for a bigger gap.
-            let threshold = limb.hasSuffix("Leg") ? 0.1 : 0.06
-            if diff > threshold { result[limb] = .toward } else if diff < -threshold { result[limb] = .away }
+            let threshold = part.hasSuffix("Thigh") || part.hasSuffix("Shin") ? 0.08 : 0.05
+            if diff > threshold { result[part] = .toward } else if diff < -threshold { result[part] = .away }
         }
         return result
     }

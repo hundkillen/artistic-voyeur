@@ -135,13 +135,14 @@ enum ReferenceVision {
         // Limb depth: does the limb point toward or away from the camera?
         let toCam3 = simd_normalize(camera - chest)
         let limbs: [(String, HumanBodyPose3DObservation.JointName, HumanBodyPose3DObservation.JointName)] = [
-            ("leftArm", .leftShoulder, .leftWrist), ("rightArm", .rightShoulder, .rightWrist),
-            ("leftLeg", .leftHip, .leftAnkle), ("rightLeg", .rightHip, .rightAnkle),
+            ("leftUpperArm", .leftShoulder, .leftElbow), ("leftForearm", .leftElbow, .leftWrist),
+            ("rightUpperArm", .rightShoulder, .rightElbow), ("rightForearm", .rightElbow, .rightWrist),
+            ("leftThigh", .leftHip, .leftKnee), ("leftShin", .leftKnee, .leftAnkle),
+            ("rightThigh", .rightHip, .rightKnee), ("rightShin", .rightKnee, .rightAnkle),
         ]
-        // Only limbs whose end is actually visible in the photo (3D fills in hidden limbs with guesses).
-        let visibleEnds = ["leftArm": "leftWrist", "rightArm": "rightWrist", "leftLeg": "leftAnkle", "rightLeg": "rightAnkle"]
+        // Only parts whose end is actually visible in the photo (3D fills in hidden limbs with guesses).
         for (limb, a, b) in limbs {
-            guard let end = visibleEnds[limb], pose2D?.joints[end] != nil else { continue }
+            guard let end = partLines.first(where: { $0.part == limb })?.to, pose2D?.joints[end] != nil else { continue }
             guard let p = pos(a), let q = pos(b), simd_length(q - p) > 0.05 else { continue }
             let dot = simd_dot(simd_normalize(q - p), toCam3)
             result.limbDepth[limb] = dot > 0.55 ? .toward : dot < -0.55 ? .away : .neutral
@@ -160,40 +161,50 @@ enum ReferenceVision {
         return "Close-up"
     }
 
-    /// Which limb (arm or leg) is nearest a point, for clicking the stick figure. Normalized coordinates.
-    static func limb(at point: CGPoint, pose: PoseData, aspect: Double) -> String? {
-        let segments: [(String, String, String)] = [
-            ("leftArm", "leftShoulder", "leftElbow"), ("leftArm", "leftElbow", "leftWrist"),
-            ("rightArm", "rightShoulder", "rightElbow"), ("rightArm", "rightElbow", "rightWrist"),
-            ("leftLeg", "leftHip", "leftKnee"), ("leftLeg", "leftKnee", "leftAnkle"),
-            ("rightLeg", "rightHip", "rightKnee"), ("rightLeg", "rightKnee", "rightAnkle"),
-        ]
+    /// The lines of each part that can be marked toward or away from the camera.
+    static let partLines: [(part: String, from: String, to: String)] = [
+        ("leftUpperArm", "leftShoulder", "leftElbow"), ("leftForearm", "leftElbow", "leftWrist"),
+        ("rightUpperArm", "rightShoulder", "rightElbow"), ("rightForearm", "rightElbow", "rightWrist"),
+        ("leftThigh", "leftHip", "leftKnee"), ("leftShin", "leftKnee", "leftAnkle"),
+        ("rightThigh", "rightHip", "rightKnee"), ("rightShin", "rightKnee", "rightAnkle"),
+        ("shoulders", "neck", "leftShoulder"), ("shoulders", "neck", "rightShoulder"),
+        ("torso", "neck", "leftHip"), ("torso", "neck", "rightHip"),
+        ("hips", "leftHip", "rightHip"),
+    ]
+
+    /// The part whose line is nearest a point, for pointing at and clicking the figure. Normalized coordinates;
+    /// `reach` is a share of the image's height.
+    static func part(at point: CGPoint, pose: PoseData, aspect: Double, reach: Double) -> String? {
         func scaled(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * aspect, y: p.y) }
         let c = scaled(point)
         var best: (String, Double)?
-        for (limb, a, b) in segments {
+        for (part, a, b) in partLines {
             guard let p = pose.joints[a].map(scaled), let q = pose.joints[b].map(scaled) else { continue }
             let dx = q.x - p.x, dy = q.y - p.y
             let len = dx * dx + dy * dy
             let t = len > 0 ? max(0, min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / len)) : 0
             let d = hypot(c.x - (p.x + t * dx), c.y - (p.y + t * dy))
-            if d < (best?.1 ?? 0.06) { best = (limb, d) }
+            if d < (best?.1 ?? reach) { best = (part, d) }
         }
         return best?.0
     }
 
-    /// Midpoint of a limb, for drawing its depth marker.
-    static func limbMidpoint(_ limb: String, pose: PoseData) -> CGPoint? {
-        let pairs: [String: (String, String)] = [
-            "leftArm": ("leftElbow", "leftWrist"), "rightArm": ("rightElbow", "rightWrist"),
-            "leftLeg": ("leftKnee", "leftAnkle"), "rightLeg": ("rightKnee", "rightAnkle"),
-        ]
-        guard let (a, b) = pairs[limb] else { return nil }
-        let fallback: [String: String] = ["leftArm": "leftShoulder", "rightArm": "rightShoulder", "leftLeg": "leftHip", "rightLeg": "rightHip"]
-        let p = pose.joints[a] ?? pose.joints[fallback[limb] ?? ""]
-        guard let p else { return nil }
-        guard let q = pose.joints[b] else { return p }
-        return CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
+    /// Where a part's marker goes: the middle of its line, or on the nearer side for shoulders and hips.
+    static func markerPoint(_ part: String, depth: LimbDepth, pose: PoseData) -> CGPoint? {
+        func between(_ a: String, _ b: String, _ t: Double) -> CGPoint? {
+            guard let p = pose.joints[a], let q = pose.joints[b] else { return nil }
+            return CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)
+        }
+        switch part {
+        case "shoulders": return between("neck", depth == .toward ? "leftShoulder" : "rightShoulder", 0.6)
+        case "hips": return between("leftHip", "rightHip", depth == .toward ? 0.2 : 0.8)
+        case "torso":
+            guard let l = between("neck", "leftHip", 0.5), let r = between("neck", "rightHip", 0.5) else {
+                return between("neck", "leftHip", 0.5) ?? between("neck", "rightHip", 0.5)
+            }
+            return CGPoint(x: (l.x + r.x) / 2, y: (l.y + r.y) / 2)
+        default: return partLines.first { $0.part == part }.flatMap { between($0.from, $0.to, 0.5) }
+        }
     }
 
     /// A neutral standing figure (facing the camera) to drag into shape when no pose was found.

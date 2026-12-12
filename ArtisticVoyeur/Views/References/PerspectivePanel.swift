@@ -46,26 +46,15 @@ struct PerspectivePanel: View {
                 row("Framing", PosePerspective.framings, perspective.framing) { controller.references[index].perspective.framing = $0 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Arms & legs").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("Click a limb on the stick figure, or here, to cycle Neutral → Toward camera → Away.")
+                    Text("Toward or away").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Click a line on the stick figure, or a part here, to cycle Neutral → Toward camera → Away. The head is set in the Face tab.")
                         .font(.caption).foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        ForEach(PosePerspective.limbs, id: \.self) { limb in
-                            let depth = perspective.limbDepth[limb] ?? .neutral
-                            Button {
-                                controller.references[index].perspective.limbDepth[limb] = depth.next
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Text(PosePerspective.limbName(limb)).font(.caption.weight(.medium))
-                                    Text(depth.label).font(.caption2).foregroundStyle(depth == .neutral ? Color.secondary : depth.color)
-                                }
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.plain)
-                            .glassEffect(depth == .neutral ? .regular.interactive() : .regular.tint(depth.color.opacity(0.3)).interactive(),
-                                         in: .rect(cornerRadius: 10))
-                        }
+                        ForEach(PosePerspective.bodyParts, id: \.self) { partChip($0, perspective, index: index) }
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(PosePerspective.limbParts, id: \.self) { partChip($0, perspective, index: index) }
                     }
                 }
 
@@ -87,6 +76,26 @@ struct PerspectivePanel: View {
                 }
             }
         }
+    }
+
+    private func partChip(_ part: String, _ perspective: PosePerspective, index: Int) -> some View {
+        let depth = perspective.limbDepth[part] ?? .neutral
+        return Button {
+            controller.references[index].perspective.limbDepth[part] = depth.next
+        } label: {
+            VStack(spacing: 2) {
+                Text(PosePerspective.partName(part)).font(.caption.weight(.medium))
+                Text(PosePerspective.label(depth, for: part)).font(.caption2)
+                    .foregroundStyle(depth == .neutral ? Color.secondary : depth.color)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(depth == .neutral ? .regular.interactive() : .regular.tint(depth.color.opacity(0.3)).interactive(),
+                     in: .rect(cornerRadius: 10))
     }
 
     private func row(_ title: String, _ options: [String], _ selected: String?, set: @escaping (String?) -> Void) -> some View {
@@ -132,21 +141,42 @@ extension LimbDepth {
     }
 }
 
-/// Depth markers on the stick figure.
+/// Markers on the parts that go toward or away from the camera, and the line under the pointer lit up.
 struct LimbDepthMarkers: View {
     let pose: PoseData
     let perspective: PosePerspective
+    var highlighted: String? = nil
 
     var body: some View {
         GeometryReader { proxy in
-            ForEach(PosePerspective.limbs, id: \.self) { limb in
-                if let depth = perspective.limbDepth[limb], depth != .neutral,
-                   let mid = ReferenceVision.limbMidpoint(limb, pose: pose) {
-                    Image(systemName: depth.symbol)
+            Canvas { context, size in
+                func line(_ from: String, _ to: String) -> Path? {
+                    guard let p = pose.joints[from], let q = pose.joints[to] else { return nil }
+                    var path = Path()
+                    path.move(to: CGPoint(x: p.x * size.width, y: p.y * size.height))
+                    path.addLine(to: CGPoint(x: q.x * size.width, y: q.y * size.height))
+                    return path
+                }
+                // The figure has no line between the hips: show where to click.
+                if let hips = line("leftHip", "rightHip") {
+                    context.stroke(hips, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 5]))
+                }
+                for item in ReferenceVision.partLines where item.part == highlighted {
+                    guard let path = line(item.from, item.to) else { continue }
+                    context.stroke(path, with: .color(.accentColor.opacity(0.45)), style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                    context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                }
+            }
+            ForEach(PosePerspective.parts, id: \.self) { part in
+                if let depth = perspective.limbDepth[part], depth != .neutral,
+                   let at = ReferenceVision.markerPoint(part, depth: depth, pose: pose) {
+                    // Shoulders and hips mark the side that's nearer.
+                    let shown = part == "shoulders" || part == "hips" ? LimbDepth.toward : depth
+                    Image(systemName: shown.symbol)
                         .font(.title3)
-                        .foregroundStyle(.white, depth.color)
+                        .foregroundStyle(.white, shown.color)
                         .shadow(radius: 2)
-                        .position(x: mid.x * proxy.size.width, y: mid.y * proxy.size.height)
+                        .position(x: at.x * proxy.size.width, y: at.y * proxy.size.height)
                 }
             }
         }

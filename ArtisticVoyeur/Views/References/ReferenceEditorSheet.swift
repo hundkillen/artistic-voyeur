@@ -24,7 +24,7 @@ struct ReferenceEditorSheet: View {
             case .head: "Drag to draw the area sent for face, hair, expression and makeup."
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
-            case .pose: "Drag the white dots, or click one and use the arrow keys (⇧ for bigger steps). ⌥-drag the pelvis to move the whole figure. Click an arm or leg to mark it toward or away from the camera."
+            case .pose: "Drag the white dots, or click one and use the arrow keys (⇧ for bigger steps). ⌥-drag the pelvis to move the whole figure. Click a line to mark that part toward or away from the camera."
             case .face: "Drag the white dots: brows, eyelids, pupils, mouth, nose (turn) and the top of the head (tilt). Only the words are sent, never the drawing."
             }
         }
@@ -44,13 +44,14 @@ struct ReferenceEditorSheet: View {
     @State private var parts: [ReferencePayload.Part] = []
     @State private var isBuilding = false
     @State private var exportPose: CardPNGDocument?
-    @State private var lastPoint: CGPoint?
     /// The joint being dragged in the Pose tool.
     @State private var dragJoint: String?
     @State private var poseUndo: [PoseData] = []
     @State private var showingPerspective = false
     /// The joint under the pointer in the Pose tool, with where to show its name.
     @State private var hoverJoint: (name: String, at: CGPoint)?
+    /// The line under the pointer in the Pose tool (no dot near), with where to show its name.
+    @State private var hoverPart: (name: String, at: CGPoint)?
     /// The joint the arrow keys move.
     @State private var selectedJoint: String?
     @State private var lastNudge: (joint: String, time: Date)?
@@ -122,8 +123,8 @@ struct ReferenceEditorSheet: View {
             }
             .frame(width: sheetSize.width, height: sheetSize.height)
             .background { EditorWindowBridge(viewport: viewport) { parentSize = $0 } }
-            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil; viewport.pointer = nil }
-            .onChange(of: viewport.zoom) { hoverJoint = nil }
+            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil; hoverPart = nil; viewport.pointer = nil }
+            .onChange(of: viewport.zoom) { hoverJoint = nil; hoverPart = nil }
             .task(id: reference) { await rebuild(reference: reference, archive: image.archive) }
             .fileExporter(
                 isPresented: Binding(get: { exportPose != nil }, set: { if !$0 { exportPose = nil } }),
@@ -163,10 +164,11 @@ struct ReferenceEditorSheet: View {
                         let first = p(stroke.points[0])
                         context.fill(Path(ellipseIn: CGRect(x: first.x - width / 2, y: first.y - width / 2, width: width, height: width)), with: .color(Color(white: 0.5)))
                     }
-                    if let head = reference.headCrop {
+                    // Each box only in the tool that edits it, so it isn't in the way elsewhere.
+                    if tool == .head, let head = reference.headCrop {
                         context.stroke(Path(roundedRect: r(head), cornerRadius: 6), with: .color(.yellow), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     }
-                    for (i, box) in reference.detailBoxes.enumerated() {
+                    for (i, box) in reference.detailBoxes.enumerated() where tool == .boxes {
                         context.stroke(Path(roundedRect: r(box.rect), cornerRadius: 4), with: .color(.cyan), lineWidth: 2)
                         context.draw(Text("\(i + 1)").font(.caption.bold()).foregroundStyle(.cyan), at: CGPoint(x: r(box.rect).minX + 8, y: r(box.rect).minY - 8))
                     }
@@ -180,7 +182,8 @@ struct ReferenceEditorSheet: View {
                     ZStack {
                         PoseOverlay(pose: pose, handleSize: 12, highlighted: dragJoint ?? hoverJoint?.name,
                                     selected: selectedJoint, imageRect: fitted)
-                        LimbDepthMarkers(pose: pose, perspective: reference.perspective)
+                        LimbDepthMarkers(pose: pose, perspective: reference.perspective,
+                                         highlighted: dragJoint == nil ? hoverPart?.name : nil)
                             .frame(width: fitted.width, height: fitted.height)
                             .position(x: fitted.midX, y: fitted.midY)
                     }
@@ -194,6 +197,18 @@ struct ReferenceEditorSheet: View {
                             .glassEffect(.regular, in: .capsule)
                             .fixedSize()
                             .position(x: hover.at.x, y: hover.at.y - 22)
+                            .allowsHitTesting(false)
+                    }
+
+                    if let part = hoverPart, dragJoint == nil {
+                        let depth = reference.perspective.limbDepth[part.name] ?? .neutral
+                        Text("\(PosePerspective.partName(part.name)): \(PosePerspective.label(depth, for: part.name))")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .glassEffect(.regular, in: .capsule)
+                            .fixedSize()
+                            .position(x: part.at.x, y: part.at.y - 24)
                             .allowsHitTesting(false)
                     }
 
@@ -227,16 +242,21 @@ struct ReferenceEditorSheet: View {
                 if case .active(let location) = phase { viewport.pointer = location } else { viewport.pointer = nil }
                 guard tool == .pose, case .active(let location) = phase, let pose = reference.pose else {
                     if hoverJoint != nil { hoverJoint = nil }
+                    if hoverPart != nil { hoverPart = nil }
                     return
                 }
                 let nearest = pose.joints.map { (name: $0.key, at: CGPoint(x: fitted.minX + $0.value.x * fitted.width, y: fitted.minY + $0.value.y * fitted.height)) }
                     .min { hypot($0.at.x - location.x, $0.at.y - location.y) < hypot($1.at.x - location.x, $1.at.y - location.y) }
-                if let nearest, hypot(nearest.at.x - location.x, nearest.at.y - location.y) < 20 {
+                if let nearest, hypot(nearest.at.x - location.x, nearest.at.y - location.y) < Self.dotReach {
+                    if hoverPart != nil { hoverPart = nil }
                     if hoverJoint?.name != nearest.name || hoverJoint?.at != nearest.at { hoverJoint = nearest }
                     NSCursor.openHand.set()
-                } else if hoverJoint != nil {
+                } else {
+                    let part = part(at: location, in: pose, aspect: reference.aspectRatio, fitted: fitted)
+                    if hoverJoint != nil || (part == nil && hoverPart != nil) { NSCursor.arrow.set() }
+                    if part != nil { NSCursor.pointingHand.set() }
                     hoverJoint = nil
-                    NSCursor.arrow.set()
+                    hoverPart = part.map { ($0, location) }
                 }
             }
         }
@@ -306,6 +326,16 @@ struct ReferenceEditorSheet: View {
         return pose.joints.min { distance($0.value) < distance($1.value) }.flatMap { distance($0.value) < reach ? $0.key : nil }
     }
 
+    /// How near a dot the pointer must be (points) for the dot to win over the line under it.
+    private static let dotReach: CGFloat = 14
+
+    /// The line within 14 points of a spot on the canvas, at any zoom.
+    private func part(at spot: CGPoint, in pose: PoseData, aspect: Double, fitted: CGRect) -> String? {
+        guard fitted.width > 0, fitted.height > 0 else { return nil }
+        let point = CGPoint(x: (spot.x - fitted.minX) / fitted.width, y: (spot.y - fitted.minY) / fitted.height)
+        return ReferenceVision.part(at: point, pose: pose, aspect: aspect, reach: 14 / fitted.height)
+    }
+
     private func drawGesture(fitted: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -321,7 +351,6 @@ struct ReferenceEditorSheet: View {
                 case .cover:
                     currentStroke.append(point)
                 case .pose:
-                    lastPoint = point
                     guard let index, var pose = controller.references[index].pose else { break }
                     if dragJoint == nil, hypot(value.translation.width, value.translation.height) > 3 {
                         // Start dragging the joint nearest the press (within ~20 pt).
@@ -346,7 +375,6 @@ struct ReferenceEditorSheet: View {
             .onEnded { value in
                 canvasFocused = true
                 defer {
-                    lastPoint = nil
                     dragJoint = nil
                     figureDrag = nil
                     dragStart = nil
@@ -372,13 +400,12 @@ struct ReferenceEditorSheet: View {
                     if dragJoint != nil, let pose = controller.references[index].pose {
                         save(pose, at: index)
                     } else if isClick, let pose = controller.references[index].pose,
-                              let joint = joint(near: value.location, in: pose, fitted: fitted, reach: 14) {
+                              let joint = joint(near: value.location, in: pose, fitted: fitted, reach: Self.dotReach) {
                         selectedJoint = joint
-                    } else if let start = dragStart ?? lastPoint, let pose = controller.references[index].pose,
-                       let limb = ReferenceVision.limb(at: start, pose: pose,
-                                                       aspect: Double(controller.references[index].pixelWidth) / Double(max(controller.references[index].pixelHeight, 1))) {
-                        let current = controller.references[index].perspective.limbDepth[limb] ?? .neutral
-                        controller.references[index].perspective.limbDepth[limb] = current.next
+                    } else if isClick, let pose = controller.references[index].pose,
+                              let part = part(at: value.location, in: pose, aspect: controller.references[index].aspectRatio, fitted: fitted) {
+                        let current = controller.references[index].perspective.limbDepth[part] ?? .neutral
+                        controller.references[index].perspective.limbDepth[part] = current.next
                     } else if isClick {
                         selectedJoint = nil
                         if isDoubleClick { viewport.fit() }
