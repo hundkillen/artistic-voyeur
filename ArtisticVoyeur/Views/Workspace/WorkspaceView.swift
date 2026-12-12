@@ -10,7 +10,7 @@ struct WorkspaceView: View {
         @Bindable var controller = controller
 
         ZStack {
-            if controller.hasWork {
+            if controller.hasWork, !controller.isComposingText {
                 LoadedWorkspaceView(image: controller.image)
                     .transition(.opacity)
             } else {
@@ -50,7 +50,7 @@ struct WorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop(image: controller.image) }
         .animation(.smooth(duration: 0.35), value: controller.image?.id)
-        .animation(.smooth(duration: 0.3), value: controller.hasWork)
+        .animation(.smooth(duration: 0.3), value: controller.hasWork && !controller.isComposingText)
         .animation(.smooth(duration: 0.25), value: controller.startMode)
         .fileImporter(isPresented: $controller.isReferenceImporterPresented, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { controller.addReferences(urls.map { .file($0) }) }
@@ -84,7 +84,7 @@ struct WorkspaceView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if controller.hasWork {
+        if controller.hasWork, !controller.isComposingText {
             ToolbarItem(placement: .principal) {
                 WorkspaceTabPicker()
             }
@@ -243,24 +243,35 @@ private struct TextStartView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            ZStack(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text("Paste or write a prompt… or just an idea, like “woman by a window at dusk”.")
-                        .font(.title3)
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 20)
-                        .allowsHitTesting(false)
+            // Scrolls only when references need more room than the window has; otherwise the editor fills it.
+            GeometryReader { area in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ZStack(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text("Paste or write a prompt… or just an idea, like “woman by a window at dusk”.")
+                                    .font(.title3)
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 22)
+                                    .padding(.vertical, 20)
+                                    .allowsHitTesting(false)
+                            }
+                            TextEditor(text: $text)
+                                .font(.title3)
+                                .scrollContentBackground(.hidden)
+                                .padding(16)
+                                .focused($focused)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 110, maxHeight: .infinity)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 32))
+                        .onAppear { focused = true }
+
+                        ReferencesStrip(compactWhenEmpty: true)
+                    }
+                    .frame(minHeight: area.size.height)
                 }
-                TextEditor(text: $text)
-                    .font(.title3)
-                    .scrollContentBackground(.hidden)
-                    .padding(16)
-                    .focused($focused)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(.regular, in: .rect(cornerRadius: 32))
-            .onAppear { focused = true }
 
             HStack(alignment: .center, spacing: 28) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -279,7 +290,7 @@ private struct TextStartView: View {
                             Button("Create Prompt") { controller.startFromText(text) }
                                 .buttonStyle(.glass)
                                 .controlSize(.large)
-                                .help("Use your text exactly as typed as a prompt card, then add mods, Tom, rating… No AI call.")
+                                .help("Use your text exactly as typed as a prompt card, then add mods, Tom, rating… No AI call. Bring references in with Apply to Prompts.")
                             Button {
                                 controller.adaptText(text, expand: expand && isShort, targets: targets.targets, settings: settings)
                             } label: {
@@ -289,7 +300,7 @@ private struct TextStartView: View {
                             .buttonStyle(.glassProminent)
                             .controlSize(.large)
                             .keyboardShortcut(.return, modifiers: .command)
-                            .help("Rewrite it for each checked generator (⌘↩)")
+                            .help("Rewrite it for each checked generator, with what your references are tagged for (⌘↩)")
                             .disabled(targets.enabledTargets.isEmpty)
                         }
                     }

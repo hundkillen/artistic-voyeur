@@ -225,6 +225,10 @@ final class AnalysisController {
     var startMode: StartMode = .image
     /// True when there's an image, a text session or references to work on.
     var hasWork: Bool { image != nil || sourceText != nil || !references.isEmpty }
+    /// Writing a new text prompt: the start page stays open while references are added to it.
+    var isComposingText: Bool {
+        startMode == .text && image == nil && sourceText == nil && results.isEmpty && card.isEmpty
+    }
 
     // MARK: References
 
@@ -2073,7 +2077,6 @@ final class AnalysisController {
                         Self.applyDepth(depth, to: &reference)
                     }
                 }
-                if sourceText != nil && image == nil { sourceText = nil }
                 referenceImages[reference.id] = loaded
                 references.append(reference)
             }
@@ -2215,6 +2218,29 @@ final class AnalysisController {
         }
     }
 
+    /// The captioned images to send for the references, and what each one provides.
+    private static func referencePayload(
+        _ built: [(reference: ReferenceImage, letter: String, parts: [ReferencePayload.Part])]
+    ) -> (images: [ImagePart], summaries: [PromptBuilder.ReferenceSummary]) {
+        var images: [ImagePart] = []
+        var summaries: [PromptBuilder.ReferenceSummary] = []
+        for item in built {
+            for part in item.parts {
+                if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
+            }
+            summaries.append(PromptBuilder.ReferenceSummary(
+                letter: item.letter,
+                aspects: item.reference.aspects.map {
+                    $0 == ReferenceAspects.depth
+                        ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
+                        : $0
+                },
+                partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
+            ))
+        }
+        return (images, summaries)
+    }
+
     /// The images and instructions for a reference analysis. `implicitDepth` adds the main image's own depth map
     /// as a Depth reference (Analyze with Depth Map on); without `includeMain` only the map is sent.
     func referenceRequest(
@@ -2235,21 +2261,8 @@ final class AnalysisController {
         let main = includeMain ? image : nil
         var images: [ImagePart] = []
         if let main { images.append(ImagePart(caption: "Main image", image: main.encoded)) }
-        var summaries: [PromptBuilder.ReferenceSummary] = []
-        for item in built {
-            for part in item.parts {
-                if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
-            }
-            summaries.append(PromptBuilder.ReferenceSummary(
-                letter: item.letter,
-                aspects: item.reference.aspects.map {
-                    $0 == ReferenceAspects.depth
-                        ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
-                        : $0
-                },
-                partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
-            ))
-        }
+        let (referenceImages, summaries) = Self.referencePayload(built)
+        images += referenceImages
         let instructions = PromptBuilder.referenceInstructions(
             targets: enabled, mainImage: main, references: summaries, tasteful: settings.tasteful,
             guidance: settings.analysisGuidance, language: settings.analysisLanguage,
@@ -2376,22 +2389,7 @@ final class AnalysisController {
         for id in cardIDs { if let i = results.firstIndex(where: { $0.id == id }) { results[i].commitManualEdit() } }
         let cards = cardIDs.compactMap { id in results.first { $0.id == id } }
         guard !cards.isEmpty else { return }
-        var images: [ImagePart] = []
-        var summaries: [PromptBuilder.ReferenceSummary] = []
-        for item in built {
-            for part in item.parts {
-                if let encoded = part.image { images.append(ImagePart(caption: part.title, image: encoded)) }
-            }
-            summaries.append(PromptBuilder.ReferenceSummary(
-                letter: item.letter,
-                aspects: item.reference.aspects.map {
-                    $0 == ReferenceAspects.depth
-                        ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
-                        : $0
-                },
-                partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)
-            ))
-        }
+        let (images, summaries) = Self.referencePayload(built)
         let keyed = cards.enumerated().map { index, card in
             (key: String(index + 1), id: card.id, edit: PromptBuilder.CardToEdit(
                 key: String(index + 1), target: Self.target(for: card, in: targets),
@@ -2702,13 +2700,20 @@ final class AnalysisController {
         }
         // A new text replaces the session; adapting the same text again keeps the cards and adds versions.
         if sourceText != trimmed || image != nil { beginTextSession(trimmed) }
-        let instructions = PromptBuilder.textAdaptInstructions(text: trimmed, targets: enabled, expand: expand, tasteful: settings.tasteful)
+        // Tagged references go along in the same call: they decide their aspects, the text everything else.
+        let (images, summaries) = Self.referencePayload(referenceParts())
+        let withReferences = !summaries.isEmpty
+        let instructions = PromptBuilder.textAdaptInstructions(
+            text: trimmed, targets: enabled, expand: expand, tasteful: settings.tasteful, references: summaries
+        )
         lastAction = .adapt(trimmed, expand, targets)
         entryTargetNames = enabled.map(\.name)
         entryTasteful = settings.tasteful
 
         perform(.analysis, override: override, settings: settings) { [weak self] provider, declined in
-            let reply = try await provider.complete(instructions: instructions)
+            let reply = images.isEmpty
+                ? try await provider.complete(instructions: instructions)
+                : try await provider.analyze(images: images, instructions: instructions)
             try Task.checkCancellation()
             let parsed = try PromptResponseParser.parse(reply, targets: enabled)
             guard let self else { return }
@@ -2716,7 +2721,8 @@ final class AnalysisController {
             let original = self.results.first { $0.targetName == "Original" }
             self.mergeAnalysis(
                 parsed, provider: provider.kind, declined: declined,
-                firstCause: expand ? "Expanded from text" : "Adapted from text", againCause: "Adapt Again"
+                firstCause: (expand ? "Expanded from text" : "Adapted from text") + (withReferences ? " with references" : ""),
+                againCause: withReferences ? "Adapt Again with references" : "Adapt Again"
             )
             if let original, !self.results.contains(where: { $0.id == original.id }) {
                 self.results.insert(original, at: 0)
@@ -2726,11 +2732,15 @@ final class AnalysisController {
     }
 
     private func beginTextSession(_ text: String) {
+        // References added on the start page belong to this text; an earlier session's don't.
+        let kept = isComposingText ? (references, referenceImages) : ([], [:])
         cancelAnalysis()
         flushSave()
         currentEntryID = nil
         image = nil
         resetResults()
+        referenceImages = kept.1
+        references = kept.0
         sourceText = text
         error = nil
     }

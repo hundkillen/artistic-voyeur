@@ -286,9 +286,7 @@ private struct AnalyzePanel: View {
 
             TargetChipsView()
 
-            if controller.sourceText == nil {
-                ReferencesStrip()
-            }
+            ReferencesStrip()
 
             analyzeControl
 

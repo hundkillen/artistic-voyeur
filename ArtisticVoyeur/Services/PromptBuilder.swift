@@ -517,7 +517,8 @@ enum PromptBuilder {
     // MARK: Starting from text
 
     /// Rewrites a typed prompt (or short idea) into each target's format.
-    static func textAdaptInstructions(text: String, targets: [GeneratorTarget], expand: Bool, tasteful: Bool) -> String {
+    static func textAdaptInstructions(text: String, targets: [GeneratorTarget], expand: Bool, tasteful: Bool,
+                                      references: [ReferenceSummary] = []) -> String {
         let targetList = targets.enumerated().map { index, target in
             """
             \(index + 1). Target name: "\(target.name)"
@@ -537,6 +538,7 @@ enum PromptBuilder {
             only restructure and phrase it for each generator, adding generator-appropriate structure and parameters.
             """
 
+        let likeness = references.contains { $0.aspects.contains { ReferenceAspects.head.contains($0) } }
         return """
         You are an expert prompt engineer for AI image generators. Rewrite the user's text into one prompt for each \
         target below, following that target's style rules exactly.
@@ -548,12 +550,45 @@ enum PromptBuilder {
 
         \(howTo)
         If the text mentions an aspect ratio, use it; otherwise choose one that suits the image.
-        \("\n" + contentRules(tasteful: tasteful) + "\n")
+        \(textReferenceRules(references))
+        \(contentRules(tasteful: tasteful, likeness: likeness))
+
         Targets:
 
         \(targetList)
 
         \(jsonFormat)
+        """
+    }
+
+    /// How tagged reference images combine with a typed prompt (empty without references).
+    static func textReferenceRules(_ references: [ReferenceSummary]) -> String {
+        guard !references.isEmpty else { return "" }
+        let refs = references.map { r in
+            var block = "- Reference \(r.letter) provides: \(r.aspects.joined(separator: ", ")).\n  Its images: \(r.partTitles.joined(separator: "; "))."
+            if !r.notes.isEmpty { block += "\n  Notes: " + r.notes.joined(separator: " ") }
+            return block
+        }.joined(separator: "\n")
+        return """
+
+        The user also added reference images (each is labelled just before it):
+        \(refs)
+
+        How to combine them with the text:
+        - Each listed aspect comes from its reference, described as precisely as if the reader could see it. For \
+        that aspect the reference replaces what the text says; the text decides everything else.
+        - Take nothing from a reference beyond its listed aspects: no other subject, setting, light or style from it.
+        - A black image with colored lines is a stick figure: it only shows the pose. Describe the person in \
+        exactly that pose (using the pose description); never mention a stick figure or skeleton. A depth map \
+        reference provides the pose, body orientation, limbs and camera angle. \(depthPoseRule)
+        - Close-ups show details (tattoos, accessories…); place them on the body where the notes say. Flat grey \
+        areas were covered on purpose; don't guess or describe what's under them.
+        - Blend everything into one believable image, and never mention the references in the prompts.
+
+        \(orientationRule)
+
+        \(likenessRule)
+
         """
     }
 

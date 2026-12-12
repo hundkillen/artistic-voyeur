@@ -79,6 +79,7 @@ Key types and flows:
 - `ReferencePayload.parts(...)` decides exactly what is sent per tag kind (`ReferenceAspects.kind`): pose → stick figure + text only; head tags → head crop; detail tags → box close-ups; everything else → covered whole image.
 - **Apply References** (references row "Apply to Prompts" = all image cards; card menu = one card): `controller.applyReferences(to:)` sends the CURRENT prompts (edits and mods kept) plus the tagged reference parts, not the main image (`PromptBuilder.applyReferencesInstructions`); only the tagged aspects change, the rest is word for word; conflicts ask via `pendingModQuestion`; each card gets a new version.
 - `VisionProvider.send(instructions:images:)` sends several captioned images in one request.
+- **References with a text prompt:** `ReferencesStrip` also shows on the text start page (`isComposingText`: `hasWork` is true but the start page stays; `beginTextSession` keeps the references added there) and in text sessions. `adaptText` sends the tagged parts in the same call (`PromptBuilder.textReferenceRules`): a reference decides its tagged aspects, the text everything else. Create Prompt makes no AI call; bring references in with Apply to Prompts.
 
 ## Depth maps
 

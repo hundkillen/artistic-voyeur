@@ -24,7 +24,7 @@ struct AppCommands: Commands {
             ForEach(Array(AnalysisController.WorkspaceTab.allCases.enumerated()), id: \.element) { index, tab in
                 Button(tab.title) { controller.workspaceTab = tab }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
-                    .disabled(!controller.hasWork)
+                    .disabled(!controller.hasWork || controller.isComposingText)
             }
             Divider()
         }
@@ -54,7 +54,8 @@ struct AppCommands: Commands {
                 }
             }
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!controller.hasWork || controller.isBusy)
+            // While a new text is being written, ⌘↩ belongs to Adapt to Targets on the start page.
+            .disabled(!controller.hasWork || controller.isComposingText || controller.isBusy)
             Button("Stop") { controller.cancelAnalysis() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(!controller.isBusy)

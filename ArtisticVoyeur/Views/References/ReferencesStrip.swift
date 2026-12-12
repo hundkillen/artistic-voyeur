@@ -6,6 +6,8 @@ struct ReferencesStrip: View {
     @Environment(AnalysisController.self) private var controller
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
+    /// On the text start page: just the header until there's a reference, so the editor keeps its room.
+    var compactWhenEmpty = false
     @State private var isDropTargeted = false
 
     /// The image cards, in order, for "Apply to Prompts".
@@ -47,18 +49,7 @@ struct ReferencesStrip: View {
                 .fixedSize()
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(controller.references.enumerated()), id: \.element.id) { index, reference in
-                        ReferenceTile(reference: reference, letter: ReferencePayload.letter(index)) {
-                            editing = reference.id
-                        }
-                    }
-                    AddReferenceTile(isTargeted: isDropTargeted)
-                }
-                .padding(.vertical, 4)
-            }
-            .scrollClipDisabled()
+            if !compactWhenEmpty || !controller.references.isEmpty { tiles }
 
             ForEach(controller.aspectConflicts, id: \.aspect) { conflict in
                 Label("\(conflict.aspect) is picked on references \(conflict.letters.joined(separator: " and ")). Reference \(conflict.letters.last ?? "") wins.",
@@ -75,6 +66,21 @@ struct ReferencesStrip: View {
         .sheet(item: Binding(get: { editing.map(EditingID.init) }, set: { editing = $0?.id })) { item in
             ReferenceEditorSheet(referenceID: item.id)
         }
+    }
+
+    private var tiles: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(Array(controller.references.enumerated()), id: \.element.id) { index, reference in
+                    ReferenceTile(reference: reference, letter: ReferencePayload.letter(index)) {
+                        editing = reference.id
+                    }
+                }
+                AddReferenceTile(isTargeted: isDropTargeted)
+            }
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
     }
 
     private struct EditingID: Identifiable { let id: UUID }
