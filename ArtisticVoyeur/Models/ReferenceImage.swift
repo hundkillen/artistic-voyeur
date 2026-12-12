@@ -171,6 +171,8 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var depthNearIsBright: Bool?
     /// Camera angle, body orientation, lean, framing and limb depth for the pose.
     var perspective = PosePerspective()
+    /// Shaped in the Face tab: sent as words instead of the photo's own expression. nil = the photo decides.
+    var expression: FaceExpression?
 
     init(id: UUID = UUID(), sourceName: String?, pixelWidth: Int, pixelHeight: Int) {
         self.id = id
@@ -192,6 +194,7 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
         pose = try c.decodeIfPresent(PoseData.self, forKey: .pose)
         depthNearIsBright = try c.decodeIfPresent(Bool.self, forKey: .depthNearIsBright)
         perspective = try c.decodeIfPresent(PosePerspective.self, forKey: .perspective) ?? PosePerspective()
+        expression = try c.decodeIfPresent(FaceExpression.self, forKey: .expression)
     }
 }
 
@@ -207,6 +210,7 @@ enum ReferenceAspects {
     /// The reference is a depth map: sent as is, read only for pose, orientation and 3D shape.
     static let depth = "Depth"
     /// Sent as a crop around the head.
+    static let expression = "Expression"
     static let head: Set<String> = ["Face/Looks", "Hair", "Expression", "Makeup"]
     /// Sent as close-ups of the drawn boxes when there are any.
     static let detail: Set<String> = ["Tattoos", "Accessories"]

@@ -8,7 +8,7 @@ struct ReferenceEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Tool: String, CaseIterable, Identifiable {
-        case head = "Head Crop", boxes = "Detail Boxes", cover = "Cover", pose = "Pose"
+        case head = "Head Crop", boxes = "Detail Boxes", cover = "Cover", pose = "Pose", face = "Face"
         var id: String { rawValue }
         var symbol: String {
             switch self {
@@ -16,6 +16,7 @@ struct ReferenceEditorSheet: View {
             case .boxes: "rectangle.dashed"
             case .cover: "paintbrush.pointed"
             case .pose: "figure.stand"
+            case .face: "face.smiling"
             }
         }
         var help: String {
@@ -24,11 +25,18 @@ struct ReferenceEditorSheet: View {
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
             case .pose: "Drag the white dots, or click one and use the arrow keys (⇧ for bigger steps). ⌥-drag the pelvis to move the whole figure. Click an arm or leg to mark it toward or away from the camera."
+            case .face: "Drag the white dots: brows, eyelids, pupils, mouth, nose (turn) and the top of the head (tilt). Only the words are sent, never the drawing."
             }
         }
     }
 
-    @State private var tool: Tool = .head
+    @State private var tool: Tool
+
+    init(referenceID: UUID, tool: Tool = .head) {
+        self.referenceID = referenceID
+        _tool = State(initialValue: tool)
+    }
+
     @State private var dragStart: CGPoint?
     @State private var dragRect: CGRect?
     @State private var currentStroke: [CGPoint] = []
@@ -79,7 +87,7 @@ struct ReferenceEditorSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(maxWidth: 520, alignment: .leading)
+                        .frame(maxWidth: 600, alignment: .leading)
                         Spacer(minLength: 0)
                         Button {
                             withAnimation(.smooth(duration: 0.25)) { previewHidden.toggle() }
@@ -94,9 +102,13 @@ struct ReferenceEditorSheet: View {
                     }
                     Text(tool.help).font(.callout).foregroundStyle(.secondary)
 
-                    canvas(image: image, reference: reference)
+                    if tool == .face {
+                        FaceTab(referenceID: referenceID)
+                    } else {
+                        canvas(image: image, reference: reference)
 
-                    toolControls(reference: reference)
+                        toolControls(reference: reference)
+                    }
                 }
                 .padding(20)
                 .frame(minWidth: 520)
@@ -110,7 +122,7 @@ struct ReferenceEditorSheet: View {
             }
             .frame(width: sheetSize.width, height: sheetSize.height)
             .background { EditorWindowBridge(viewport: viewport) { parentSize = $0 } }
-            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil }
+            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil; viewport.pointer = nil }
             .onChange(of: viewport.zoom) { hoverJoint = nil }
             .task(id: reference) { await rebuild(reference: reference, archive: image.archive) }
             .fileExporter(
@@ -305,6 +317,7 @@ struct ReferenceEditorSheet: View {
                         dragRect = CGRect(x: min(start.x, point.x), y: min(start.y, point.y),
                                           width: abs(point.x - start.x), height: abs(point.y - start.y))
                     }
+                case .face: break   // has its own drawing
                 case .cover:
                     currentStroke.append(point)
                 case .pose:
@@ -344,6 +357,7 @@ struct ReferenceEditorSheet: View {
                 let isClick = hypot(value.translation.width, value.translation.height) <= 3
                 let isDoubleClick = isClick && NSApp.currentEvent?.clickCount == 2
                 switch tool {
+                case .face: break
                 case .head:
                     if let rect = dragRect, rect.width > 0.02, rect.height > 0.02 { controller.references[index].headCrop = rect }
                 case .boxes:
@@ -392,6 +406,7 @@ struct ReferenceEditorSheet: View {
     @ViewBuilder
     private func toolControls(reference: ReferenceImage) -> some View {
         switch tool {
+        case .face: EmptyView()
         case .head:
             HStack {
                 Text(reference.headCrop == nil ? "No face found. Draw the area yourself." : "Yellow: sent for face, hair, expression and makeup.")

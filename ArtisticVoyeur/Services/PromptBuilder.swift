@@ -71,6 +71,13 @@ enum PromptBuilder {
     features again elsewhere (only a translation may translate it).
     """
 
+    /// An expression shaped in the Face tab stays until something is meant to change it.
+    static let expressionRule = """
+    If a prompt contains a sentence that starts with "\(FaceExpression.lead.trimmingCharacters(in: .whitespaces))", the \
+    user shaped that expression, gaze and head position: keep the sentence word for word, unless this request is \
+    itself about the expression, gaze, head or pose (only a translation may translate it).
+    """
+
     /// Adult content on, but a real person's face is used (a face reference or a saved character).
     static let adultLikenessRule = """
     Adult content: a real person's face or likeness is used here, so write nothing sexual about anyone. Nudity may \
@@ -79,7 +86,7 @@ enum PromptBuilder {
 
     /// The content rules every prompt-writing request carries: the age line, then Tasteful or Adult content.
     static func contentRules(tasteful: Bool, likeness: Bool = false) -> String {
-        var parts = [ageRule, faceLockRule]
+        var parts = [ageRule, faceLockRule, expressionRule]
         if tasteful {
             parts.append(tastefulRule)
         } else if adultContent {

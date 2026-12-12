@@ -13,6 +13,7 @@ struct ReferencesStrip: View {
     /// The image cards, in order, for "Apply to Prompts".
     private var imageCardIDs: [PromptResult.ID] { controller.cards(.image, in: targets.targets).map(\.id) }
     @State private var editing: ReferenceImage.ID?
+    @State private var editingTool: ReferenceEditorSheet.Tool = .head
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -40,6 +41,14 @@ struct ReferencesStrip: View {
                 Menu {
                     Button("Choose Images…") { controller.isReferenceImporterPresented = true }
                     Button("Paste Image") { controller.pasteReference() }
+                    Divider()
+                    Button("Shape an Expression…") {
+                        Task {
+                            guard let id = await controller.expressionReference() else { return }
+                            editingTool = .face
+                            editing = id
+                        }
+                    }
                 } label: {
                     Label("Add Reference", systemImage: "plus")
                 }
@@ -64,7 +73,7 @@ struct ReferencesStrip: View {
             controller.addReferencesFromDrop(providers)
         }
         .sheet(item: Binding(get: { editing.map(EditingID.init) }, set: { editing = $0?.id })) { item in
-            ReferenceEditorSheet(referenceID: item.id)
+            ReferenceEditorSheet(referenceID: item.id, tool: editingTool)
         }
     }
 
@@ -73,6 +82,7 @@ struct ReferencesStrip: View {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Array(controller.references.enumerated()), id: \.element.id) { index, reference in
                     ReferenceTile(reference: reference, letter: ReferencePayload.letter(index)) {
+                        editingTool = .head
                         editing = reference.id
                     }
                 }
@@ -110,6 +120,15 @@ private struct ReferenceTile: View {
                         .overlay {
                             if reference.aspects.contains("Pose"), let pose = reference.pose {
                                 PoseOverlay(pose: pose)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if let face = reference.expression, reference.aspects.contains(ReferenceAspects.expression) {
+                                FaceDrawing(face: face)
+                                    .frame(width: 58, height: 64)
+                                    .background(.regularMaterial, in: .rect(cornerRadius: 10))
+                                    .padding(6)
+                                    .help(face.sentence)
                             }
                         }
                         .frame(maxWidth: 280, maxHeight: 180)

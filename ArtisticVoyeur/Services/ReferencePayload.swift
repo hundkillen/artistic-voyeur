@@ -49,7 +49,23 @@ enum ReferencePayload {
                               image: EncodedImage(data: jpeg, mediaType: "image/jpeg"), note: note, preview: scaled))
         }
 
-        if let head = kinds[.head], !head.isEmpty {
+        // A shaped expression goes as words, so the photo isn't needed for it.
+        let shaped = aspects.contains(ReferenceAspects.expression) ? reference.expression : nil
+        if let shaped {
+            parts.append(Part(
+                title: "Reference \(letter): expression, gaze and head position (words only)", image: nil,
+                note: """
+                Chosen by the user. Put this sentence in every prompt exactly as written, right after the age line and \
+                any "Face:" sentence, translated only when the prompt is in another language: "\(shaped.promptSentence)" \
+                It replaces every other mention of facial expression, mood of the face, gaze and head position, and goes \
+                before what a pose or photo shows of the head. It says nothing about who the person is: facial features, \
+                age, hair and makeup stay as they are.
+                """,
+                preview: nil
+            ))
+        }
+
+        if let head = kinds[.head]?.filter({ shaped == nil || $0 != ReferenceAspects.expression }), !head.isEmpty {
             let rect = reference.headCrop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             if let crop = crop(full, rect, maxSide: 1024), let jpeg = jpeg(crop) {
                 parts.append(Part(title: "Reference \(letter): \(head.joined(separator: ", ")) (head crop)",

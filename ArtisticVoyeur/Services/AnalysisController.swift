@@ -2132,6 +2132,46 @@ final class AnalysisController {
         }
     }
 
+    /// The Face tab's expression. Shaping one picks Expression on the reference, so it's sent.
+    func setExpression(_ face: FaceExpression?, on id: UUID) {
+        guard let i = references.firstIndex(where: { $0.id == id }) else { return }
+        references[i].expression = face
+        if face != nil, !references[i].aspects.contains(ReferenceAspects.expression) {
+            references[i].aspects.append(ReferenceAspects.expression)
+        }
+    }
+
+    /// "Shape an Expression…": a reference to shape a face on, from the main image when there is one (its photo isn't
+    /// sent for that), otherwise a plain grey picture. Uses the one made earlier if it's still there.
+    func expressionReference() async -> UUID? {
+        let name = "Expression"
+        if let old = references.first(where: { $0.sourceName == name }) { return old.id }
+        let loaded: LoadedImage
+        if let image {
+            loaded = image
+        } else {
+            guard let context = CGContext(data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return nil }
+            context.setFillColor(CGColor(gray: 0.6, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+            guard let grey = context.makeImage(), let png = ReferenceVision.pngData(grey),
+                  let made = try? ImageProcessor.load(data: png, name: name) else { return nil }
+            loaded = made
+        }
+        var reference = ReferenceImage(sourceName: name, pixelWidth: loaded.pixelWidth, pixelHeight: loaded.pixelHeight)
+        if image != nil, let cg = loaded.preview.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let found = await ReferenceVision.analyze(cg)
+            reference.pose = found.pose
+            reference.headCrop = found.headCrop
+        }
+        reference.expression = FaceExpression()
+        reference.aspects = [ReferenceAspects.expression]
+        referenceImages[reference.id] = loaded
+        references.append(reference)
+        return reference.id
+    }
+
     /// Makes an on-device depth map of a reference and adds it as a Depth-tagged reference next to it.
     /// With `replace`, the photo reference is removed, so the photo never leaves this Mac.
     func makeDepthReference(from id: UUID, replace: Bool) {
@@ -2233,6 +2273,9 @@ final class AnalysisController {
                 aspects: item.reference.aspects.map {
                     $0 == ReferenceAspects.depth
                         ? "Pose (body pose, orientation in the frame, limb placement and camera angle, read from its depth map)"
+                        // Words only: no face from a photo is used.
+                        : $0 == ReferenceAspects.expression && item.reference.expression != nil
+                        ? "Expression, gaze and head position (given in words)"
                         : $0
                 },
                 partTitles: item.parts.map(\.title), notes: item.parts.compactMap(\.note)

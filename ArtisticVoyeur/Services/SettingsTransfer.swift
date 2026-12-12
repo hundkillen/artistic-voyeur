@@ -8,7 +8,7 @@ enum SettingsTransfer {
     static let fileExtension = "avsettings"
 
     /// JSON files in Application Support that make up your setup.
-    private static let files = ["mods.json", "targets.json", "traits.json", "aspects.json", "negatives.json", "characters.json"]
+    private static let files = ["mods.json", "targets.json", "traits.json", "aspects.json", "negatives.json", "characters.json", "expressions.json"]
 
     /// UserDefaults keys that are settings (not window state). No secrets live in UserDefaults.
     private static let defaultsKeys = [
