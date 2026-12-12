@@ -12,7 +12,7 @@ enum SettingsTransfer {
 
     /// UserDefaults keys that are settings (not window state). No secrets live in UserDefaults.
     private static let defaultsKeys = [
-        "activeProvider", "modelOverrides", "autoFallback", "fallbackOrder", "tasteful", "analysisGuidance",
+        "activeProvider", "modProvider", "modelOverrides", "autoFallback", "fallbackOrder", "tasteful", "analysisGuidance",
         "assistantName", "chatProvider", "chatSeesImage", "cardPrompts", "cardLanguage", "translateTags",
         "analysisLanguage", "cardCreator", "imageProvider", "imageModels", "imageQuality", "prices",
         "showHistory", "privateHistory", "lockHistory", "globalShortcut", "hotKey", "showMenuBarIcon", "lastCameraSetup", "midjourneyParams",

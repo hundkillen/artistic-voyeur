@@ -2015,12 +2015,12 @@ final class AnalysisController {
         }
     }
 
-    /// Mod drafts go to Grok first when there's a Grok key (it's the most open to art and fashion work);
-    /// "Fast drafts" uses Grok's fastest, non-reasoning setting.
-    private func draftStart(_ settings: SettingsStore) -> (AIProviderKind?, ResponseSpeed?) {
-        guard KeychainService.hasKey(for: .xAI) else { return (nil, nil) }
+    /// Mod drafts start with the provider chosen in Settings → Providers → "Create mods with".
+    /// With Grok, "Fast drafts" uses its fastest, non-reasoning setting.
+    private func draftStart(_ settings: SettingsStore) -> (AIProviderKind, ResponseSpeed?) {
+        let start = settings.modDrafter
         let fast = UserDefaults.standard.object(forKey: "fastModDrafts") as? Bool ?? true
-        return (.xAI, fast ? .fastest : nil)
+        return (start, start == .xAI && fast ? .fastest : nil)
     }
 
     private func names(_ kinds: [AIProviderKind]) -> String {

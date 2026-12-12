@@ -15,6 +15,22 @@ struct ProvidersSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                let _ = settings.keyRevision // refresh the "no key" note when keys change
+                Picker(selection: $settings.modProvider) {
+                    Text("Same as Analyze (\(settings.activeProvider.displayName))").tag(AIProviderKind?.none)
+                    Divider()
+                    ForEach(AIProviderKind.allCases) { kind in
+                        Text(kind.displayName).tag(Optional(kind))
+                    }
+                } label: {
+                    Text("Create mods with")
+                    if let kind = settings.modProvider, !KeychainService.hasKey(for: kind) {
+                        Text("\(kind.displayName) has no API key yet. Add one below.")
+                    } else {
+                        Text("Help me make a mod, mods from a prompt, and Ask AI in a mod")
+                    }
+                }
             } footer: {
                 Label("API keys are stored securely in your Mac's Keychain and only sent to their own provider.", systemImage: "lock.fill")
                     .font(.callout)

@@ -15,11 +15,8 @@ struct ModDraftSheet: View {
     @State private var errorText: String?
     @AppStorage("fastModDrafts") private var fastDrafts = true
 
-    /// Who drafts: Grok first when there's a Grok key.
-    private var drafter: String {
-        guard KeychainService.hasKey(for: .xAI) else { return settings.activeProvider.displayName }
-        return fastDrafts ? "Grok (grok-4.3, fast)" : "Grok"
-    }
+    /// Who drafts (Settings → Providers → "Create mods with").
+    private var drafter: String { settings.modDrafterName(fast: fastDrafts) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -67,7 +64,7 @@ struct ModDraftSheet: View {
             }
 
             HStack {
-                if KeychainService.hasKey(for: .xAI) {
+                if settings.modDrafter == .xAI {
                     Toggle("Fast drafts", isOn: $fastDrafts)
                         .toggleStyle(.checkbox)
                         .help("Draft with Grok's fastest setting (grok-4.3, no reasoning). Off: Grok's model and speed from Settings.")

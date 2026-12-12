@@ -96,6 +96,7 @@ struct ModAskAIBar: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @AppStorage("fastModDrafts") private var fastDrafts = true
     @State private var request = ""
     @State private var isWorking = false
     @State private var proposal: QuickMod?
@@ -110,7 +111,13 @@ struct ModAskAIBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Ask AI").font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Ask AI").font(.headline)
+                Text("with \(settings.modDrafterName(fast: fastDrafts))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help("Choose who writes mods in Settings → Providers → Create mods with")
+            }
             HStack(spacing: 8) {
                 Image(systemName: "sparkles").foregroundStyle(.tint)
                 TextField("Ask AI", text: $request, prompt: Text("e.g. make it stronger on lighting, or add a Roger Rabbit option"), axis: .vertical)

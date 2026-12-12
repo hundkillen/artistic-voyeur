@@ -8,6 +8,7 @@ struct ModFromPromptSheet: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage("fastModDrafts") private var fastDrafts = true
     @State private var aspects: Set<String> = ["Style/Medium", "Lighting", "Color grade", "Mood", "Camera & lens"]
     @State private var draft: QuickMod?
     @State private var isDrafting = false
@@ -18,7 +19,7 @@ struct ModFromPromptSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Make a mod from this prompt", systemImage: "wand.and.stars")
                     .font(.title2.weight(.semibold))
-                Text("Pick what to capture. The mod changes only these and keeps everything else in a prompt as it is.")
+                Text("Pick what to capture. The mod changes only these and keeps everything else in a prompt as it is. \(settings.modDrafterName(fast: fastDrafts)) writes it.")
                     .foregroundStyle(.secondary)
             }
 

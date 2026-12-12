@@ -11,6 +11,19 @@ final class SettingsStore {
         didSet { defaults.set(activeProvider.rawValue, forKey: "activeProvider") }
     }
 
+    /// Who writes mods (from an idea, from a prompt, Ask AI); nil = the same as `activeProvider`.
+    var modProvider: AIProviderKind? {
+        didSet { defaults.set(modProvider?.rawValue, forKey: "modProvider") }
+    }
+
+    /// The provider mod drafts start with.
+    var modDrafter: AIProviderKind { modProvider ?? activeProvider }
+
+    /// Its name for the mod windows; `fast` = "Fast drafts" is on.
+    func modDrafterName(fast: Bool) -> String {
+        modDrafter == .xAI && fast ? "Grok (grok-4.3, fast)" : modDrafter.displayName
+    }
+
     private var modelOverrides: [String: String] {
         didSet { defaults.set(modelOverrides, forKey: "modelOverrides") }
     }
@@ -210,6 +223,7 @@ final class SettingsStore {
         chatProvider = defaults.string(forKey: "chatProvider").flatMap(AIProviderKind.init(rawValue:))
         chatSeesImage = defaults.object(forKey: "chatSeesImage") as? Bool ?? true
         showHistory = defaults.bool(forKey: "showHistory")
+        modProvider = AIProviderKind(rawValue: defaults.string(forKey: "modProvider") ?? "")
         imageProvider = AIProviderKind(rawValue: defaults.string(forKey: "imageProvider") ?? "") ?? .xAI
         imageModels = defaults.dictionary(forKey: "imageModels") as? [String: String] ?? [:]
         // xAI lists $0.04 per generated image (docs.x.ai, image generation). Other prices: set them yourself.
