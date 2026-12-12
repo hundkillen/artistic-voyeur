@@ -70,7 +70,14 @@ struct PerspectivePanel: View {
                 }
 
                 if !perspective.isEmpty {
-                    Text(perspective.sentence)
+                    let low = controller.references[index].pose.map {
+                        ReferenceVision.posture($0.joints, aspect: controller.references[index].aspectRatio).headBelowHips
+                    } ?? false
+                    if low, perspective.lean == "Upright" {
+                        Label("The figure is bent forward, so “Upright” isn't sent.", systemImage: "info.circle")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(perspective.sentence(headBelowHips: low))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)

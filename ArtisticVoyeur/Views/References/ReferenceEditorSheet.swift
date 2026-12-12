@@ -51,6 +51,9 @@ struct ReferenceEditorSheet: View {
     @State private var viewport = CanvasViewport()
     @State private var parentSize: CGSize = Self.mainWindowSize
     @FocusState private var canvasFocused: Bool
+    /// The hand whose own-words place is being typed ("left" / "right").
+    @State private var typingHand: String?
+    @State private var handText = ""
     @AppStorage("referencePreviewHidden") private var previewHidden = false
 
     private static var mainWindowSize: CGSize {
@@ -279,7 +282,7 @@ struct ReferenceEditorSheet: View {
     private func save(_ pose: PoseData, at index: Int) {
         var pose = pose
         let ref = controller.references[index]
-        pose.description = ReferenceVision.describe(pose.joints, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
+        pose.description = ReferenceVision.describe(pose, aspect: ref.aspectRatio)
         controller.references[index].pose = pose
     }
 
@@ -433,15 +436,30 @@ struct ReferenceEditorSheet: View {
             }
             .buttonStyle(.glass)
         case .pose:
-            // One compact row, so the image stays as big as in the other tools.
+            // Two compact rows, so the image stays big.
+            let described = reference.pose.map { ReferenceVision.describe($0, aspect: reference.aspectRatio) }
+            if let pose = reference.pose {
+                HStack(spacing: 10) {
+                    handMenu("left", pose: pose)
+                    handMenu("right", pose: pose)
+                    Spacer(minLength: 0)
+                }
+                .alert("The subject's \(typingHand ?? "left") hand…", isPresented: Binding(get: { typingHand != nil }, set: { if !$0 { typingHand = nil } })) {
+                    TextField("e.g. holds the edge of the table", text: $handText)
+                    Button("Set") { if let typingHand { setHand(typingHand, to: handText) } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Finish the sentence in your own words.")
+                }
+            }
             HStack(alignment: .center) {
-                Text(reference.pose?.description ?? "No body pose found in this image.")
+                Text(described ?? "No body pose found in this image.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(-1)
-                    .help(reference.pose?.description ?? "")
+                    .help(described ?? "")
                 Spacer()
                 if reference.pose != nil {
                     Button {
@@ -467,6 +485,7 @@ struct ReferenceEditorSheet: View {
                         if let old { poseUndo.append(old) }
                         var figure = ReferenceVision.defaultFigure(aspect: Double(reference.pixelWidth) / Double(max(reference.pixelHeight, 1)))
                         figure.original = old?.original ?? old?.joints
+                        figure.handContacts = old?.handContacts
                         controller.references[index].pose = figure
                     }
                 }
@@ -481,6 +500,42 @@ struct ReferenceEditorSheet: View {
                 .help("OpenPose-style stick figure for ControlNet (Stable Diffusion, Flux)")
             }
         }
+    }
+
+    /// "Left hand: Auto ▾": what the hand rests on. The subject's own left and right.
+    private func handMenu(_ side: String, pose: PoseData) -> some View {
+        let place = pose.handContacts?[side]
+        return Menu {
+            Toggle("Auto (from the dots)", isOn: Binding(get: { place == nil }, set: { _ in setHand(side, to: nil) }))
+            Divider()
+            ForEach(PoseData.handPlaces, id: \.self) { option in
+                Toggle(option, isOn: Binding(get: { place == option }, set: { _ in setHand(side, to: option) }))
+            }
+            Divider()
+            Button("Own Words…") {
+                handText = place.flatMap { PoseData.handPlaces.contains($0) ? nil : $0 } ?? ""
+                typingHand = side
+            }
+        } label: {
+            Label("\(side.capitalized) hand on: \(place ?? "Auto")", systemImage: "hand.raised")
+                .lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.glass)
+        .frame(maxWidth: 260)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("What the subject's own \(side) hand rests on. Your choice goes before what the app reads from the dots.")
+    }
+
+    private func setHand(_ side: String, to place: String?) {
+        guard let index, var pose = controller.references[index].pose else { return }
+        poseUndo.append(pose)
+        lastNudge = nil
+        let trimmed = place?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var hands = pose.handContacts ?? [:]
+        hands[side] = trimmed.isEmpty ? nil : trimmed
+        pose.handContacts = hands.isEmpty ? nil : hands
+        save(pose, at: index)
     }
 
     // MARK: Preview

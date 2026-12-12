@@ -28,7 +28,7 @@ enum ReferencePayload {
                 parts.append(Part(
                     title: "Reference \(letter): pose (stick figure only)",
                     image: EncodedImage(data: png, mediaType: "image/png"),
-                    note: "Pose description: \(p.description)" + (reference.perspective.isEmpty ? "" : " Perspective: \(reference.perspective.sentence)"),
+                    note: "Pose description: " + poseNote(reference, p),
                     preview: fig
                 ))
             } else {
@@ -43,8 +43,8 @@ enum ReferencePayload {
                 ? "In this map DARKER means closer (it's inverted: the background is the brightest)."
                 : "In this map brighter means closer and darker means farther (the background is darkest)."
             var note = "This is a depth map, not a photo. \(polarity)"
-            if let p = reference.pose { note += " On-device pose reading: \(p.description)" }
-            if !reference.perspective.isEmpty { note += " Perspective: \(reference.perspective.sentence)" }
+            if let p = reference.pose { note += " On-device pose reading: " + poseNote(reference, p) }
+            else if !reference.perspective.isEmpty { note += " Perspective: \(reference.perspective.sentence())" }
             parts.append(Part(title: "Reference \(letter): depth map (pose and 3D shape only)",
                               image: EncodedImage(data: jpeg, mediaType: "image/jpeg"), note: note, preview: scaled))
         }
@@ -91,6 +91,14 @@ enum ReferencePayload {
             }
         }
         return parts
+    }
+
+    /// The pose in words plus the perspective, worded so they agree with each other.
+    private static func poseNote(_ reference: ReferenceImage, _ pose: PoseData) -> String {
+        let aspect = reference.aspectRatio
+        let perspective = reference.perspective.sentence(headBelowHips: ReferenceVision.posture(pose.joints, aspect: aspect).headBelowHips)
+        // Written fresh, so poses saved by an earlier version get the current wording too.
+        return ReferenceVision.describe(pose, aspect: aspect) + (perspective.isEmpty ? "" : " Perspective: " + perspective)
     }
 
     // MARK: Image helpers

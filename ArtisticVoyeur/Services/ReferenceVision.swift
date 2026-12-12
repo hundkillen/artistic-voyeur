@@ -122,7 +122,12 @@ enum ReferenceVision {
         let spine = simd_normalize(top - root)
         let towardCamera = simd_dot(spine, toCamera)
         let sideways = simd_dot(spine, shoulders)
-        if simd_dot(spine, up) > 0.94 { result.lean = "Upright" }
+        if simd_dot(spine, up) > 0.94 {
+            // The 3D guess says upright even for many bent-over bodies; the 2D joints know better.
+            let aspect = Double(image.width) / Double(max(image.height, 1))
+            let low = pose2D.map { posture($0.joints, aspect: aspect).headBelowHips } ?? false
+            result.lean = low ? nil : "Upright"
+        }
         else if towardCamera > 0.25 { result.lean = "Leaning toward camera" }
         else if towardCamera < -0.25 { result.lean = "Leaning back" }
         else if abs(sideways) > 0.2 { result.lean = sideways > 0 ? "Leaning right" : "Leaning left" }
@@ -210,8 +215,63 @@ enum ReferenceVision {
 
     // MARK: Pose description
 
-    /// A plain-language description of the pose from 2D joints (the subject's own left/right).
-    static func describe(_ j: [String: CGPoint], aspect: Double) -> String {
+    enum Posture: Equatable {
+        case usual
+        /// Bent far forward: the head is lower than the hips, the legs go down from the hips.
+        case bentOnKnees, bentOnFeet, bent
+        /// The head is lower than the hips and the legs go up from them: lying head first, or upside down.
+        case headFirst
+
+        var headBelowHips: Bool { self != .usual }
+    }
+
+    /// Whether the head end of the body is lower in the picture than the hips, and where the legs are then.
+    static func posture(_ j: [String: CGPoint], aspect: Double) -> Posture {
+        func p(_ name: String) -> CGPoint? { j[name].map { CGPoint(x: $0.x * aspect, y: $0.y) } }
+        func middle(_ a: String, _ b: String) -> CGPoint? {
+            guard let a = p(a), let b = p(b) else { return p(a) ?? p(b) }
+            return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        }
+        guard let neck = p("neck") ?? middle("leftShoulder", "rightShoulder"),
+              let hips = middle("leftHip", "rightHip") ?? p("root") else { return .usual }
+        // Clearly lower, not just a body lying level.
+        guard neck.y - hips.y > hypot(neck.x - hips.x, neck.y - hips.y) * 0.35 else { return .usual }
+        guard let knees = middle("leftKnee", "rightKnee") else { return .bent }
+        let thigh = hypot(knees.x - hips.x, knees.y - hips.y)
+        if knees.y < hips.y - thigh * 0.2 { return .headFirst }
+        guard let ankles = middle("leftAnkle", "rightAnkle") else { return .bent }
+        // Kneeling: the shins lie back on the ground, so the ankles aren't much lower than the knees.
+        return ankles.y < knees.y + thigh * 0.35 ? .bentOnKnees : .bentOnFeet
+    }
+
+    static func describe(_ pose: PoseData, aspect: Double) -> String {
+        describe(pose.joints, aspect: aspect, hands: pose.handContacts ?? [:])
+    }
+
+    /// "The subject's left hand rests flat on the subject's left buttock."
+    private static func handSentence(_ side: String, on place: String, joints j: [String: CGPoint], aspect: Double) -> String {
+        /// The buttock, hip, thigh or knee nearest the wrist: a hand can reach across the body.
+        func near(_ part: String) -> String {
+            guard let w = j["\(side)Wrist"], let l = j["left\(part)"], let r = j["right\(part)"] else { return side }
+            return hypot((w.x - l.x) * aspect, w.y - l.y) <= hypot((w.x - r.x) * aspect, w.y - r.y) ? "left" : "right"
+        }
+        let hand = "The subject's \(side) hand"
+        switch place {
+        case "Buttock": return "\(hand) rests flat on the subject's \(near("Hip")) buttock (not the hip, not the thigh)."
+        case "Hip": return "\(hand) rests on the subject's \(near("Hip")) hip."
+        case "Lower back": return "\(hand) rests on the subject's lower back."
+        case "Thigh": return "\(hand) rests on the subject's \(near("Knee")) thigh."
+        case "Knee": return "\(hand) rests on the subject's \(near("Knee")) knee."
+        case "Ground": return "\(hand) is flat on the ground."
+        case "Face": return "\(hand) touches the subject's face."
+        case "Hair": return "\(hand) is in the subject's hair."
+        default: return "\(hand) \(place.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))."
+        }
+    }
+
+    /// A plain-language description of the pose from 2D joints (the subject's own left/right). `hands`: what the
+    /// user says each hand rests on ("left"/"right").
+    static func describe(_ j: [String: CGPoint], aspect: Double, hands: [String: String] = [:]) -> String {
         // Work in a space where x and y have the same scale.
         func p(_ name: String) -> CGPoint? { j[name].map { CGPoint(x: $0.x * aspect, y: $0.y) } }
         func dist(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
@@ -223,7 +283,17 @@ enum ReferenceVision {
         }
         func tilt(_ a: CGPoint, _ b: CGPoint) -> Double { atan2(b.y - a.y, b.x - a.x) * 180 / .pi }
 
+        let posture = posture(j, aspect: aspect)
         var lines: [String] = []
+
+        // What the user chose comes first and is certain.
+        let chosen = ["left", "right"].compactMap { side in
+            hands[side].map { handSentence(side, on: $0, joints: j, aspect: aspect) }
+        }
+        if !chosen.isEmpty {
+            lines.append("Hand placement, chosen by the user: " + chosen.joined(separator: " ")
+                + " State this clearly in every prompt; it goes before anything else about the arms.")
+        }
 
         // Facing
         let hasFace = j["nose"] != nil && (j["leftEye"] != nil || j["rightEye"] != nil)
@@ -243,7 +313,18 @@ enum ReferenceVision {
 
         // Overall posture
         let torso: Double? = { if let n = p("neck"), let r = p("root") { return dist(n, r) } else { return nil } }()
-        if let n = p("neck"), let r = p("root") {
+        switch posture {
+        case .bentOnKnees:
+            lines.append("Bent far forward on the knees: the hips are raised higher than the head, the torso slopes down, and the head and shoulders are low near the ground. Not standing, not upright.")
+        case .bentOnFeet:
+            lines.append("On the feet and bent far forward from the hips: the torso and head hang lower than the hips. Not upright.")
+        case .bent:
+            lines.append("Bent far forward: the hips are higher than the head, the torso slopes down and the head is low. Not upright.")
+        case .headFirst:
+            lines.append("The head is lower in the picture than the hips, and the legs go up from the hips (lying with the head toward the camera, or upside down). Not standing.")
+        case .usual: break
+        }
+        if posture == .usual, let n = p("neck"), let r = p("root") {
             let lean = tilt(n, r) - 90
             if abs(lean) > 50 { lines.append("Lying down or reclining.") }
             else if abs(lean) > 12 { lines.append("Torso leaning to the subject's \(lean > 0 ? "right" : "left").") }
@@ -253,7 +334,8 @@ enum ReferenceVision {
             guard let hip, let knee else { return false }
             return abs(knee.y - hip.y) < dist(hip, knee) * 0.45
         }
-        if horizontalThighs.count == 2 { lines.append("Sitting, thighs roughly horizontal.") }
+        if posture != .usual {}   // said above
+        else if horizontalThighs.count == 2 { lines.append("Sitting, thighs roughly horizontal.") }
         else if horizontalThighs.count == 1 { lines.append("One thigh raised or crossed (sitting or perched).") }
         else if j["leftKnee"] != nil || j["rightKnee"] != nil { lines.append("Standing.") }
 
@@ -262,7 +344,7 @@ enum ReferenceVision {
             let t = tilt(re, le)
             if abs(t) > 10 && abs(t) < 80 { lines.append("Head tilted toward the subject's \(t > 0 ? "left" : "right") shoulder.") }
         }
-        if let nose = p("nose"), let neck = p("neck"), let torso, nose.y > neck.y - torso * 0.12 {
+        if posture == .usual, let nose = p("nose"), let neck = p("neck"), let torso, nose.y > neck.y - torso * 0.12 {
             lines.append("Head bowed, looking down.")
         }
 
@@ -270,15 +352,29 @@ enum ReferenceVision {
         for side in ["left", "right"] {
             guard let s = p("\(side)Shoulder"), let w = p("\(side)Wrist") else { continue }
             var parts: [String] = []
-            if let nose = p("nose"), w.y < nose.y { parts.append("raised above the head") }
+            if posture.headBelowHips {
+                // Higher in the picture is toward the hips here, not up in the air.
+                if let r = p("root") ?? p("\(side)Hip") {
+                    if dist(w, r) < dist(s, r) * 0.75 { parts.append("reaching back along the body toward the hips") }
+                    else if w.y > s.y { parts.append("stretched out low, along the ground") }
+                }
+            }
+            else if let nose = p("nose"), w.y < nose.y { parts.append("raised above the head") }
             else if w.y < s.y { parts.append("raised above shoulder height") }
             if let e = p("\(side)Elbow") {
                 let a = angle(s, e, w)
                 if a < 70 { parts.append("sharply bent") } else if a < 140 { parts.append("bent at the elbow") } else { parts.append("mostly straight") }
             }
-            if let hip = p("\(side)Hip"), let torso, dist(w, hip) < torso * 0.25 { parts.append("hand resting on the hip") }
-            if let nose = p("nose"), let torso, dist(w, nose) < torso * 0.35 { parts.append("hand near the face or head") }
-            if let n = p("neck"), w.y > s.y, abs(w.x - n.x) < 0.04 { parts.append("hand in front of the body") }
+            // Guesses only where the user hasn't said it.
+            if hands[side] == nil {
+                if let hip = p("\(side)Hip"), let torso, dist(w, hip) < torso * 0.25 {
+                    // A straight arm hanging down ends by the hip without resting on it.
+                    let hangs = posture == .usual && (p("\(side)Elbow").map { angle(s, $0, w) >= 140 } ?? true)
+                    parts.append(posture.headBelowHips ? "hand by the hips" : hangs ? "hand by the side" : "hand resting on the hip")
+                }
+                if let nose = p("nose"), let torso, dist(w, nose) < torso * 0.35 { parts.append("hand near the face or head") }
+                if posture == .usual, let n = p("neck"), w.y > s.y, abs(w.x - n.x) < 0.04 { parts.append("hand in front of the body") }
+            }
             if !parts.isEmpty { lines.append("The subject's \(side) arm: " + parts.joined(separator: ", ") + ".") }
         }
 

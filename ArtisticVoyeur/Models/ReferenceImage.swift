@@ -20,6 +20,11 @@ struct PoseData: Codable, Hashable, Sendable {
     var description: String
     /// The pose as first detected (or added), kept once you start editing so you can go back.
     var original: [String: CGPoint]?
+    /// What each hand rests on, chosen by the user: "left"/"right" → an item of `handPlaces` or their own words.
+    /// Goes before anything the app guesses from the joints.
+    var handContacts: [String: String]?
+
+    static let handPlaces = ["Buttock", "Hip", "Lower back", "Thigh", "Knee", "Ground", "Face", "Hair"]
 
     var isEdited: Bool { original != nil && original != joints }
 
@@ -108,11 +113,14 @@ struct PosePerspective: Codable, Hashable, Sendable {
         cameraAngle == nil && orientation == nil && lean == nil && framing == nil && limbDepth.values.allSatisfy { $0 == .neutral }
     }
 
-    /// Plain-language sentences appended to the pose description.
-    var sentence: String {
+    /// Plain-language sentences appended to the pose description. With the head lower than the hips, "eye level"
+    /// is near the ground, and "upright" is left out.
+    func sentence(headBelowHips low: Bool = false) -> String {
         var parts: [String] = []
         if let cameraAngle {
             switch cameraAngle {
+            case "Eye level" where low:
+                parts.append("The camera is low, near the ground, level with the subject's lowered eyes (not at standing eye height).")
             case "Eye level": parts.append("Camera at eye level.")
             case "Low angle": parts.append("Low camera angle, looking up at the subject.")
             case "High angle": parts.append("High camera angle, looking down at the subject.")
@@ -133,7 +141,7 @@ struct PosePerspective: Codable, Hashable, Sendable {
             default: parts.append("Body orientation: \(orientation).")
             }
         }
-        if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright" { parts.append("Standing or sitting upright.") }
+        if let lean, lean != "Upright" { parts.append(lean + ".") } else if lean == "Upright", !low { parts.append("Standing or sitting upright.") }
         if let framing { parts.append("Framing: \(framing.lowercased()).") }
         for limb in Self.limbs {
             guard let depth = limbDepth[limb], depth != .neutral else { continue }
@@ -150,6 +158,8 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var sourceName: String?
     var pixelWidth: Int
     var pixelHeight: Int
+    /// Width divided by height.
+    var aspectRatio: Double { Double(pixelWidth) / Double(max(pixelHeight, 1)) }
     /// What this reference contributes: "Pose", "Hair", "Wardrobe", custom tags…
     var aspects: [String] = []
     /// Crop used for face, hair, expression and makeup (normalized). nil = not found / whole image.
