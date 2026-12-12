@@ -52,6 +52,8 @@ private struct ModLibrary: Codable {
     var tabs: [ModTab]
     /// Missing in libraries from before sets.
     var sets: [ModSet]?
+    /// Missing in libraries from before pins.
+    var pinned: [QuickMod.ID]?
 }
 
 /// Quick mods and their tabs, saved to mods.json whenever they change.
@@ -70,6 +72,11 @@ final class ModStore {
     }
 
     var sets: [ModSet] = [] {
+        didSet { save() }
+    }
+
+    /// Mods kept first in the Quick Mods bar, in the user's order.
+    var pinned: [QuickMod.ID] = [] {
         didSet { save() }
     }
 
@@ -132,6 +139,8 @@ final class ModStore {
             mods = library.mods
             tabs = library.tabs
             sets = library.sets ?? []
+            let known = Set(mods.map(\.id))
+            pinned = (library.pinned ?? []).filter { known.contains($0) }
         } else {
             // First launch, or a mods.json from before tabs existed: turn categories into tabs.
             let loaded = AppFiles.load([QuickMod].self, from: Self.fileName) ?? QuickMod.defaults
@@ -181,7 +190,7 @@ final class ModStore {
     }
 
     private func save() {
-        AppFiles.save(ModLibrary(mods: mods, tabs: tabs, sets: sets), to: Self.fileName)
+        AppFiles.save(ModLibrary(mods: mods, tabs: tabs, sets: sets, pinned: pinned), to: Self.fileName)
     }
 
     private static func tabsFromCategories(_ mods: [QuickMod]) -> (mods: [QuickMod], tabs: [ModTab]) {
@@ -213,10 +222,42 @@ final class ModStore {
         return base.filter { members.contains($0.id) }
     }
 
-    /// Mods for the Quick Mods bar: selected tab, star filter, search and sort applied.
+    /// Mods for the Quick Mods bar, after the pinned ones: selected tab, star filter, search and sort applied.
     func visibleMods(query: String = "", for cards: AnalysisController.CardKind? = nil) -> [QuickMod] {
+        arrange(tabMods(query: query, for: cards).filter { !isPinned($0.id) })
+    }
+
+    /// The selected tab's mods that fit the cards and the search, pinned ones included.
+    func tabMods(query: String = "", for cards: AnalysisController.CardKind? = nil) -> [QuickMod] {
         let found = search(query, in: selectedTabID)
-        return arrange(cards.map { kind in found.filter { $0.kind.fits(kind) } } ?? found)
+        return cards.map { kind in found.filter { $0.kind.fits(kind) } } ?? found
+    }
+
+    // MARK: Pins
+
+    /// Pinned mods, first in every tab and in the user's own order. The chosen set and the search limit them;
+    /// the tab, the star filter and the sort order don't.
+    func pinnedMods(query: String = "", for cards: AnalysisController.CardKind? = nil) -> [QuickMod] {
+        guard !pinned.isEmpty else { return [] }
+        let found = Dictionary(search(query).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return pinned.compactMap { found[$0] }.filter { mod in cards.map { mod.kind.fits($0) } ?? true }
+    }
+
+    func isPinned(_ id: QuickMod.ID) -> Bool { pinned.contains(id) }
+
+    func togglePin(_ id: QuickMod.ID) {
+        if isPinned(id) { pinned.removeAll { $0 == id } } else if index(of: id) != nil { pinned.append(id) }
+    }
+
+    /// Dragging a pinned mod onto another one puts it in that place.
+    @discardableResult
+    func movePin(_ id: QuickMod.ID, to target: QuickMod.ID) -> Bool {
+        guard id != target, let from = pinned.firstIndex(of: id), let to = pinned.firstIndex(of: target) else { return false }
+        var order = pinned
+        order.remove(at: from)
+        order.insert(id, at: to)
+        pinned = order
+        return true
     }
 
     /// Applies the star filter and sort order.
@@ -255,11 +296,6 @@ final class ModStore {
         guard let i = index(of: id) else { return }
         mods[i].useCount += 1
         mods[i].lastUsed = Date()
-    }
-
-    /// How many mods the star filter is hiding in the current tab.
-    func hiddenByRating(query: String = "") -> Int {
-        search(query, in: selectedTabID).count - visibleMods(query: query).count
     }
 
     func setStrength(_ strength: Int, for id: QuickMod.ID) {
@@ -351,6 +387,7 @@ final class ModStore {
         mods.removeAll { $0.id == id }
         for i in tabs.indices { tabs[i].modIDs.removeAll { $0 == id } }
         for i in sets.indices { sets[i].modIDs.removeAll { $0 == id } }
+        if isPinned(id) { pinned.removeAll { $0 == id } }
     }
 
     func move(from source: IndexSet, to destination: Int) {

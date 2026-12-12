@@ -26,7 +26,11 @@ struct QuickModsBar: View {
 
     var body: some View {
         let visible = mods.visibleMods(query: query, for: scope)
+        let pinned = mods.pinnedMods(query: query, for: scope)
+        // Nothing found, or the star filter hides everything but the pinned mods.
         let filtersHideAll = visible.isEmpty && (mods.isFiltering || !query.isEmpty)
+            && (pinned.isEmpty || mods.tabMods(query: query, for: scope).contains { !mods.isPinned($0.id) })
+        let tabIsEmpty = visible.isEmpty && mods.tabMods(for: scope).isEmpty
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
@@ -87,6 +91,20 @@ struct QuickModsBar: View {
             ScrollView(.vertical) {
                 GlassEffectContainer(spacing: 8) {
                   VStack(alignment: .leading, spacing: 0) {
+                    // Pinned mods stay first, in every tab and with any sort order.
+                    if !pinned.isEmpty {
+                        if isGallery.wrappedValue {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 150), spacing: 10)], spacing: 10) {
+                                ForEach(pinned) { mod in PinnedSlot(mod: mod, tile: true) { chip(mod, tile: true) } }
+                            }
+                        } else {
+                            FlowLayout(spacing: 8) {
+                                ForEach(pinned) { mod in PinnedSlot(mod: mod, tile: false) { chip(mod, tile: false) } }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        Divider().padding(.vertical, 8)
+                    }
                     if isGallery.wrappedValue, !visible.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 150), spacing: 10)], spacing: 10) {
                             ForEach(visible) { mod in chip(mod, tile: true) }
@@ -110,9 +128,9 @@ struct QuickModsBar: View {
                                 .controlSize(.small)
                             }
                             .padding(.vertical, 4)
-                        } else if let tab = mods.selectedTab, visible.isEmpty {
+                        } else if let tab = mods.selectedTab, tabIsEmpty {
                             EmptyTabHint(tabName: tab.name)
-                        } else if let set = mods.selectedSet, visible.isEmpty {
+                        } else if let set = mods.selectedSet, mods.selectedTab == nil, tabIsEmpty {
                             Text("“\(set.name)” is empty. Make a mod below and it joins this set, or add existing mods: choose All Mods, then right-click a mod → Sets.")
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 4)
@@ -427,6 +445,29 @@ private struct EmptyTabHint: View {
     }
 }
 
+/// A pinned mod's place in the bar: drop another pinned mod on it to change the order.
+private struct PinnedSlot<Content: View>: View {
+    let mod: QuickMod
+    let tile: Bool
+    @ViewBuilder var content: Content
+    @Environment(ModStore.self) private var mods
+    @State private var isTargeted = false
+
+    var body: some View {
+        content
+            .overlay {
+                if isTargeted {
+                    (tile ? AnyShape(.rect(cornerRadius: 18)) : AnyShape(.capsule)).stroke(Color.accentColor, lineWidth: 2)
+                }
+            }
+            .dropDestination(for: String.self) { items, _ in
+                guard let payload = items.first, payload.hasPrefix("mod:"),
+                      let id = UUID(uuidString: String(payload.dropFirst(4))) else { return false }
+                return withAnimation(.snappy) { mods.movePin(id, to: mod.id) }
+            } isTargeted: { isTargeted = $0 }
+    }
+}
+
 /// One mod as a glass chip tinted with its color. Drag it onto a tab to sort it.
 struct ModChip: View {
     let mod: QuickMod
@@ -568,6 +609,9 @@ struct ModChip: View {
     /// Variants, strength, speed and rating, as small marks.
     private var markers: some View {
         HStack(spacing: 6) {
+            if mods.isPinned(mod.id) {
+                Image(systemName: "pin.fill").accessibilityLabel("Pinned")
+            }
             if mod.hasOptions {
                 Image(systemName: mod.allowsMultiple ? "chevron.down.2" : "chevron.down")
                     .accessibilityLabel(mod.allowsMultiple ? "Pick several variants" : "Has variants")
@@ -592,6 +636,12 @@ struct ModChip: View {
 
     private var chipLabel: some View {
             HStack(spacing: 6) {
+                if mods.isPinned(mod.id) {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Pinned")
+                }
                 stateIcon(size: nil)
                 Text(mod.name)
                 if let label = researchLabel {
@@ -706,6 +756,9 @@ struct ModChip: View {
             Button(mods.stack.contains(mod.id) ? "Remove from Stack" : "Add to Stack") {
                 withAnimation(.snappy) { mods.toggleInStack(mod.id) }
             }
+            Button(mods.isPinned(mod.id) ? "Unpin" : "Pin to Top", systemImage: mods.isPinned(mod.id) ? "pin.slash" : "pin") {
+                withAnimation(.snappy) { mods.togglePin(mod.id) }
+            }
             Divider()
             StrengthMenu(modID: mod.id, strength: mod.strength)
             ModSpeedMenu(modID: mod.id, speed: mod.speed)
@@ -732,7 +785,7 @@ struct ModChip: View {
                     ))
                 }
             }
-            if let tab = mods.selectedTab {
+            if let tab = mods.selectedTab, mods.contains(mod.id, in: tab.id) {
                 Button("Remove from \(tab.name)") {
                     withAnimation(.snappy) { mods.remove(mod.id, from: tab.id) }
                 }

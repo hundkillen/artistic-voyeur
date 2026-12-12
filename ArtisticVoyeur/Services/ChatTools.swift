@@ -496,13 +496,15 @@ struct ModPlacement {
     let mod: QuickMod?
     let index: Int
     let tabPositions: [ModTab.ID: Int]
+    let pinPosition: Int?
 
     @MainActor
     static func capture(_ id: QuickMod.ID, in store: ModStore) -> ModPlacement {
         let index = store.index(of: id)
         var positions: [ModTab.ID: Int] = [:]
         for tab in store.tabs { if let p = tab.modIDs.firstIndex(of: id) { positions[tab.id] = p } }
-        return ModPlacement(id: id, mod: index.map { store.mods[$0] }, index: index ?? store.mods.count, tabPositions: positions)
+        return ModPlacement(id: id, mod: index.map { store.mods[$0] }, index: index ?? store.mods.count, tabPositions: positions,
+                            pinPosition: store.pinned.firstIndex(of: id))
     }
 
     @MainActor
@@ -513,6 +515,8 @@ struct ModPlacement {
         for i in store.tabs.indices { store.tabs[i].modIDs.removeAll { $0 == id } }
         guard let mod = current ?? mod else { return }
         store.mods.insert(mod, at: min(index, store.mods.count))
+        // A deleted mod that comes back gets its pin back.
+        if let pinPosition, !store.isPinned(id), current == nil { store.pinned.insert(id, at: min(pinPosition, store.pinned.count)) }
         for i in store.tabs.indices {
             if let p = tabPositions[store.tabs[i].id] { store.tabs[i].modIDs.insert(id, at: min(p, store.tabs[i].modIDs.count)) }
         }

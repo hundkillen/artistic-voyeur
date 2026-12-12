@@ -51,10 +51,17 @@ struct ModsSettingsView: View {
                                 }
                             }
                             Spacer(minLength: 4)
+                            if store.isPinned(mod.id) {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Pinned")
+                            }
                             StarRating(rating: mod.rating, size: 9) { store.setRating($0, for: mod.id) }
                         }
                         .tag(mod.id)
                         .contextMenu {
+                            Button(store.isPinned(mod.id) ? "Unpin" : "Pin to Top") { store.togglePin(mod.id) }
                             Button("Rename…") { renameText = mod.name; renaming = mod.id }
                             Button("Duplicate") { selection = store.duplicate(mod).id }
                             Button("Delete…", role: .destructive) {
@@ -229,6 +236,15 @@ struct ModEditorForm: View {
                         .textFieldStyle(.roundedBorder)
                     HStack(spacing: 8) {
                         StarRating(rating: mod.rating, size: 15) { mod.rating = $0 }
+                        if showsTabs {
+                            let isPinned = store.isPinned(mod.id)
+                            Button { store.togglePin(mod.id) } label: {
+                                Label(isPinned ? "Unpin" : "Pin to Top", systemImage: isPinned ? "pin.slash" : "pin")
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                            .help("Pinned mods are always first in Quick Mods, in every tab")
+                        }
                         if mod.useCount > 0 {
                             Text("Used \(mod.useCount)×")
                                 .font(.caption)
