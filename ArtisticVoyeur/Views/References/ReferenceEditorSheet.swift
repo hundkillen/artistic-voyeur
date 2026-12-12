@@ -23,7 +23,7 @@ struct ReferenceEditorSheet: View {
             case .head: "Drag to draw the area sent for face, hair, expression and makeup."
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
-            case .pose: "Drag the white dots to reshape the pose. Click an arm or leg to mark it toward or away from the camera. Only the stick figure and a description are sent, never the photo."
+            case .pose: "Drag the white dots, or click one and use the arrow keys (⇧ for bigger steps). ⌥-drag the pelvis to move the whole figure. Click an arm or leg to mark it toward or away from the camera."
             }
         }
     }
@@ -43,6 +43,23 @@ struct ReferenceEditorSheet: View {
     @State private var showingPerspective = false
     /// The joint under the pointer in the Pose tool, with where to show its name.
     @State private var hoverJoint: (name: String, at: CGPoint)?
+    /// The joint the arrow keys move.
+    @State private var selectedJoint: String?
+    @State private var lastNudge: (joint: String, time: Date)?
+    /// ⌥-dragging the pelvis: the pose when the drag began.
+    @State private var figureDrag: PoseData?
+    @State private var viewport = CanvasViewport()
+    @State private var parentSize: CGSize = Self.mainWindowSize
+    @FocusState private var canvasFocused: Bool
+    @AppStorage("referencePreviewHidden") private var previewHidden = false
+
+    private static var mainWindowSize: CGSize {
+        (NSApp.mainWindow ?? NSApp.keyWindow)?.contentLayoutRect.size ?? CGSize(width: 1000, height: 700)
+    }
+    /// As big as the main window, with a slim margin.
+    private var sheetSize: CGSize {
+        CGSize(width: max(parentSize.width - 24, 820), height: max(parentSize.height - 24, 540))
+    }
 
     private var index: Int? { controller.references.firstIndex { $0.id == referenceID } }
 
@@ -51,13 +68,27 @@ struct ReferenceEditorSheet: View {
             let reference = controller.references[index]
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("Tool", selection: $tool) {
-                        ForEach(Tool.allCases) { tool in
-                            Label(tool.rawValue, systemImage: tool.symbol).tag(tool)
+                    HStack(spacing: 12) {
+                        Picker("Tool", selection: $tool) {
+                            ForEach(Tool.allCases) { tool in
+                                Label(tool.rawValue, systemImage: tool.symbol).tag(tool)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 520, alignment: .leading)
+                        Spacer(minLength: 0)
+                        Button {
+                            withAnimation(.smooth(duration: 0.25)) { previewHidden.toggle() }
+                        } label: {
+                            Label(previewHidden ? "Show What's Sent" : "Hide What's Sent", systemImage: "sidebar.right")
+                        }
+                        .buttonStyle(.glass)
+                        .help(previewHidden ? "Show the column with exactly what will be sent" : "Hide the column to give the image more room")
+                        Button("Done") { dismiss() }
+                            .buttonStyle(.glassProminent)
+                            .keyboardShortcut(.defaultAction)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                     Text(tool.help).font(.callout).foregroundStyle(.secondary)
 
                     canvas(image: image, reference: reference)
@@ -67,12 +98,17 @@ struct ReferenceEditorSheet: View {
                 .padding(20)
                 .frame(minWidth: 520)
 
-                Divider()
+                if !previewHidden {
+                    Divider()
 
-                preview
-                    .frame(width: 300)
+                    preview
+                        .frame(width: 300)
+                }
             }
-            .frame(width: 900, height: 660)
+            .frame(width: sheetSize.width, height: sheetSize.height)
+            .background { EditorWindowBridge(viewport: viewport) { parentSize = $0 } }
+            .onChange(of: tool) { selectedJoint = nil; hoverJoint = nil }
+            .onChange(of: viewport.zoom) { hoverJoint = nil }
             .task(id: reference) { await rebuild(reference: reference, archive: image.archive) }
             .fileExporter(
                 isPresented: Binding(get: { exportPose != nil }, set: { if !$0 { exportPose = nil } }),
@@ -89,7 +125,8 @@ struct ReferenceEditorSheet: View {
 
     private func canvas(image: LoadedImage, reference: ReferenceImage) -> some View {
         GeometryReader { proxy in
-            let fitted = fittedRect(imageSize: CGSize(width: reference.pixelWidth, height: reference.pixelHeight), in: proxy.size)
+            let imageSize = CGSize(width: reference.pixelWidth, height: reference.pixelHeight)
+            let fitted = viewport.rect(image: imageSize, in: proxy.size)
             ZStack(alignment: .topLeading) {
                 Image(nsImage: image.preview)
                     .resizable()
@@ -126,11 +163,13 @@ struct ReferenceEditorSheet: View {
 
                 if tool == .pose, let pose = reference.pose {
                     ZStack {
-                        PoseOverlay(pose: pose, handleSize: 12, highlighted: dragJoint ?? hoverJoint?.name)
+                        PoseOverlay(pose: pose, handleSize: 12, highlighted: dragJoint ?? hoverJoint?.name,
+                                    selected: selectedJoint, imageRect: fitted)
                         LimbDepthMarkers(pose: pose, perspective: reference.perspective)
+                            .frame(width: fitted.width, height: fitted.height)
+                            .position(x: fitted.midX, y: fitted.midY)
                     }
-                    .frame(width: fitted.width, height: fitted.height)
-                    .offset(x: fitted.minX, y: fitted.minY)
+                    .allowsHitTesting(false)
 
                     if let hover = hoverJoint, dragJoint == nil {
                         Text(PoseData.displayName(hover.name))
@@ -158,9 +197,19 @@ struct ReferenceEditorSheet: View {
                     }
                 }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
             .contentShape(Rectangle())
+            .onChange(of: proxy.size, initial: true) { viewport.layout(image: imageSize, container: proxy.size) }
             .gesture(drawGesture(fitted: fitted))
+            .focusable()
+            .focusEffectDisabled()
+            .focused($canvasFocused)
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                nudge(press, fitted: fitted) ? .handled : .ignored
+            }
             .onContinuousHover { phase in
+                if case .active(let location) = phase { viewport.pointer = location } else { viewport.pointer = nil }
                 guard tool == .pose, case .active(let location) = phase, let pose = reference.pose else {
                     if hoverJoint != nil { hoverJoint = nil }
                     return
@@ -178,6 +227,68 @@ struct ReferenceEditorSheet: View {
         }
         .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12))
         .clipShape(.rect(cornerRadius: 12))
+        .overlay(alignment: .bottomTrailing) { zoomControls.padding(12) }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 2) {
+            Button("Zoom Out", systemImage: "minus.magnifyingglass") { viewport.zoom(by: 1 / 1.4) }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(!viewport.isZoomed)
+            Button { viewport.fit() } label: {
+                Text("\(Int((viewport.zoom * 100).rounded()))%").monospacedDigit().frame(width: 46)
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .help("Fit the image (⌘0, or double-click outside the figure)")
+            Button("Zoom In", systemImage: "plus.magnifyingglass") { viewport.zoom(by: 1.4) }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(viewport.zoom >= CanvasViewport.maxZoom)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .help("Pinch or ⌘-scroll to zoom, scroll to move around")
+    }
+
+    /// Arrow keys move the selected joint by one screen point (⇧ ten), so zooming in makes the steps finer.
+    private func nudge(_ press: KeyPress, fitted: CGRect) -> Bool {
+        guard tool == .pose, let joint = selectedJoint, let index,
+              var pose = controller.references[index].pose, let at = pose.joints[joint], fitted.width > 0 else { return false }
+        let step: CGFloat = press.modifiers.contains(.shift) ? 10 : 1
+        var delta = CGSize.zero
+        switch press.key {
+        case .leftArrow: delta.width = -step
+        case .rightArrow: delta.width = step
+        case .upArrow: delta.height = -step
+        default: delta.height = step
+        }
+        // A run of key presses is one Undo Move.
+        if lastNudge?.joint != joint || Date().timeIntervalSince(lastNudge?.time ?? .distantPast) > 1 { poseUndo.append(pose) }
+        lastNudge = (joint, Date())
+        if pose.original == nil { pose.original = pose.joints }
+        pose.move(joint, to: CGPoint(x: at.x + delta.width / fitted.width, y: at.y + delta.height / fitted.height))
+        hoverJoint = nil
+        save(pose, at: index)
+        return true
+    }
+
+    /// Stores an edited pose with a fresh description; the stick figure that is sent follows the joints.
+    private func save(_ pose: PoseData, at index: Int) {
+        var pose = pose
+        let ref = controller.references[index]
+        pose.description = ReferenceVision.describe(pose.joints, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
+        controller.references[index].pose = pose
+    }
+
+    /// The joint nearest a spot on the canvas, within `reach` points.
+    private func joint(near spot: CGPoint, in pose: PoseData, fitted: CGRect, reach: CGFloat) -> String? {
+        func distance(_ p: CGPoint) -> CGFloat {
+            hypot(fitted.minX + p.x * fitted.width - spot.x, fitted.minY + p.y * fitted.height - spot.y)
+        }
+        return pose.joints.min { distance($0.value) < distance($1.value) }.flatMap { distance($0.value) < reach ? $0.key : nil }
     }
 
     private func drawGesture(fitted: CGRect) -> some Gesture {
@@ -198,26 +309,37 @@ struct ReferenceEditorSheet: View {
                     guard let index, var pose = controller.references[index].pose else { break }
                     if dragJoint == nil, hypot(value.translation.width, value.translation.height) > 3 {
                         // Start dragging the joint nearest the press (within ~20 pt).
-                        let start = value.startLocation
-                        dragJoint = pose.joints.min { a, b in
-                            hypot(fitted.minX + a.value.x * fitted.width - start.x, fitted.minY + a.value.y * fitted.height - start.y)
-                                < hypot(fitted.minX + b.value.x * fitted.width - start.x, fitted.minY + b.value.y * fitted.height - start.y)
-                        }.flatMap { j in
-                            hypot(fitted.minX + j.value.x * fitted.width - start.x, fitted.minY + j.value.y * fitted.height - start.y) < 20 ? j.key : nil
-                        }
+                        dragJoint = joint(near: value.startLocation, in: pose, fitted: fitted, reach: 20)
                         if dragJoint != nil {
                             poseUndo.append(pose)
                             if pose.original == nil { pose.original = pose.joints }
+                            selectedJoint = dragJoint
+                            lastNudge = nil
+                            if dragJoint == "root", NSEvent.modifierFlags.contains(.option) { figureDrag = pose }
                         }
                     }
-                    if let joint = dragJoint {
-                        pose.joints[joint] = point
+                    if var figure = figureDrag {
+                        figure.moveAll(by: CGSize(width: value.translation.width / fitted.width, height: value.translation.height / fitted.height))
+                        controller.references[index].pose = figure
+                    } else if let joint = dragJoint {
+                        pose.move(joint, to: point)
                         controller.references[index].pose = pose
                     }
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
+                canvasFocused = true
+                defer {
+                    lastPoint = nil
+                    dragJoint = nil
+                    figureDrag = nil
+                    dragStart = nil
+                    dragRect = nil
+                    currentStroke = []
+                }
                 guard let index else { return }
+                let isClick = hypot(value.translation.width, value.translation.height) <= 3
+                let isDoubleClick = isClick && NSApp.currentEvent?.clickCount == 2
                 switch tool {
                 case .head:
                     if let rect = dragRect, rect.width > 0.02, rect.height > 0.02 { controller.references[index].headCrop = rect }
@@ -230,45 +352,36 @@ struct ReferenceEditorSheet: View {
                         controller.references[index].coverStrokes.append(CoverStroke(points: currentStroke, radius: brushRadius))
                     }
                 case .pose:
-                    if dragJoint != nil, var pose = controller.references[index].pose {
-                        // Re-describe the edited pose; the stick figure sent follows the joints.
-                        let ref = controller.references[index]
-                        pose.description = ReferenceVision.describe(pose.joints, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
-                        controller.references[index].pose = pose
+                    if dragJoint != nil, let pose = controller.references[index].pose {
+                        save(pose, at: index)
+                    } else if isClick, let pose = controller.references[index].pose,
+                              let joint = joint(near: value.location, in: pose, fitted: fitted, reach: 14) {
+                        selectedJoint = joint
                     } else if let start = dragStart ?? lastPoint, let pose = controller.references[index].pose,
                        let limb = ReferenceVision.limb(at: start, pose: pose,
                                                        aspect: Double(controller.references[index].pixelWidth) / Double(max(controller.references[index].pixelHeight, 1))) {
                         let current = controller.references[index].perspective.limbDepth[limb] ?? .neutral
                         controller.references[index].perspective.limbDepth[limb] = current.next
+                    } else if isClick {
+                        selectedJoint = nil
+                        if isDoubleClick { viewport.fit() }
                     }
                 }
-                lastPoint = nil
-                dragJoint = nil
-                dragStart = nil
-                dragRect = nil
-                currentStroke = []
+                if isDoubleClick, tool == .head || tool == .boxes { viewport.fit() }
             }
     }
 
     private func revertPose() {
         guard let index, var pose = controller.references[index].pose, let original = pose.original else { return }
         poseUndo.append(pose)
-        let ref = controller.references[index]
         pose.joints = original
-        pose.description = ReferenceVision.describe(original, aspect: Double(ref.pixelWidth) / Double(max(ref.pixelHeight, 1)))
-        controller.references[index].pose = pose
+        lastNudge = nil
+        save(pose, at: index)
     }
 
     private func normalized(_ point: CGPoint, in fitted: CGRect) -> CGPoint {
         CGPoint(x: min(max((point.x - fitted.minX) / fitted.width, 0), 1),
                 y: min(max((point.y - fitted.minY) / fitted.height, 0), 1))
-    }
-
-    private func fittedRect(imageSize: CGSize, in container: CGSize) -> CGRect {
-        guard imageSize.width > 0, imageSize.height > 0 else { return CGRect(origin: .zero, size: container) }
-        let scale = min(container.width / imageSize.width, container.height / imageSize.height)
-        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-        return CGRect(x: (container.width - size.width) / 2, y: (container.height - size.height) / 2, width: size.width, height: size.height)
     }
 
     // MARK: Tool controls
@@ -344,7 +457,7 @@ struct ReferenceEditorSheet: View {
                     .help("Camera height and which limbs point toward or away from the camera")
                 }
                 Button("Undo Move") {
-                    if let index, let last = poseUndo.popLast() { controller.references[index].pose = last }
+                    if let index, let last = poseUndo.popLast() { controller.references[index].pose = last; lastNudge = nil }
                 }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(poseUndo.isEmpty)
@@ -403,22 +516,20 @@ struct ReferenceEditorSheet: View {
                     }
                 }
             }
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
         }
         .padding(20)
     }
 
     private func rebuild(reference: ReferenceImage, archive: Data) async {
+        // Wait out a drag or a run of arrow keys before building the preview again.
+        if !parts.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+        guard !Task.isCancelled else { return }
         isBuilding = true
         let letter = ReferencePayload.letter(index ?? 0)
         let built = await Task.detached(priority: .userInitiated) {
             ReferencePayload.parts(for: reference, archive: archive, letter: letter)
         }.value
+        guard !Task.isCancelled else { return }
         parts = built
         isBuilding = false
     }

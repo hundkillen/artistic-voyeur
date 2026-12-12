@@ -23,8 +23,30 @@ struct PoseData: Codable, Hashable, Sendable {
 
     var isEdited: Bool { original != nil && original != joints }
 
-    /// "leftElbow" → "Left elbow".
+    /// Moves one joint. The pelvis follows when a hip moves, so the torso the AI reads about stays right.
+    mutating func move(_ joint: String, to point: CGPoint) {
+        guard let old = joints[joint] else { return }
+        let new = Self.inside(point)
+        joints[joint] = new
+        guard joint == "leftHip" || joint == "rightHip", let root = joints["root"] else { return }
+        let share = joints["leftHip"] != nil && joints["rightHip"] != nil ? 0.5 : 1
+        joints["root"] = Self.inside(CGPoint(x: root.x + (new.x - old.x) * share, y: root.y + (new.y - old.y) * share))
+    }
+
+    /// Moves the whole figure, stopping at the image's edges so it keeps its shape.
+    mutating func moveAll(by delta: CGSize) {
+        let xs = joints.values.map(\.x), ys = joints.values.map(\.y)
+        guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() else { return }
+        let dx = min(max(delta.width, min(0, -minX)), max(0, 1 - maxX))
+        let dy = min(max(delta.height, min(0, -minY)), max(0, 1 - maxY))
+        joints = joints.mapValues { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+    }
+
+    private static func inside(_ p: CGPoint) -> CGPoint { CGPoint(x: min(max(p.x, 0), 1), y: min(max(p.y, 0), 1)) }
+
+    /// "leftElbow" → "Left elbow". Vision's "root" is the middle of the hips.
     static func displayName(_ joint: String) -> String {
+        if joint == "root" { return "Pelvis" }
         var words: [String] = []
         var current = ""
         for ch in joint {

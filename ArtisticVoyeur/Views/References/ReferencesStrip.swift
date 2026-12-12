@@ -294,11 +294,16 @@ struct PoseOverlay: View {
     var handleSize: CGFloat = 6
     /// Joint under the pointer (or being dragged): drawn larger.
     var highlighted: String? = nil
+    /// The joint the arrow keys move: keeps a ring.
+    var selected: String? = nil
+    /// Where the image is on the canvas (nil = it fills it). Lets a zoomed image keep a canvas the size of the view.
+    var imageRect: CGRect? = nil
 
     var body: some View {
         Canvas { context, size in
+            let image = imageRect ?? CGRect(origin: .zero, size: size)
             func point(_ name: String) -> CGPoint? {
-                pose.joints[name].map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+                pose.joints[name].map { CGPoint(x: image.minX + $0.x * image.width, y: image.minY + $0.y * image.height) }
             }
             for (a, b, color) in ReferenceVision.limbs {
                 guard let p = point(a), let q = point(b) else { continue }
@@ -314,6 +319,9 @@ struct PoseOverlay: View {
                 let rect = CGRect(x: p.x - r, y: p.y - r, width: size, height: size)
                 if name == highlighted {
                     context.fill(Path(ellipseIn: rect.insetBy(dx: -5, dy: -5)), with: .color(Color.accentColor.opacity(0.3)))
+                }
+                if name == selected {
+                    context.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(.yellow), lineWidth: 2)
                 }
                 context.fill(Path(ellipseIn: rect), with: .color(.white))
                 if handleSize > 6 {

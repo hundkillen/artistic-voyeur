@@ -9,6 +9,7 @@ A native macOS SwiftUI app (macOS 26+, Liquid Glass) that analyzes an image with
 - **The bar: zero errors and zero warnings.** Swift language mode is 5 (Swift 6 compiler). The deployment target is macOS 26.0, so Liquid Glass APIs are used directly, without `#available`.
 - Signing: Automatic, team `P5F675ZW6E`, sandboxed (network client and user-selected read-write files, needed for exporting card and pose PNGs).
 - Elias often has the app running from Xcode. **Don't kill his running instance.** Build, then ask him to relaunch (⌘Q, ⌘R).
+- **Never open test windows on his screen without asking first** (also "off-screen" ones: they showed up).
 - To check UI without disturbing him, render views off-screen (ImageRenderer or small Swift scripts in the scratchpad), or screenshot his window with `screencapture -l <windowID>` when it's on screen.
 
 ## Architecture
@@ -79,6 +80,7 @@ Key types and flows:
 - `ReferencePayload.parts(...)` decides exactly what is sent per tag kind (`ReferenceAspects.kind`): pose → stick figure + text only; head tags → head crop; detail tags → box close-ups; everything else → covered whole image.
 - **Apply References** (references row "Apply to Prompts" = all image cards; card menu = one card): `controller.applyReferences(to:)` sends the CURRENT prompts (edits and mods kept) plus the tagged reference parts, not the main image (`PromptBuilder.applyReferencesInstructions`); only the tagged aspects change, the rest is word for word; conflicts ask via `pendingModQuestion`; each card gets a new version.
 - `VisionProvider.send(instructions:images:)` sends several captioned images in one request.
+- **Edit What's Sent** (`ReferenceEditorSheet`): as big as the main window (`EditorWindowBridge` follows the sheet's parent), the "What will be sent" column can be hidden (AppStorage `referencePreviewHidden`). `CanvasViewport` does zoom (1–8×: pinch, ⌘-scroll, ⌘+/⌘−/⌘0) and pan (scroll); all drawing goes through its `rect`, so dots keep their size. Pose: arrow keys nudge the selected joint one screen point (⇧ ten). `PoseData.move` makes the pelvis (Vision's "root", shown as "Pelvis") follow the hips by half of each hip's move; ⌥-drag on it moves the whole figure (`moveAll`).
 - **References with a text prompt:** `ReferencesStrip` also shows on the text start page (`isComposingText`: `hasWork` is true but the start page stays; `beginTextSession` keeps the references added there) and in text sessions. `adaptText` sends the tagged parts in the same call (`PromptBuilder.textReferenceRules`): a reference decides its tagged aspects, the text everything else. Create Prompt makes no AI call; bring references in with Apply to Prompts.
 
 ## Depth maps
