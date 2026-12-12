@@ -497,26 +497,39 @@ struct ModPlacement {
     let index: Int
     let tabPositions: [ModTab.ID: Int]
     let pinPosition: Int?
+    let setPositions: [ModSet.ID: Int]
 
     @MainActor
     static func capture(_ id: QuickMod.ID, in store: ModStore) -> ModPlacement {
         let index = store.index(of: id)
         var positions: [ModTab.ID: Int] = [:]
         for tab in store.tabs { if let p = tab.modIDs.firstIndex(of: id) { positions[tab.id] = p } }
+        var inSets: [ModSet.ID: Int] = [:]
+        for set in store.sets { if let p = set.modIDs.firstIndex(of: id) { inSets[set.id] = p } }
         return ModPlacement(id: id, mod: index.map { store.mods[$0] }, index: index ?? store.mods.count, tabPositions: positions,
-                            pinPosition: store.pinned.firstIndex(of: id))
+                            pinPosition: store.pinned.firstIndex(of: id), setPositions: inSets)
     }
 
     @MainActor
     func restore(in store: ModStore) {
+        // There was no mod: undoing a new one, or deleting it again.
+        guard let mod else {
+            store.remove(id: id)
+            return
+        }
         // Keep the newest edits of the mod itself if it still exists.
         let current = store.index(of: id).map { store.mods[$0] }
         store.mods.removeAll { $0.id == id }
         for i in store.tabs.indices { store.tabs[i].modIDs.removeAll { $0 == id } }
-        guard let mod = current ?? mod else { return }
-        store.mods.insert(mod, at: min(index, store.mods.count))
-        // A deleted mod that comes back gets its pin back.
-        if let pinPosition, !store.isPinned(id), current == nil { store.pinned.insert(id, at: min(pinPosition, store.pinned.count)) }
+        store.mods.insert(current ?? mod, at: min(index, store.mods.count))
+        // A deleted mod that comes back gets its pin and sets back.
+        if current == nil {
+            if let pinPosition, !store.isPinned(id) { store.pinned.insert(id, at: min(pinPosition, store.pinned.count)) }
+            for i in store.sets.indices {
+                guard let p = setPositions[store.sets[i].id], !store.sets[i].modIDs.contains(id) else { continue }
+                store.sets[i].modIDs.insert(id, at: min(p, store.sets[i].modIDs.count))
+            }
+        }
         for i in store.tabs.indices {
             if let p = tabPositions[store.tabs[i].id] { store.tabs[i].modIDs.insert(id, at: min(p, store.tabs[i].modIDs.count)) }
         }
