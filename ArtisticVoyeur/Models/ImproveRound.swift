@@ -16,6 +16,8 @@ struct ImproveRound: Identifiable, Hashable, Codable, Sendable {
     /// The card's text when it was compared; the fixes were made in this.
     var basePrompt: String
     var rating: Int?
+    /// What the user said was wrong.
+    var note: String?
     /// Compared with the round before.
     var better: [String] = []
     var unchanged: [String] = []

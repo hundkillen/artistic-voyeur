@@ -113,7 +113,7 @@ final class BatchRunner {
         let name = url.lastPathComponent
         let image = try await Task.detached(priority: .userInitiated) { try ImageProcessor.load(data: data, name: name) }.value
         let instructions = PromptBuilder.analysisInstructions(
-            targets: targets, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            targets: targets, image: image, tasteful: settings.tasteful, guidance: settings.guidanceWithRules,
             language: settings.analysisLanguage
         )
         // Same provider chain as the main window: a refusal moves on to the next provider.

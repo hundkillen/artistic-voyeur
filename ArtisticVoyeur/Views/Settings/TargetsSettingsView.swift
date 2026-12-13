@@ -144,23 +144,7 @@ private struct TargetEditor: View {
                     Text("Nothing yet. Compare & Improve suggests a lesson when its rounds show what works.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach($target.lessons) { $lesson in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Toggle("Use this lesson", isOn: $lesson.isOn)
-                            .labelsHidden()
-                            .toggleStyle(.checkbox)
-                        TextField("Lesson", text: $lesson.text, axis: .vertical)
-                            .labelsHidden()
-                            .textFieldStyle(.plain)
-                            .foregroundStyle(lesson.isOn ? .primary : .secondary)
-                        Button("Delete Lesson", systemImage: "trash") {
-                            target.lessons.removeAll { $0.id == lesson.id }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Delete this lesson")
-                    }
-                }
+                LearnedRuleRows(rules: $target.lessons)
             } header: {
                 Text("Learned from results")
             } footer: {

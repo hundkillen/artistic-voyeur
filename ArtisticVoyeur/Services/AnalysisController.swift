@@ -657,7 +657,7 @@ final class AnalysisController {
         }
         let characterNote = character.map(PromptBuilder.lockedCharacterNote) ?? ""
         let instructions = PromptBuilder.analysisInstructions(
-            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            targets: enabled, image: image, tasteful: settings.tasteful, guidance: settings.guidanceWithRules,
             language: settings.analysisLanguage, likeness: character != nil
         ) + characterNote
         let usedCharacter = character != nil
@@ -1422,6 +1422,7 @@ final class AnalysisController {
     func compare(_ generated: GeneratedImage, cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore) async throws {
         guard let original = image, let card = results.first(where: { $0.id == cardID }),
               let url = generatedURL(generated), let data = try? Data(contentsOf: url) else { throw ProviderError.unreadableResponse }
+        if let note = generated.note, let reason = ContentGuard.problem(in: note) { throw ContentGuard.Blocked(reason: reason) }
         let generatedImage = try ImageProcessor.load(data: data, name: "generated")
         let (instructions, maker) = Self.comparePlan(generated, card: card, targets: targets, tasteful: settings.tasteful)
         let reply = try await firstAnswer(settings: settings) {
@@ -1431,6 +1432,33 @@ final class AnalysisController {
         }
         let round = try Self.readRound(reply, generated: generated, card: card, maker: maker)
         if let i = results.firstIndex(where: { $0.id == cardID }) { results[i].addRound(round) }
+        if let entry = currentEntryID, let miss = Self.miss(in: reply, generated: generated, card: card, image: entry) {
+            AnalysisLearning.shared.record(miss)
+            Task {
+                await AnalysisLearning.shared.checkIfDue { instructions in
+                    try await self.firstAnswer(settings: settings) { try await $0.complete(instructions: instructions) }
+                }
+            }
+        }
+    }
+
+    /// What the comparison says about the analysis itself. A prompt changed by mods is meant to differ from the
+    /// image, so then only the user's words count; a prompt marked Refused isn't used at all.
+    static func miss(in reply: String, generated: GeneratedImage, card: PromptResult, image: UUID) -> AnalysisMiss? {
+        guard let object = PromptResponseParser.jsonObject(in: reply),
+              !card.markedVersions.contains(where: { $0.outcome == .refused && $0.prompt == generated.prompt }) else { return nil }
+        let mods = card.versions.last { $0.prompt == generated.prompt }?.appliedMods ?? card.appliedMods
+        let note = generated.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let miss = AnalysisMiss(imageID: image, resultID: generated.id,
+                                missed: mods.isEmpty ? Array(PromptResponseParser.stringArray(object["missed"]).prefix(5)) : [],
+                                note: note?.isEmpty == false ? note : nil)
+        return miss.missed.isEmpty && miss.note == nil ? nil : miss
+    }
+
+    func noteGenerated(_ generatedID: GeneratedImage.ID, on cardID: PromptResult.ID, note: String) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }),
+              let g = results[i].generations?.firstIndex(where: { $0.id == generatedID }) else { return }
+        results[i].generations?[g].note = note.isEmpty ? nil : note
     }
 
     /// What Compare & Improve sends, and the target its lesson would be about.
@@ -1443,12 +1471,13 @@ final class AnalysisController {
         let history = card.roundsBefore(generated).map { round in
             var round = round
             round.rating = card.generations?.first { $0.id == round.resultID }?.rating ?? round.rating
+            round.note = card.generations?.first { $0.id == round.resultID }?.note ?? round.note
             return round
         }
         let instructions = PromptBuilder.compareInstructions(
             used: generated.prompt, usedNegative: card.negative(for: generated.prompt),
             current: card.prompt == generated.prompt ? nil : (card.prompt, card.negativePrompt),
-            target: target, maker: maker, rating: rating, history: history, skippedLessons: skippedLessons(card), tasteful: tasteful
+            target: target, maker: maker, rating: rating, note: generated.note, history: history, skippedLessons: skippedLessons(card), tasteful: tasteful
         )
         return (instructions, maker)
     }
@@ -1467,6 +1496,7 @@ final class AnalysisController {
         var round = ImproveRound(
             resultID: generated.id, generator: maker?.name ?? card.targetName, usedPrompt: generated.prompt, basePrompt: card.prompt,
             rating: card.generations?.first { $0.id == generated.id }?.rating ?? generated.rating,
+            note: generated.note,
             differences: list("differences"), changes: list("changes"), prompt: prompt,
             negativePrompt: (object["negative_prompt"] as? String).flatMap { $0.isEmpty || $0.lowercased() == "null" ? nil : $0 }
         )
@@ -2370,7 +2400,7 @@ final class AnalysisController {
         images += referenceImages
         let instructions = PromptBuilder.referenceInstructions(
             targets: enabled, mainImage: main, references: summaries, tasteful: settings.tasteful,
-            guidance: settings.analysisGuidance, language: settings.analysisLanguage,
+            guidance: settings.guidanceWithRules, language: settings.analysisLanguage,
             frame: main == nil && implicitDepth != nil ? image : nil
         )
         return (images, instructions)

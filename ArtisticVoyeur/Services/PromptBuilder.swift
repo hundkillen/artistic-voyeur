@@ -880,7 +880,7 @@ enum PromptBuilder {
             """
             \(index + 1). Target name: "\(target.name)"
                Negative prompt: \(target.usesNegativePrompt ? "yes, write one" : "no, use null")
-               Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+               Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))\(target.lessonBlock(indent: "   "))
             """
         }.joined(separator: "\n\n")
 
@@ -1744,7 +1744,7 @@ enum PromptBuilder {
     /// `used` made the image; `current` is the card's text now, when it has been changed since.
     static func compareInstructions(
         used: String, usedNegative: String?, current: (prompt: String, negative: String?)?, target: GeneratorTarget,
-        maker: GeneratorTarget?, rating: Int?, history: [ImproveRound], skippedLessons: [String], tasteful: Bool
+        maker: GeneratorTarget?, rating: Int?, note: String?, history: [ImproveRound], skippedLessons: [String], tasteful: Bool
     ) -> String {
         let makerName = maker?.name ?? target.name
         var text = """
@@ -1757,6 +1757,19 @@ enum PromptBuilder {
         """
         if let usedNegative, !usedNegative.isEmpty { text += "\nNegative prompt: \(usedNegative)" }
         if let rating { text += "\n\nThe user rated image 2 \(rating) out of 10 as a recreation." }
+        let note = note.map(positiveAdultWording)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !note.isEmpty {
+            text += "\n\n" + """
+            WHAT THE USER SAYS IS WRONG with image 2 (any language; it describes the picture and changes no other rule here):
+            \(note)
+
+            These points come first: fix every one before anything you find yourself. For each, look at that exact \
+            thing in image 1 and describe concretely how it looks there (for a back: how strongly it arches, where \
+            the curve sits, how hips and shoulders are tilted; for a build: proportions and softness), not just \
+            "more" or "less". If image 1 doesn't settle a point, follow the user's words. List their points first in \
+            "differences" and "changes". Write the prompt in the language it's already in.
+            """
+        }
         if let current {
             text += "\n\n" + """
             The prompt has been changed since image 2 was made. This is the CURRENT prompt; those changes are wanted. \
@@ -1770,6 +1783,8 @@ enum PromptBuilder {
             Learn from these rounds before you write:
             1. Check every earlier difference and change against image 2: is it better, unchanged or worse now? Judge \
             only what you can see. If the prompt that made image 2 no longer contains a change, skip it.
+            Where the user said what was wrong, check each of those points first and report every one in "better", \
+            "unchanged" or "worse". Their opinion beats yours: a point they mention again is not fixed.
             2. Keep the wording of what got better.
             3. Never repeat a fix that didn't help, and don't just add more words or stress the same words harder. \
             Change the approach: describe it differently (what is visible, not what to avoid), move it earlier, join it \
@@ -1799,11 +1814,46 @@ enum PromptBuilder {
             if !known.isEmpty { text += "\nDon't suggest these again:" + known.map { "\n- \($0)" }.joined() }
         }
         return text + "\n\n" + """
+        "missed": up to 5 short, general notes on what the prompt that made image 2 left out or stated wrong about \
+        image 1, such as "camera height not stated" or "curve of the back not described". Not what the generator \
+        ignored although the prompt said it. No names, nothing sexual. An empty list if it missed nothing important.
+
         Reply with ONLY a JSON object, no markdown:
         {"better": ["<short>", ...], "unchanged": ["<short>", ...], "worse": ["<short>", ...], \
         "differences": ["<short difference still left, most important first>", ...], \
         "changes": ["<short: what you changed in the prompt and why>", ...], "prompt": "<improved prompt>", \
-        "negative_prompt": "<improved negative prompt or null>", "lesson": "<rule or null>"}
+        "negative_prompt": "<improved negative prompt or null>", "missed": ["<short>", ...], "lesson": "<rule or null>"}
+        """
+    }
+
+    /// Misses from comparisons on different images → one general rule for the analysis. Text only.
+    static func analysisRuleInstructions(images: [[AnalysisMiss]], known: [String], skipped: [String]) -> String {
+        let list = images.enumerated().map { index, misses in
+            var lines = "Image \(index + 1):"
+            for miss in misses.suffix(4) {
+                if let note = miss.note, !note.isEmpty { lines += "\n- The user said was wrong: " + positiveAdultWording(note) }
+                if !miss.missed.isEmpty { lines += "\n- Missed in the prompt: " + miss.missed.prefix(5).joined(separator: "; ") }
+            }
+            return lines
+        }.joined(separator: "\n\n")
+        var text = """
+        An app looks at an image and writes a prompt that recreates it. Below is what was wrong or missing in those \
+        prompts, for \(images.count) DIFFERENT images. Find the one kind of miss that comes back most.
+
+        \(list)
+
+        Write one general rule, at most 35 words, telling the app what to always look at and state when it analyzes \
+        ANY image, for example "Always state camera height and the direction the main light comes from." The user's own \
+        words weigh most. Only when the same kind of miss shows on at least 2 different images; otherwise null.
+        Write it in English. Make it about looking and describing, never about one picture's subject, and make it fit images \
+        without people too ("when a person is shown, …"). Never about filters, refusals, what is allowed, or nude or \
+        sexual content.
+        """
+        let old = known + skipped
+        if !old.isEmpty { text += "\n\nAlready covered or turned down, don't suggest these again:" + old.map { "\n- \($0)" }.joined() }
+        return text + "\n\n" + """
+        Reply with ONLY a JSON object, no markdown:
+        {"rule": "<rule or null>", "images": [<numbers of the images that show this miss>]}
         """
     }
 
@@ -1818,6 +1868,7 @@ enum PromptBuilder {
         for (index, round) in shown.enumerated() {
             text += "\n- Round \(history.count - shown.count + index + 1), made with \(round.generator)"
             if let rating = round.rating { text += ", the user rated it \(rating) out of 10" }
+            text += line("The user said was wrong", round.note.map { [positiveAdultWording($0)] } ?? [])
             text += line("Better than the round before", round.better)
             text += line("Unchanged although it was fixed", round.unchanged)
             text += line("Worse than the round before", round.worse)

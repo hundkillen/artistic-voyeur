@@ -109,6 +109,12 @@ struct CompareSheet: View {
         guard let round, let card else { return false }
         return card.prompt != round.basePrompt && card.prompt != round.prompt
     }
+    private var note: String { (generated?.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The user wrote something after the comparison: compare again before applying.
+    private var hasNewNote: Bool {
+        guard let round, round.appliedAt == nil else { return false }
+        return !note.isEmpty && note != (round.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -131,7 +137,7 @@ struct CompareSheet: View {
                 imageColumn(title: generated?.provider.map { "Result · \($0.displayName)" } ?? "Result · added by you",
                             image: generated.flatMap { controller.generatedImage($0) })
             }
-            .frame(height: 300)
+            .frame(height: round == nil ? 300 : 220)
 
             if let generated {
                 HStack {
@@ -151,18 +157,28 @@ struct CompareSheet: View {
                 .controlSize(.small)
             }
 
-            if round != nil || !earlier.isEmpty {
+            if generated != nil {
+                WhatsWrongField(text: Binding(get: { generated?.note ?? "" },
+                                              set: { controller.noteGenerated(generatedID, on: cardID, note: $0) }))
+                    .disabled(isComparing)
+            }
+
+            if round != nil || !earlier.isEmpty || AnalysisLearning.shared.suggestion != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        AnalysisRuleSuggestion()
                         if let round { RoundDetails(round: round, cardID: cardID) }
                         if !earlier.isEmpty { EarlierRounds(rounds: earlier) { controller.forgetRounds(on: cardID) } }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: round == nil ? 90 : 300)
+                .frame(height: round == nil ? 90 : 250)
                 .scrollBounceBehavior(.basedOnSize)
             }
-            if isOutdated {
+            if hasNewNote {
+                Label("Compare Again to include what you wrote.", systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if isOutdated {
                 Label("The prompt has changed since this comparison. Compare Again keeps your changes; Apply Fix replaces them (the old version stays in the Timeline).",
                       systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
@@ -179,16 +195,13 @@ struct CompareSheet: View {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 if let round {
-                    Button { runCompare() } label: {
-                        if isComparing { ProgressView().controlSize(.small) } else { Text("Compare Again") }
+                    if hasNewNote {
+                        applyButton(round).buttonStyle(.glass)
+                        compareAgainButton.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+                    } else {
+                        compareAgainButton.buttonStyle(.glass)
+                        applyButton(round).buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
                     }
-                    .buttonStyle(.glass)
-                    .disabled(isComparing || controller.image == nil)
-                    Button("Apply Fix") { controller.applyFix(round, to: cardID); dismiss() }
-                        .buttonStyle(.glassProminent)
-                        .disabled(isComparing || card?.prompt == round.prompt)
-                        .keyboardShortcut(.defaultAction)
-                        .help("Save the improved prompt as a new version (then make the image again)")
                 } else {
                     Button {
                         runCompare()
@@ -204,6 +217,19 @@ struct CompareSheet: View {
         .padding(24)
         .frame(width: 820)
         .onChange(of: generatedID) { errorText = nil }
+    }
+
+    private var compareAgainButton: some View {
+        Button { runCompare() } label: {
+            if isComparing { ProgressView().controlSize(.small) } else { Text("Compare Again") }
+        }
+        .disabled(isComparing || controller.image == nil)
+    }
+
+    private func applyButton(_ round: ImproveRound) -> some View {
+        Button("Apply Fix") { controller.applyFix(round, to: cardID); dismiss() }
+            .disabled(isComparing || card?.prompt == round.prompt)
+            .help("Save the improved prompt as a new version (then make the image again)")
     }
 
     private func imageColumn(title: String, image: NSImage?) -> some View {
@@ -243,7 +269,14 @@ struct RoundDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let lesson = round.lesson, let state = round.lessonState, state != .skipped { lessonCard(lesson, state) }
+            if let lesson = round.lesson, let state = round.lessonState, state != .skipped {
+                LearnedSuggestionCard(
+                    title: "Learned about \(round.generator)", text: lesson,
+                    detail: state == .saved ? "Saved. Change or delete it in Settings → Targets." : "Save it to use it in every new prompt for \(round.generator).",
+                    canSave: targets.targets.contains { $0.name == round.generator },
+                    answer: state == .suggested ? { controller.answerLesson(round, on: cardID, save: $0, targets: targets) } : nil
+                )
+            }
             if !(round.better + round.unchanged + round.worse).isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Since last time").font(.headline)
@@ -278,28 +311,6 @@ struct RoundDetails: View {
                 .help(kind)
         }
     }
-
-    private func lessonCard(_ lesson: String, _ state: ImproveRound.LessonState) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.title3)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Learned about \(round.generator)").font(.headline)
-                Text(lesson).font(.callout).textSelection(.enabled)
-                Text(state == .saved ? "Saved. Change or delete it in Settings → Targets." : "Save it to use it in every new prompt for \(round.generator).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            if state == .suggested {
-                Button("Skip") { controller.answerLesson(round, on: cardID, save: false, targets: targets) }
-                    .buttonStyle(.glass)
-                Button("Save") { controller.answerLesson(round, on: cardID, save: true, targets: targets) }
-                    .buttonStyle(.glassProminent)
-                    .disabled(!targets.targets.contains { $0.name == round.generator })
-            }
-        }
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
-    }
 }
 
 /// The card's memory: what earlier rounds tried, sent along with the next comparison.
@@ -327,5 +338,46 @@ struct EarlierRounds: View {
             .padding(.top, 6)
         }
         .font(.callout)
+    }
+}
+
+/// The user's own words about the result, with buttons for the usual suspects.
+struct WhatsWrongField: View {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    static let topics = ["Pose", "Body shape", "Face", "Hands", "Camera angle", "Light", "Colors", "Clothes", "Background"]
+
+    /// Adds "Topic: " to what's written, on its own after a comma.
+    static func adding(_ topic: String, to text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return topic + ": " }
+        return trimmed + (trimmed.hasSuffix(",") || trimmed.hasSuffix(".") ? " " : ", ") + topic.lowercased() + ": "
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("What's wrong?").font(.headline)
+                Text("Optional, any language. These points are fixed first.").font(.callout).foregroundStyle(.secondary)
+            }
+            TextField("What's wrong?", text: $text, prompt: Text("Back isn't arched enough, body mass too slim…"), axis: .vertical)
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .lineLimit(1...3)
+                .focused($isFocused)
+                .padding(10)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            FlowLayout(spacing: 6) {
+                ForEach(Self.topics, id: \.self) { topic in
+                    Button(topic) {
+                        text = Self.adding(topic, to: text)
+                        isFocused = true
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                }
+            }
+        }
     }
 }

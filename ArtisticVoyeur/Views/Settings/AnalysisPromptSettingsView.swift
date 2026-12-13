@@ -63,6 +63,8 @@ struct AnalysisPromptSettingsView: View {
                         .disabled(!settings.isGuidanceCustomized)
                 }
 
+                AnalysisRulesSection()
+
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Added automatically (locked)", systemImage: "lock.fill")
                         .font(.headline)
@@ -95,7 +97,7 @@ struct AnalysisPromptSettingsView: View {
     private var fullText: String {
         PromptBuilder.analysisInstructions(
             targets: targets.enabledTargets, image: controller.image,
-            tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            tasteful: settings.tasteful, guidance: settings.guidanceWithRules,
             language: settings.analysisLanguage
         )
     }
@@ -129,7 +131,7 @@ struct PromptPreviewSheet: View {
     var body: some View {
         let text = PromptBuilder.analysisInstructions(
             targets: targets.enabledTargets, image: controller.image,
-            tasteful: settings.tasteful, guidance: settings.analysisGuidance,
+            tasteful: settings.tasteful, guidance: settings.guidanceWithRules,
             language: settings.analysisLanguage
         )
 

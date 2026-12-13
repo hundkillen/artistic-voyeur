@@ -10,6 +10,8 @@ struct GeneratedImage: Identifiable, Hashable, Codable, Sendable {
     var prompt: String
     var fileName: String
     var rating: Int?
+    /// What the user says is wrong with it, sent first in Compare & Improve.
+    var note: String?
 }
 
 /// One saved state of a card's prompt. Step 3 turns these into the full, persisted timeline.
