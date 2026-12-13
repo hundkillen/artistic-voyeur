@@ -1417,37 +1417,96 @@ final class AnalysisController {
 
     // MARK: Compare + "Make it more like"
 
-    struct Comparison: Sendable {
-        var differences: [String]
-        var prompt: String
-        var negativePrompt: String?
-    }
-
-    /// Compares a generated image with the original and proposes a better prompt.
-    func compare(_ generated: GeneratedImage, cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore) async throws -> Comparison {
+    /// Compares a generated image with the original and proposes a better prompt. The round is kept on the card,
+    /// and earlier rounds go along so a fix that didn't help isn't tried again.
+    func compare(_ generated: GeneratedImage, cardID: PromptResult.ID, targets: [GeneratorTarget], settings: SettingsStore) async throws {
         guard let original = image, let card = results.first(where: { $0.id == cardID }),
               let url = generatedURL(generated), let data = try? Data(contentsOf: url) else { throw ProviderError.unreadableResponse }
         let generatedImage = try ImageProcessor.load(data: data, name: "generated")
-        let target = Self.target(for: card, in: targets)
-        let instructions = PromptBuilder.compareInstructions(prompt: card.prompt, negative: card.negativePrompt, target: target, tasteful: settings.tasteful)
+        let (instructions, maker) = Self.comparePlan(generated, card: card, targets: targets, tasteful: settings.tasteful)
         let reply = try await firstAnswer(settings: settings) {
             try await $0.analyze(images: [ImagePart(caption: "Image 1: the ORIGINAL", image: original.encoded),
                                           ImagePart(caption: "Image 2: the GENERATED attempt", image: generatedImage.encoded)],
                                  instructions: instructions)
         }
+        let round = try Self.readRound(reply, generated: generated, card: card, maker: maker)
+        if let i = results.firstIndex(where: { $0.id == cardID }) { results[i].addRound(round) }
+    }
+
+    /// What Compare & Improve sends, and the target its lesson would be about.
+    static func comparePlan(_ generated: GeneratedImage, card: PromptResult, targets: [GeneratorTarget], tasteful: Bool)
+        -> (instructions: String, maker: GeneratorTarget?) {
+        let target = target(for: card, in: targets)
+        let maker = GeneratorTarget.maker(of: generated, card: target, in: targets)
+        let rating = card.generations?.first { $0.id == generated.id }?.rating ?? generated.rating
+        // Ratings may have been set after the round was made.
+        let history = card.roundsBefore(generated).map { round in
+            var round = round
+            round.rating = card.generations?.first { $0.id == round.resultID }?.rating ?? round.rating
+            return round
+        }
+        let instructions = PromptBuilder.compareInstructions(
+            used: generated.prompt, usedNegative: card.negative(for: generated.prompt),
+            current: card.prompt == generated.prompt ? nil : (card.prompt, card.negativePrompt),
+            target: target, maker: maker, rating: rating, history: history, skippedLessons: skippedLessons(card), tasteful: tasteful
+        )
+        return (instructions, maker)
+    }
+
+    private static func skippedLessons(_ card: PromptResult) -> [String] {
+        (card.improveRounds ?? []).filter { $0.lessonState == .skipped }.compactMap(\.lesson)
+    }
+
+    /// Reads the reply. A lesson needs an earlier round to build on and passes the checks in `TargetLesson.usable`.
+    static func readRound(_ reply: String, generated: GeneratedImage, card: PromptResult, maker: GeneratorTarget?) throws -> ImproveRound {
         guard let object = PromptResponseParser.jsonObject(in: reply),
               let prompt = (object["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
         else { throw ProviderError.unreadableResponse }
-        let negative = (object["negative_prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return Comparison(differences: PromptResponseParser.stringArray(object["differences"]), prompt: prompt, negativePrompt: negative)
+        if let reason = ContentGuard.problem(in: prompt) { throw ContentGuard.Blocked(reason: reason) }
+        let list = { (key: String) in PromptResponseParser.stringArray(object[key]) }
+        var round = ImproveRound(
+            resultID: generated.id, generator: maker?.name ?? card.targetName, usedPrompt: generated.prompt, basePrompt: card.prompt,
+            rating: card.generations?.first { $0.id == generated.id }?.rating ?? generated.rating,
+            differences: list("differences"), changes: list("changes"), prompt: prompt,
+            negativePrompt: (object["negative_prompt"] as? String).flatMap { $0.isEmpty || $0.lowercased() == "null" ? nil : $0 }
+        )
+        if !card.roundsBefore(generated).isEmpty {
+            round.better = list("better")
+            round.unchanged = list("unchanged")
+            round.worse = list("worse")
+            if let maker, let lesson = TargetLesson.usable(object["lesson"] as? String,
+                                                           known: maker.lessons.map(\.text) + skippedLessons(card)) {
+                round.lesson = lesson
+                round.lessonState = .suggested
+            }
+        }
+        return round
     }
 
     /// Applies a comparison's improved prompt as a new version.
-    func applyFix(_ comparison: Comparison, to cardID: PromptResult.ID) {
+    func applyFix(_ round: ImproveRound, to cardID: PromptResult.ID) {
         guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
-        let old = results[i]
-        results[i].update(prompt: comparison.prompt, negativePrompt: comparison.negativePrompt ?? old.negativePrompt,
-                          mods: old.appliedMods, cause: "Closer to original", provider: nil)
+        var card = results[i]
+        card.update(prompt: round.prompt, negativePrompt: round.negativePrompt ?? card.negativePrompt,
+                    mods: card.appliedMods, cause: "Closer to original", provider: nil)
+        card.updateRound(round.id) { $0.appliedAt = $0.appliedAt ?? Date() }
+        results[i] = card
+    }
+
+    /// Save or Skip for a suggested lesson.
+    func answerLesson(_ round: ImproveRound, on cardID: PromptResult.ID, save: Bool, targets: TargetStore) {
+        guard let lesson = round.lesson, let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        if save {
+            guard let target = targets.targets.first(where: { $0.name == round.generator }) else { return }
+            targets.addLesson(lesson, to: target.id)
+        }
+        results[i].updateRound(round.id) { $0.lessonState = save ? .saved : .skipped }
+    }
+
+    /// Starts over: the next comparison knows nothing about earlier rounds.
+    func forgetRounds(on cardID: PromptResult.ID) {
+        guard let i = results.firstIndex(where: { $0.id == cardID }) else { return }
+        results[i].improveRounds = nil
     }
 
     // MARK: Characters

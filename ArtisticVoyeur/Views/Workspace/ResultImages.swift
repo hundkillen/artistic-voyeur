@@ -95,12 +95,20 @@ struct CompareSheet: View {
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    @State private var comparison: AnalysisController.Comparison?
     @State private var isComparing = false
     @State private var errorText: String?
 
     private var card: PromptResult? { controller.results.first { $0.id == cardID } }
     private var generated: GeneratedImage? { card?.generations?.first { $0.id == generatedID } }
+    /// The latest comparison of this result, kept with the card.
+    private var round: ImproveRound? { card?.latestRound(of: generatedID) }
+    /// Applied rounds this result can tell something about.
+    private var earlier: [ImproveRound] { generated.flatMap { card?.roundsBefore($0) } ?? [] }
+    /// The card was changed after the comparison, so applying the fix would replace those changes.
+    private var isOutdated: Bool {
+        guard let round, let card else { return false }
+        return card.prompt != round.basePrompt && card.prompt != round.prompt
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -143,15 +151,21 @@ struct CompareSheet: View {
                 .controlSize(.small)
             }
 
-            if let comparison {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("What's different").font(.headline)
-                    ForEach(comparison.differences, id: \.self) { d in
-                        Label(d, systemImage: "arrow.right.circle").font(.callout)
+            if round != nil || !earlier.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let round { RoundDetails(round: round, cardID: cardID) }
+                        if !earlier.isEmpty { EarlierRounds(rounds: earlier) { controller.forgetRounds(on: cardID) } }
                     }
-                    Text("Improved prompt").font(.headline).padding(.top, 4)
-                    PromptText(text: comparison.prompt).frame(maxHeight: 120)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(height: round == nil ? 90 : 300)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            if isOutdated {
+                Label("The prompt has changed since this comparison. Compare Again keeps your changes; Apply Fix replaces them (the old version stays in the Timeline).",
+                      systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             if let errorText {
                 Label(errorText, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
@@ -164,9 +178,16 @@ struct CompareSheet: View {
                 }
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-                if let comparison {
-                    Button("Apply Fix") { controller.applyFix(comparison, to: cardID); dismiss() }
+                if let round {
+                    Button { runCompare() } label: {
+                        if isComparing { ProgressView().controlSize(.small) } else { Text("Compare Again") }
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isComparing || controller.image == nil)
+                    Button("Apply Fix") { controller.applyFix(round, to: cardID); dismiss() }
                         .buttonStyle(.glassProminent)
+                        .disabled(isComparing || card?.prompt == round.prompt)
+                        .keyboardShortcut(.defaultAction)
                         .help("Save the improved prompt as a new version (then make the image again)")
                 } else {
                     Button {
@@ -182,7 +203,7 @@ struct CompareSheet: View {
         }
         .padding(24)
         .frame(width: 820)
-        .onChange(of: generatedID) { comparison = nil; errorText = nil }
+        .onChange(of: generatedID) { errorText = nil }
     }
 
     private func imageColumn(title: String, image: NSImage?) -> some View {
@@ -204,11 +225,107 @@ struct CompareSheet: View {
         Task {
             defer { isComparing = false }
             do {
-                comparison = try await controller.compare(generated, cardID: cardID, targets: targets.targets, settings: settings)
+                try await controller.compare(generated, cardID: cardID, targets: targets.targets, settings: settings)
             } catch {
                 let p = PresentedError(error)
                 errorText = [p.title, p.suggestion].compactMap { $0 }.joined(separator: ". ")
             }
         }
+    }
+}
+
+/// What a comparison found, what it changed, and the lesson it suggests.
+struct RoundDetails: View {
+    let round: ImproveRound
+    let cardID: PromptResult.ID
+    @Environment(AnalysisController.self) private var controller
+    @Environment(TargetStore.self) private var targets
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let lesson = round.lesson, let state = round.lessonState, state != .skipped { lessonCard(lesson, state) }
+            if !(round.better + round.unchanged + round.worse).isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Since last time").font(.headline)
+                    list(round.better, "checkmark.circle.fill", .green, "Better")
+                    list(round.unchanged, "equal.circle.fill", .orange, "Unchanged")
+                    list(round.worse, "arrow.down.circle.fill", .red, "Worse")
+                }
+            }
+            if !round.differences.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("What's different").font(.headline)
+                    list(round.differences, "arrow.right.circle", .secondary, "Different")
+                }
+            }
+            if !round.changes.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("What was changed").font(.headline)
+                    list(round.changes, "pencil.circle", .secondary, "Changed")
+                }
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Improved prompt").font(.headline)
+                PromptText(text: round.prompt).frame(height: 120)
+            }
+        }
+    }
+
+    private func list(_ items: [String], _ symbol: String, _ color: Color, _ kind: String) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            Label { Text(item) } icon: { Image(systemName: symbol).foregroundStyle(color).accessibilityLabel(kind) }
+                .font(.callout)
+                .help(kind)
+        }
+    }
+
+    private func lessonCard(_ lesson: String, _ state: ImproveRound.LessonState) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "lightbulb.fill").foregroundStyle(.yellow).font(.title3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Learned about \(round.generator)").font(.headline)
+                Text(lesson).font(.callout).textSelection(.enabled)
+                Text(state == .saved ? "Saved. Change or delete it in Settings → Targets." : "Save it to use it in every new prompt for \(round.generator).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if state == .suggested {
+                Button("Skip") { controller.answerLesson(round, on: cardID, save: false, targets: targets) }
+                    .buttonStyle(.glass)
+                Button("Save") { controller.answerLesson(round, on: cardID, save: true, targets: targets) }
+                    .buttonStyle(.glassProminent)
+                    .disabled(!targets.targets.contains { $0.name == round.generator })
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
+    }
+}
+
+/// The card's memory: what earlier rounds tried, sent along with the next comparison.
+struct EarlierRounds: View {
+    let rounds: [ImproveRound]
+    var forget: () -> Void
+
+    var body: some View {
+        DisclosureGroup("Remembers \(rounds.count) earlier round\(rounds.count == 1 ? "" : "s")") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(rounds.enumerated()), id: \.element.id) { index, round in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Round \(index + 1) · \(round.generator)").font(.callout.weight(.semibold))
+                        ForEach(Array(round.changes.enumerated()), id: \.offset) { _, change in
+                            Text("• " + change).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Button("Forget These Rounds", role: .destructive, action: forget)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .help("The next comparison starts over. Your prompts, images and saved lessons stay.")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+        }
+        .font(.callout)
     }
 }

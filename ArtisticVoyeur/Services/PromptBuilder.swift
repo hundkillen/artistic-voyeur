@@ -240,7 +240,7 @@ enum PromptBuilder {
                 """
                 \(index + 1). Target name: "\(target.name)"
                    Negative prompt: \(target.usesNegativePrompt ? "yes, write one" : "no, use null")
-                   Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
+                   Style rules: \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))\(target.lessonBlock(indent: "   "))
                 """
             }.joined(separator: "\n\n")
 
@@ -1740,25 +1740,95 @@ enum PromptBuilder {
 
     // MARK: Compare
 
-    /// Compares a generated attempt with the original and writes a better prompt.
-    static func compareInstructions(prompt: String, negative: String?, target: GeneratorTarget, tasteful: Bool) -> String {
-        """
+    /// Compares a generated attempt with the original and writes a better prompt, with the earlier rounds in mind.
+    /// `used` made the image; `current` is the card's text now, when it has been changed since.
+    static func compareInstructions(
+        used: String, usedNegative: String?, current: (prompt: String, negative: String?)?, target: GeneratorTarget,
+        maker: GeneratorTarget?, rating: Int?, history: [ImproveRound], skippedLessons: [String], tasteful: Bool
+    ) -> String {
+        let makerName = maker?.name ?? target.name
+        var text = """
         Image 1 is the ORIGINAL. Image 2 was generated from the prompt below, trying to recreate it. Compare them \
         carefully: subject and appearance, pose, composition and framing, camera angle and lens, lighting, color \
         palette, mood, style and medium, background, details and any text.
 
-        Prompt used (for \(target.name)):
-        \(prompt)
-        \((negative?.isEmpty == false) ? "Negative prompt used: " + negative! : "")
-
+        The prompt that made image 2 (written for \(target.name)\(makerName == target.name ? "" : ", image made with \(makerName)")):
+        \(used)
+        """
+        if let usedNegative, !usedNegative.isEmpty { text += "\nNegative prompt: \(usedNegative)" }
+        if let rating { text += "\n\nThe user rated image 2 \(rating) out of 10 as a recreation." }
+        if let current {
+            text += "\n\n" + """
+            The prompt has been changed since image 2 was made. This is the CURRENT prompt; those changes are wanted. \
+            Make your fixes in the CURRENT prompt and keep everything else it says:
+            \(current.prompt)
+            """
+            if let negative = current.negative, !negative.isEmpty { text += "\nNegative prompt: \(negative)" }
+        }
+        if !history.isEmpty {
+            text += "\n\n" + historyBlock(history) + "\n\n" + """
+            Learn from these rounds before you write:
+            1. Check every earlier difference and change against image 2: is it better, unchanged or worse now? Judge \
+            only what you can see. If the prompt that made image 2 no longer contains a change, skip it.
+            2. Keep the wording of what got better.
+            3. Never repeat a fix that didn't help, and don't just add more words or stress the same words harder. \
+            Change the approach: describe it differently (what is visible, not what to avoid), move it earlier, join it \
+            to the subject it belongs to, shorten or remove something that competes with it, or drop the detail if \
+            \(makerName) clearly can't do it and it matters little.
+            4. Where something got worse, go back to the wording from before, or solve it in another way.
+            """
+        }
+        text += "\n\n" + """
         Then rewrite the prompt so the next attempt matches the original more closely: fix every important \
         difference, keep what already matches, and follow this target's style rules exactly:
-        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))
-        \("\n" + contentRules(tasteful: tasteful) + "\n")
-        Reply with ONLY a JSON object, no markdown:
-        {"differences": ["<short difference, most important first>", ...], "prompt": "<improved prompt>", \
-        "negative_prompt": "<improved negative prompt or null>"}
+        \(target.styleRules.trimmingCharacters(in: .whitespacesAndNewlines))\(target.lessonBlock())
         """
+        if let maker, maker.id != target.id { text += maker.lessonBlock() }
+        text += "\n\n" + contentRules(tasteful: tasteful) + "\n\n"
+        if history.isEmpty {
+            text += "\"better\", \"unchanged\" and \"worse\" are empty lists and \"lesson\" is null: this is the first round."
+        } else {
+            text += """
+            "lesson": only when these rounds SHOW that a way of writing works, or fails, with \(makerName): one general \
+            rule of at most 30 words for writing future prompts for \(makerName), about any picture (word order, \
+            phrasing, length, how to state camera, light, pose or color). Not about this picture's subject or \
+            people. Never about filters, refusals, what is allowed, or nude or sexual content. Otherwise null; most \
+            rounds have none.
+            """
+            let known = (maker?.lessons.map(\.text) ?? []) + skippedLessons
+            if !known.isEmpty { text += "\nDon't suggest these again:" + known.map { "\n- \($0)" }.joined() }
+        }
+        return text + "\n\n" + """
+        Reply with ONLY a JSON object, no markdown:
+        {"better": ["<short>", ...], "unchanged": ["<short>", ...], "worse": ["<short>", ...], \
+        "differences": ["<short difference still left, most important first>", ...], \
+        "changes": ["<short: what you changed in the prompt and why>", ...], "prompt": "<improved prompt>", \
+        "negative_prompt": "<improved negative prompt or null>", "lesson": "<rule or null>"}
+        """
+    }
+
+    /// Earlier rounds as text: the last four, with the prompt of the latest one and of the best rated one.
+    private static func historyBlock(_ history: [ImproveRound]) -> String {
+        let shown = Array(history.suffix(4))
+        let best = history.filter { $0.rating != nil }.max { ($0.rating ?? 0) < ($1.rating ?? 0) }
+        func line(_ title: String, _ items: [String]) -> String {
+            items.isEmpty ? "" : "\n  \(title): " + items.prefix(8).joined(separator: "; ")
+        }
+        var text = "EARLIER ROUNDS with this picture, oldest first. Each round's changes were then used in the prompt:"
+        for (index, round) in shown.enumerated() {
+            text += "\n- Round \(history.count - shown.count + index + 1), made with \(round.generator)"
+            if let rating = round.rating { text += ", the user rated it \(rating) out of 10" }
+            text += line("Better than the round before", round.better)
+            text += line("Unchanged although it was fixed", round.unchanged)
+            text += line("Worse than the round before", round.worse)
+            text += line("Differences", round.differences)
+            text += line("Then changed", round.changes)
+        }
+        if let last = history.last { text += "\n\nThe prompt of the latest earlier round:\n\(last.usedPrompt)" }
+        if let best, best.id != history.last?.id, let rating = best.rating {
+            text += "\n\nThe prompt of the best rated earlier round (\(rating) out of 10):\n\(best.usedPrompt)"
+        }
+        return text
     }
 
     /// Sorts the phrases of a prompt into sections for the Organize view. Text only, short answer.

@@ -94,7 +94,7 @@ struct TargetsSettingsView: View {
                 selection = store.targets.first?.id
             }
         } message: {
-            Text("Your custom targets and edited style rules will be replaced by the built-in ones.")
+            Text("Your custom targets and edited style rules will be replaced by the built-in ones. What was learned about the built-in targets stays.")
         }
     }
 }
@@ -135,6 +135,36 @@ private struct TargetEditor: View {
                 Text("Style rules")
             } footer: {
                 Text("Describe how prompts for this generator should be written: structure, length, syntax and parameters. The AI follows these rules exactly.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if target.lessons.isEmpty {
+                    Text("Nothing yet. Compare & Improve suggests a lesson when its rounds show what works.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach($target.lessons) { $lesson in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Toggle("Use this lesson", isOn: $lesson.isOn)
+                            .labelsHidden()
+                            .toggleStyle(.checkbox)
+                        TextField("Lesson", text: $lesson.text, axis: .vertical)
+                            .labelsHidden()
+                            .textFieldStyle(.plain)
+                            .foregroundStyle(lesson.isOn ? .primary : .secondary)
+                        Button("Delete Lesson", systemImage: "trash") {
+                            target.lessons.removeAll { $0.id == lesson.id }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Delete this lesson")
+                    }
+                }
+            } header: {
+                Text("Learned from results")
+            } footer: {
+                Text("Short rules you saved in Compare & Improve. They're sent with Analyze and Compare & Improve for this generator. Edit them, switch them off or delete them here.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

@@ -75,6 +75,8 @@ struct PromptResult: Identifiable, Hashable, Codable, Sendable {
     /// Result images for this card (generated in the app or added by you), newest last.
     /// Optional so older History entries still load.
     var generations: [GeneratedImage]?
+    /// Compare & Improve rounds, oldest first (optional so older History entries still load).
+    var improveRounds: [ImproveRound]?
     /// Cached Organize classifications, one per prompt text (recent versions), so undo/redo needs no new call.
     var organizedCache: [OrganizedPrompt]?
     /// Changeable parts of the prompt (optional so older History entries still load).

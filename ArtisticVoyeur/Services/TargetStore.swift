@@ -80,7 +80,18 @@ final class TargetStore {
     /// Image generators (Analysis tab) or video generators (Video tab).
     func targets(video: Bool) -> [GeneratorTarget] { sortedTargets.filter { $0.isVideo == video } }
 
+    /// The built-in targets and rules; what was learned about them stays.
     func restoreDefaults() {
-        targets = GeneratorTarget.defaults
+        let learned = Dictionary(targets.map { ($0.name, $0.lessons) }, uniquingKeysWith: { a, _ in a })
+        targets = GeneratorTarget.defaults.map { target in
+            var target = target
+            target.lessons = learned[target.name] ?? []
+            return target
+        }
+    }
+
+    func addLesson(_ text: String, to id: GeneratorTarget.ID) {
+        guard let i = index(of: id), !targets[i].lessons.contains(where: { $0.text == text }) else { return }
+        targets[i].lessons.append(TargetLesson(text: text))
     }
 }

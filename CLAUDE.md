@@ -122,6 +122,11 @@ Key types and flows:
 
 - `CommonThreadsSheet` (sidebar, any outcome filter): `samples(in:generator:)` takes Works ≤20, Weak ≤8 and, for one target, Refused ≤15. `controller.commonThreads(works:weak:refused:generator:)` → `PromptBuilder.commonThreadsInstructions`: patterns, avoid, `triggers` (phrase → neutral alternative for ALLOWED content only), `not_allowed` (explicit/minor/real-person refusals, labelled, never rewritten), `tips` (Apply appends to the target's style rules via ChangeLog), mod draft. Text only. This is phrasing allowed content clearly, never euphemisms to slip explicit content past a provider.
 
+## Compare & Improve that learns
+
+- `PromptResult.improveRounds: [ImproveRound]?` (last 20) keeps every comparison: the prompt that made the image (`GeneratedImage.prompt`, never just the card's current text), differences, changes, better/unchanged/worse, rating, `appliedAt`. `roundsBefore(_:)` = applied rounds older than the result; only those go along (`PromptBuilder.compareInstructions`, last four plus the latest and best rated prompts, text only, no old images). If the card was edited since the image, the fixes go into the CURRENT prompt (`basePrompt` = the card's text when compared).
+- **Lessons** (`TargetLesson`, `GeneratorTarget.lessons`): a suggested general writing rule, only after an earlier round, Save/Skip in `CompareSheet`, edited in Settings → Targets ("Learned from results"), sent by `lessonBlock` in `lockedSection` and comparisons. `GeneratorTarget.maker(of:)`: images made in the app teach about Grok Imagine or GPT Image, whichever card they came from. `TargetLesson.usable` drops anything about filters, refusals or sexual content on device; prompts marked Refused are never used.
+
 ## Mod thumbnails
 
 - `ModThumbnails.shared` keeps `ModThumbnails/<mod id>.png` (center square crop, 256 px) with an in-memory cache and a `revision` for redraws; never sent to providers. `ModIcon` shows the thumbnail when there is one (`size:` for a clipped circle, otherwise an 18 pt round image that also works in menus). Editor: `ModThumbnailWell` (drop, paste, choose, remove); chip menu: Paste/Remove Thumbnail. Duplicates copy it, deletes keep the file (so undo works). Export/Import carries them in `Bundle.modThumbnails`.

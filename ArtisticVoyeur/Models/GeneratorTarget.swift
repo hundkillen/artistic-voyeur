@@ -16,6 +16,8 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
     var isVideo: Bool = false
     /// Photographer and style mods may name the photographer or style ("in the style of …") for this target.
     var allowsStyleNames: Bool = false
+    /// Rules learned from Compare & Improve, added after the style rules.
+    var lessons: [TargetLesson] = []
 
     init(id: UUID = UUID(), name: String, isEnabled: Bool = true, styleRules: String, usesNegativePrompt: Bool = false) {
         self.id = id
@@ -36,6 +38,7 @@ struct GeneratorTarget: Identifiable, Codable, Hashable, Sendable {
         wordLimit = try c.decodeIfPresent(Int.self, forKey: .wordLimit)
         isVideo = try c.decodeIfPresent(Bool.self, forKey: .isVideo) ?? false
         allowsStyleNames = try c.decodeIfPresent(Bool.self, forKey: .allowsStyleNames) ?? false
+        lessons = try c.decodeIfPresent([TargetLesson].self, forKey: .lessons) ?? []
     }
 }
 

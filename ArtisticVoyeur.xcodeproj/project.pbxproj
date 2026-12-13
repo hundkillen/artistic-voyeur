@@ -123,6 +123,7 @@
 		ECD1869C88BAEF99C4DD24C6 /* CharactersSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10FB417417B9638E62D3435 /* CharactersSheet.swift */; };
 		ECFA4D31EB457950E684DDE0 /* BatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A37C1ACE6F1FA862508FA674 /* BatchSheet.swift */; };
 		EF8A9C920DAB7B427C49DD25 /* ResponseSpeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FBC62BDB8C848E618286825 /* ResponseSpeed.swift */; };
+		F1A3370F54354FBA69F41130 /* ImproveRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91206F4D22667FDDD7232C74 /* ImproveRound.swift */; };
 		F25CC2B717196D3DD2A1BD01 /* ColorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B33FDF6EB788C84D09D8485 /* ColorPalette.swift */; };
 		F7858DF28A386C9C2D9CC1B8 /* WordDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68A7811196159E2CA4DA4E04 /* WordDiff.swift */; };
 		F8211E4116AE0476FDDDE5CA /* ImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D47FDBDF45A886BAAF4B120 /* ImageProcessor.swift */; };
@@ -217,6 +218,7 @@
 		8A6F0148590C1CD9C4D82479 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8C83A44CFB38C1CC7C4CDF5C /* AspectStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AspectStore.swift; sourceTree = "<group>"; };
 		8FA89F488D1FDCE78F86D9FD /* AddActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddActionSheet.swift; sourceTree = "<group>"; };
+		91206F4D22667FDDD7232C74 /* ImproveRound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImproveRound.swift; sourceTree = "<group>"; };
 		98CFA51183C4F7755DDD83AA /* PromptSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptSections.swift; sourceTree = "<group>"; };
 		9A33483A1A85C14987F3B887 /* DepthMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthMap.swift; sourceTree = "<group>"; };
 		9B1F4016DADB7236A768DD9A /* ChatPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPanel.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 				3F16FA8EB45C3C6DF5113A08 /* FigurePeople.swift */,
 				3A4495B88D9FAFC6F968A771 /* GeneratorTarget.swift */,
 				4451A454339EC51920091112 /* HistoryEntry.swift */,
+				91206F4D22667FDDD7232C74 /* ImproveRound.swift */,
 				6EF97EA790F0CFE8665B0CD3 /* Languages.swift */,
 				3EECAD4DC2A51F1F44D51802 /* LoadedImage.swift */,
 				780986FE20D158029145E38F /* PromptResult.swift */,
@@ -656,6 +659,7 @@
 				DEE3CCA3C0104F4356084B86 /* ImageGenerator.swift in Sources */,
 				70495637805FD368EEEDEDFE /* ImageImporter.swift in Sources */,
 				F8211E4116AE0476FDDDE5CA /* ImageProcessor.swift in Sources */,
+				F1A3370F54354FBA69F41130 /* ImproveRound.swift in Sources */,
 				589D33020D332A5053F0C6DB /* KeychainService.swift in Sources */,
 				2CEE5CFE01C1CA126F39021F /* LanguageMenus.swift in Sources */,
 				8EDE65A425C9D354B4C7714A /* Languages.swift in Sources */,
