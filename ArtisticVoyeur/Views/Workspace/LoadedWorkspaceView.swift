@@ -38,7 +38,8 @@ struct LoadedWorkspaceView: View {
     @ViewBuilder
     private var modsTab: some View {
         sideBySide(sourceWidth: 260) { compactSource } panel: { QuickModsBar(scope: .image, maxListHeight: 420) }
-        ResultsSection(kind: .image, emptyHint: "Analyze the image in the Analysis tab (⌘1) to get prompts to mod.")
+        ResultsSection(kind: .image, emptyHint: "Analyze the image in the Analysis tab (⌘1) to get prompts to mod.",
+                       showsModActions: true)
     }
 
     @ViewBuilder

@@ -5,9 +5,15 @@ import SwiftUI
 struct ResultsSection: View {
     var kind: AnalysisController.CardKind = .image
     var emptyHint: String?
+    /// The mod buttons (Help me make a mod…) in the header row, under the Quick Mods.
+    var showsModActions = false
     @Environment(AnalysisController.self) private var controller
+    @Environment(ModStore.self) private var mods
     @Environment(TargetStore.self) private var targets
     @Environment(SettingsStore.self) private var settings
+
+    @State private var showingDraft = false
+    @State private var showingProfile = false
 
     private let columns = [GridItem(.adaptive(minimum: 380), spacing: 20, alignment: .top)]
 
@@ -21,6 +27,20 @@ struct ResultsSection: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 16) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showingProfile) { ProfileAddSheet() }
+            .sheet(isPresented: $showingDraft) {
+                ModDraftSheet { added in
+                    if let tab = mods.selectedTabID { mods.add(added.id, to: tab) }
+                    // Drafted from the Video tab: a video mod.
+                    if kind == .video, let i = mods.index(of: added.id), mods.mods[i].kind == .image { mods.mods[i].kind = .video }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if controller.isAnalyzing, !pendingNames.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
                 header
@@ -40,6 +60,7 @@ struct ResultsSection: View {
                 }
             }
         } else {
+            if showsModActions { modActions(wraps: true) }
             HStack(spacing: 12) {
                 Image(systemName: kind == .video ? "film" : "text.bubble")
                     .font(.title2)
@@ -63,7 +84,27 @@ struct ResultsSection: View {
         }
     }
 
+    private func modActions(wraps: Bool) -> some View {
+        ModActionButtons(showingDraft: $showingDraft, showingProfile: $showingProfile, wraps: wraps)
+    }
+
+    @ViewBuilder
     private var header: some View {
+        if showsModActions {
+            // All on one line when it fits, otherwise the mod buttons on a line of their own above.
+            ViewThatFits(in: .horizontal) {
+                titleRow(withActions: true)
+                VStack(alignment: .leading, spacing: 14) {
+                    modActions(wraps: true)
+                    titleRow(withActions: false)
+                }
+            }
+        } else {
+            titleRow(withActions: false)
+        }
+    }
+
+    private func titleRow(withActions: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(kind == .video ? "Video Prompts" : "Prompts")
                 .font(.title2.weight(.semibold))
@@ -72,7 +113,8 @@ struct ResultsSection: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
+            Spacer(minLength: 10)
+            if withActions { modActions(wraps: false) }
             if !cards.isEmpty {
                 TranslateMenu(title: "Translate all to…", note: "Most image generators work best with English prompts.") { language in
                     controller.translatePrompts(Set(cards.map(\.id)), to: language, targets: targets.targets, settings: settings)

@@ -40,7 +40,8 @@ struct VideoTabView<Source: View>: View {
         if hasVideoCards {
             QuickModsBar(scope: .video)
         }
-        ResultsSection(kind: .video, emptyHint: "Pick a prompt above, add any actions, then Make Video Prompt.")
+        ResultsSection(kind: .video, emptyHint: "Pick a prompt above, add any actions, then Make Video Prompt.",
+                       showsModActions: hasVideoCards)
     }
 
     // MARK: Composer

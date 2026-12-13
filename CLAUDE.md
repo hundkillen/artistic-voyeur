@@ -154,6 +154,7 @@ Key types and flows:
 - `ModSet` (id, name, modIDs) is stored in mods.json as `sets` (optional, so older files decode). `ModStore.selectedSetID` (UserDefaults `selectedModSet`) limits `mods(in:)`/`search` for the Quick Mods bar; Manage Mods and ChatTools pass `limitedToSet: false`. `visibleTabs` hides tabs with nothing in the set, `count(in:)` gives per-set tab counts.
 - New mods join the chosen set (`joinSelectedSet` in `add(_:toTab:)`, `addProfile`, ChatTools createMod); duplicates copy set membership. `deleteSet(_:mods:)` with `SetDeletion` keepMods / deleteOnlyInThisSet / deleteEverywhere. UI: `ModSetMenu` in the Quick Mods header, chip menu → Sets, editor Sets row.
 
+- **Mod buttons** (`ModActionButtons`: Help me make a mod, Style from Images, Photographer or Style, Manage Mods…) sit in the `ResultsSection` header (`showsModActions`, Mods and Video tabs) left of Translate all / Copy All; `ViewThatFits` gives them their own line when it's narrow.
 - **Pins**: `ModStore.pinned` (ordered ids, optional in mods.json, so part of settings export). `pinnedMods(query:for:)` comes before `visibleMods` (which leaves pinned ones out) in the Quick Mods bar, in every tab and with any sort; limited by set, search and image/video, not by tab or star filter. `PinnedSlot` = drag to reorder (`movePin`). Duplicates aren't pinned.
 
 ## Face Code (Character Lock)

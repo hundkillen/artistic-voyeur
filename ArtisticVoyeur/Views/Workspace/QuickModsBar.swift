@@ -13,9 +13,7 @@ struct QuickModsBar: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
-    @State private var showingDraft = false
     @State private var showingCamera = false
-    @State private var showingProfile = false
     private var research: ProfileResearch { ProfileResearch.shared }
     @State private var query = ""
     /// Chips or a gallery of larger tiles (thumbnails), remembered separately for the Mods and Video tabs.
@@ -103,7 +101,7 @@ struct QuickModsBar: View {
                             }
                             .padding(.vertical, 2)
                         }
-                        Divider().padding(.vertical, 8)
+                        if !visible.isEmpty || filtersHideAll || tabIsEmpty { Divider().padding(.vertical, 8) }
                     }
                     if isGallery.wrappedValue, !visible.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 150), spacing: 10)], spacing: 10) {
@@ -131,57 +129,10 @@ struct QuickModsBar: View {
                         } else if let tab = mods.selectedTab, tabIsEmpty {
                             EmptyTabHint(tabName: tab.name)
                         } else if let set = mods.selectedSet, mods.selectedTab == nil, tabIsEmpty {
-                            Text("“\(set.name)” is empty. Make a mod below and it joins this set, or add existing mods: choose All Mods, then right-click a mod → Sets.")
+                            Text("“\(set.name)” is empty. Make a mod with the buttons below and it joins this set, or add existing mods: choose All Mods, then right-click a mod → Sets.")
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 4)
                         }
-
-                    Button {
-                        showingDraft = true
-                    } label: {
-                        Label("Help me make a mod", systemImage: "sparkles")
-                            .font(.body.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-
-                    Button {
-                        controller.styleSeed = StyleSeed()
-                    } label: {
-                        Label("Style from Images", systemImage: "photo.stack")
-                            .font(.body.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Make a mod from the shared look of 3 to 20 images: from web pages, files or History")
-
-                    Button {
-                        showingProfile = true
-                    } label: {
-                        Label("Photographer or Style", systemImage: "camera.aperture")
-                            .font(.body.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Add a photographer's or style's look: researched online the first time, then saved and editable")
-
-                    Button {
-                        edit(nil)
-                    } label: {
-                        Label("Manage Mods…", systemImage: "slider.horizontal.3")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .capsule)
                     }
                     .padding(.vertical, 2)
                   }
@@ -194,7 +145,6 @@ struct QuickModsBar: View {
         }
         .padding(16)
         .background(.regularMaterial.opacity(0.6), in: .rect(cornerRadius: 22))
-        .sheet(isPresented: $showingProfile) { ProfileAddSheet() }
         .alert(
             research.pending.map { "Research \($0.profile?.subject ?? $0.name) online?" } ?? "",
             isPresented: Binding(get: { research.pending != nil }, set: { if !$0 { research.pending = nil } }),
@@ -204,13 +154,6 @@ struct QuickModsBar: View {
             Button("Cancel", role: .cancel) { research.pending = nil }
         } message: { mod in
             Text("\(mod.needsResearch ? "This is the first time \(mod.name) is used." : "This replaces the current text of \(mod.name).") One AI call with web search looks up the \(mod.profile?.kind == .photographer ? "photographer's" : "style's") light, color, film and lens (\(research.estimate(settings: settings))). The result is saved on this Mac, used without going online next time, and you can edit it.")
-        }
-        .sheet(isPresented: $showingDraft) {
-            ModDraftSheet { added in
-                if let tab = mods.selectedTabID { mods.add(added.id, to: tab) }
-                // Drafted from the Video tab: a video mod.
-                if scope == .video, let i = mods.index(of: added.id), mods.mods[i].kind == .image { mods.mods[i].kind = .video }
-            }
         }
     }
 
@@ -263,6 +206,54 @@ struct QuickModsBar: View {
         mods.pendingSelection = id
         settingsTab = .mods
         openSettings()
+    }
+}
+
+/// Ways to get more mods, in the row under the Quick Mods (`ResultsSection`), so they never scroll away with the list.
+struct ModActionButtons: View {
+    @Binding var showingDraft: Bool
+    @Binding var showingProfile: Bool
+    /// Wraps onto more lines when it has to, for narrow windows.
+    var wraps = false
+    @Environment(AnalysisController.self) private var controller
+    @Environment(ModStore.self) private var mods
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsTab.storageKey) private var settingsTab: SettingsTab = .providers
+
+    var body: some View {
+        let layout = wraps ? AnyLayout(FlowLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        GlassEffectContainer(spacing: 8) {
+            layout {
+                button("Help me make a mod", "sparkles", help: "Describe an idea and the AI drafts the mod") { showingDraft = true }
+                button("Style from Images", "photo.stack", help: "Make a mod from the shared look of 3 to 20 images: from web pages, files or History") {
+                    controller.styleSeed = StyleSeed()
+                }
+                button("Photographer or Style", "camera.aperture", help: "Add a photographer's or style's look: researched online the first time, then saved and editable") {
+                    showingProfile = true
+                }
+                button("Manage Mods…", "slider.horizontal.3", help: "Edit, sort and delete mods in Settings") {
+                    mods.pendingSelection = nil
+                    settingsTab = .mods
+                    openSettings()
+                }
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func button(_ title: String, _ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .help(help)
     }
 }
 
