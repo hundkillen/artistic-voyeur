@@ -1461,6 +1461,61 @@ final class AnalysisController {
         results[i].generations?[g].note = note.isEmpty ? nil : note
     }
 
+    /// Read Pose: how the AI reads the edited person's painting, in words the user can correct. Only the painting is sent.
+    func readPose(_ referenceID: UUID, settings: SettingsStore) async throws {
+        guard let reference = references.first(where: { $0.id == referenceID }), let painting = reference.painting, !painting.isEmpty,
+              let picture = PosePainter.picture([(painting, nil)], width: reference.pixelWidth, height: reference.pixelHeight),
+              let png = ReferenceVision.pngData(picture) else { return }
+        let person = reference.activePersonID
+        let visible = PosePainter.visibleParts(painting, width: reference.pixelWidth, height: reference.pixelHeight)
+        let note = PosePainter.key(for: visible) + " " + PosePainter.hiddenNote(painting, visible: visible)
+        let reply = try await CallContext.$label.withValue("Read pose") {
+            try await firstAnswer(settings: settings) {
+                try await $0.analyze(images: [ImagePart(caption: "The painted pose", image: EncodedImage(data: png, mediaType: "image/png"))],
+                                     instructions: PromptBuilder.readPoseInstructions(note: note))
+            }
+        }
+        guard let text = (PromptResponseParser.jsonObject(in: reply)?["pose"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { throw ProviderError.unreadableResponse }
+        if let reason = ContentGuard.problem(in: text) { throw ContentGuard.Blocked(reason: reason) }
+        changePainting(referenceID, of: person) { now in
+            now.reading = text
+            now.isReadingOld = now.strokes != painting.strokes || now.base != painting.base || now.hidden != painting.hidden
+        }
+    }
+
+    /// Changes one person's painting, whoever is being edited now.
+    func changePainting(_ referenceID: UUID, of person: UUID, _ change: (inout PosePainting) -> Void) {
+        guard let i = references.firstIndex(where: { $0.id == referenceID }) else { return }
+        if references[i].activePersonID == person {
+            var painting = references[i].painting ?? PosePainting()
+            change(&painting)
+            references[i].painting = painting
+        } else {
+            references[i].update(person) { found in
+                var painting = found.painting ?? PosePainting()
+                change(&painting)
+                found.painting = painting
+            }
+        }
+    }
+
+    /// Fill Body: the person's outline from the photo, in the parts' colours. False when no outline or figure is found.
+    func fillBody(_ referenceID: UUID) async -> Bool {
+        guard let reference = references.first(where: { $0.id == referenceID }), let pose = reference.pose,
+              let archive = referenceImages[referenceID]?.archive else { return false }
+        let person = reference.activePersonID
+        let others = reference.allPeople.filter { $0.id != person }.compactMap(\.pose)
+        let grid = await Task.detached(priority: .userInitiated) { () -> PaintGrid? in
+            guard let image = ReferencePayload.covered(archive: archive, strokes: []),
+                  let mask = PosePainter.personMask(image) else { return nil }
+            return PosePainter.grid(mask: mask, pose: pose, perspective: reference.perspective, others: others, aspect: reference.aspectRatio)
+        }.value
+        guard let grid else { return false }
+        changePainting(referenceID, of: person) { $0.paint { $0.base = grid; $0.strokes = [] } }
+        return true
+    }
+
     /// What Compare & Improve sends, and the target its lesson would be about.
     static func comparePlan(_ generated: GeneratedImage, card: PromptResult, targets: [GeneratorTarget], tasteful: Bool)
         -> (instructions: String, maker: GeneratorTarget?) {

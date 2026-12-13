@@ -586,7 +586,8 @@ enum PromptBuilder {
         that aspect the reference replaces what the text says; the text decides everything else.
         - Take nothing from a reference beyond its listed aspects: no other subject, setting, light or style from it.
         - A black image with colored lines is a stick figure: it only shows the pose. Describe the person in \
-        exactly that pose (using the pose description); never mention a stick figure or skeleton. A depth map \
+        exactly that pose (using the pose description); never mention a stick figure or skeleton. A picture of flat colored \
+        shapes on grey is a painted pose: read it with the color key in its notes and describe only the pose. A depth map \
         reference provides the pose, body orientation, limbs and camera angle. \(depthPoseRule)
         - Close-ups show details (tattoos, accessories…); place them on the body where the notes say. Flat grey \
         areas were covered on purpose; don't guess or describe what's under them.
@@ -888,7 +889,8 @@ enum PromptBuilder {
         How to combine:
         - Each listed aspect comes only from its reference, described as precisely as if you could see the original.
         - A black image with colored lines is a stick figure: it only shows the pose. Describe a person in exactly \
-        that pose (using the pose description); never mention a stick figure or skeleton.
+        that pose (using the pose description); never mention a stick figure or skeleton. A picture of flat colored \
+        shapes on grey is a painted pose: read it with the color key in its notes and describe only the pose.
         - A reference with a depth map provides the POSE: it overrides the main image's pose, body orientation, \
         limb placement and camera angle completely (the main image still provides everything else).
         - A smooth greyscale image labelled "depth map" shows distance from the camera, not appearance (its \
@@ -1027,7 +1029,8 @@ enum PromptBuilder {
         see the original. Everything else is LOCKED: keep it word for word, including the user's own edits, \
         wording, order, format and parameters.
         - A black image with colored lines is a stick figure: it only shows the pose. Describe the person in \
-        exactly that pose (using the pose description); never mention a stick figure or skeleton. A depth map \
+        exactly that pose (using the pose description); never mention a stick figure or skeleton. A picture of flat colored \
+        shapes on grey is a painted pose: read it with the color key in its notes and describe only the pose. A depth map \
         reference provides the pose, body orientation, limbs and camera angle. \(depthPoseRule)
         - Close-ups show details (tattoos, accessories…); place them on the body where the notes say. Flat grey \
         areas were covered on purpose; don't guess what's under them.
@@ -1823,6 +1826,22 @@ enum PromptBuilder {
         "differences": ["<short difference still left, most important first>", ...], \
         "changes": ["<short: what you changed in the prompt and why>", ...], "prompt": "<improved prompt>", \
         "negative_prompt": "<improved negative prompt or null>", "missed": ["<short>", ...], "lesson": "<rule or null>"}
+        """
+    }
+
+    /// Read Pose: a painted pose → a description the user can correct. Sees only the painting.
+    static func readPoseInstructions(note: String) -> String {
+        """
+        The image is a painting of one person's pose. \(note)
+
+        Describe the pose in 3 to 6 short, concrete sentences that an image generator could follow: how the body is \
+        turned and placed in the frame, the line and curve of the torso and back, the tilt of the hips, the head, then \
+        each arm with its hand and each leg with its foot: direction, bend, what it touches, crosses or goes behind. Use "the \
+        subject's left/right" for the person's own sides. Say where a hidden part most likely goes only when the painted \
+        pieces show it. Describe only the pose: nothing about looks, clothing, nudity, mood or the painting itself.
+
+        Reply with ONLY a JSON object, no markdown:
+        {"pose": "<the description, in English>"}
         """
     }
 

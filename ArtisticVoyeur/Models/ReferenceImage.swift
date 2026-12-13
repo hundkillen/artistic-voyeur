@@ -243,6 +243,8 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
     var expression: FaceExpression?
     /// Everyone in the image when there's more than one person (see FigurePeople.swift); empty = only one.
     var people: [FigurePerson] = []
+    /// Painted by hand in Paint Pose; sent instead of the stick figure.
+    var painting: PosePainting?
     /// Whose values the fields above are.
     var activePerson: UUID?
     /// Who is nearest the camera, when the user has said so.
@@ -270,6 +272,7 @@ struct ReferenceImage: Identifiable, Codable, Hashable, Sendable {
         perspective = try c.decodeIfPresent(PosePerspective.self, forKey: .perspective) ?? PosePerspective()
         expression = try c.decodeIfPresent(FaceExpression.self, forKey: .expression)
         people = try c.decodeIfPresent([FigurePerson].self, forKey: .people) ?? []
+        painting = try c.decodeIfPresent(PosePainting.self, forKey: .painting)
         activePerson = try c.decodeIfPresent(UUID.self, forKey: .activePerson)
         frontPerson = try c.decodeIfPresent(UUID.self, forKey: .frontPerson)
     }
@@ -282,7 +285,7 @@ enum ReferenceAspects {
         "Lighting", "Color palette", "Background/Setting", "Style/Medium", "Composition/Camera", "Depth",
     ]
 
-    /// Sent as a stick figure + text only (never the photo).
+    /// Sent as a stick figure + text, or a painted figure (never the photo).
     static let pose: Set<String> = ["Pose"]
     /// The reference is a depth map: sent as is, read only for pose, orientation and 3D shape.
     static let depth = "Depth"

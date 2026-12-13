@@ -8,7 +8,7 @@ struct ReferenceEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Tool: String, CaseIterable, Identifiable {
-        case head = "Head Crop", boxes = "Detail Boxes", cover = "Cover", pose = "Pose", face = "Face"
+        case head = "Head Crop", boxes = "Detail Boxes", cover = "Cover", pose = "Pose", paint = "Paint Pose", face = "Face"
         var id: String { rawValue }
         var symbol: String {
             switch self {
@@ -16,6 +16,7 @@ struct ReferenceEditorSheet: View {
             case .boxes: "rectangle.dashed"
             case .cover: "paintbrush.pointed"
             case .pose: "figure.stand"
+            case .paint: "paintpalette"
             case .face: "face.smiling"
             }
         }
@@ -25,6 +26,7 @@ struct ReferenceEditorSheet: View {
             case .boxes: "Drag to draw a box around a tattoo or detail. Each box is sent as its own close-up."
             case .cover: "Paint over anything you don't want sent. Covered areas are sent as flat grey."
             case .pose: "Drag the white dots, or click one and use the arrow keys (⇧ for bigger steps). ⌥-drag the pelvis to move the whole figure. Click a line to mark that part toward or away from the camera."
+            case .paint: "Draw a stroke along each part you can see. Paint what's in front last, and leave hidden parts out. Sent instead of the stick figure, never with the photo."
             case .face: "Drag the white dots: brows, eyelids, pupils, mouth, nose (turn) and the top of the head (tilt). Only the words are sent, never the drawing."
             }
         }
@@ -59,6 +61,7 @@ struct ReferenceEditorSheet: View {
     @State private var lastNudge: (joint: String, time: Date)?
     /// ⌥-dragging the pelvis: the pose when the drag began.
     @State private var figureDrag: PoseData?
+    @State private var brush = PaintBrush()
     @State private var viewport = CanvasViewport()
     @State private var parentSize: CGSize = Self.mainWindowSize
     @FocusState private var canvasFocused: Bool
@@ -90,7 +93,7 @@ struct ReferenceEditorSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(maxWidth: 600, alignment: .leading)
+                        .frame(maxWidth: 720, alignment: .leading)
                         Spacer(minLength: 0)
                         Button {
                             withAnimation(.smooth(duration: 0.25)) { previewHidden.toggle() }
@@ -105,7 +108,7 @@ struct ReferenceEditorSheet: View {
                     }
                     Text(tool.help).font(.callout).foregroundStyle(.secondary)
 
-                    if reference.hasSeveralPeople, tool == .pose || tool == .head || tool == .face {
+                    if reference.hasSeveralPeople, tool == .pose || tool == .paint || tool == .head || tool == .face {
                         PeopleBar(referenceID: referenceID)
                     }
 
@@ -164,7 +167,7 @@ struct ReferenceEditorSheet: View {
                     }
                     func p(_ n: CGPoint) -> CGPoint { CGPoint(x: fitted.minX + n.x * fitted.width, y: fitted.minY + n.y * fitted.height) }
 
-                    for stroke in reference.coverStrokes + [CoverStroke(points: currentStroke, radius: brushRadius)] where !stroke.points.isEmpty {
+                    for stroke in reference.coverStrokes + (tool == .cover ? [CoverStroke(points: currentStroke, radius: brushRadius)] : []) where !stroke.points.isEmpty {
                         var path = Path()
                         path.addLines(stroke.points.map(p))
                         let width = stroke.radius * 2 * fitted.width
@@ -185,6 +188,11 @@ struct ReferenceEditorSheet: View {
                     }
                 }
                 .allowsHitTesting(false)
+
+                if tool == .paint {
+                    PaintLayer(reference: reference, brush: brush, stroke: currentStroke, pointer: viewport.pointer, imageRect: fitted)
+                        .allowsHitTesting(false)
+                }
 
                 if tool == .pose, reference.hasSeveralPeople {
                     ForEach(Array(reference.allPeople.enumerated()), id: \.element.id) { i, person in
@@ -421,6 +429,9 @@ struct ReferenceEditorSheet: View {
                 case .face: break   // has its own drawing
                 case .cover:
                     currentStroke.append(point)
+                case .paint:
+                    currentStroke.append(point)
+                    viewport.pointer = value.location
                 case .pose:
                     guard let index, var pose = controller.references[index].pose else { break }
                     if dragJoint == nil, hypot(value.translation.width, value.translation.height) > 3 {
@@ -478,6 +489,11 @@ struct ReferenceEditorSheet: View {
                     if !currentStroke.isEmpty {
                         controller.references[index].coverStrokes.append(CoverStroke(points: currentStroke, radius: brushRadius))
                     }
+                case .paint:
+                    let reference = controller.references[index]
+                    guard let stroke = brush.stroke(currentStroke, reference: reference) else { break }
+                    brush.remember(reference)
+                    controller.changePainting(referenceID, of: reference.activePersonID) { $0.paint { $0.strokes.append(stroke) } }
                 case .pose:
                     if dragJoint != nil, let pose = controller.references[index].pose {
                         save(pose, at: index)
@@ -561,6 +577,7 @@ struct ReferenceEditorSheet: View {
                     .disabled(reference.coverStrokes.isEmpty)
             }
             .buttonStyle(.glass)
+        case .paint: PaintPoseControls(referenceID: referenceID, brush: brush)
         case .pose:
             // Two compact rows, so the image stays big.
             let described = reference.activeDescription

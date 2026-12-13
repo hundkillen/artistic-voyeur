@@ -288,7 +288,7 @@ struct ReferenceTagsSettingsView: View {
 
     private func sendsAs(_ tag: String) -> String {
         switch ReferenceAspects.kind(of: tag) {
-        case .pose: "stick figure only"
+        case .pose: "stick figure or painting only"
         case .depth: "depth map (pose and 3D shape only)"
         case .head: "head crop"
         case .detail: "close-ups of boxes"

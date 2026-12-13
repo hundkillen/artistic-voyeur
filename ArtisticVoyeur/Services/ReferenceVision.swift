@@ -297,7 +297,7 @@ enum ReferenceVision {
     }
 
     /// "The subject's left hand rests flat on the subject's left buttock."
-    private static func handSentence(_ side: String, on place: String, joints j: [String: CGPoint], aspect: Double) -> String {
+    static func handSentence(_ side: String, on place: String, joints j: [String: CGPoint], aspect: Double) -> String {
         /// The buttock, hip, thigh or knee nearest the wrist: a hand can reach across the body.
         func near(_ part: String) -> String {
             guard let w = j["\(side)Wrist"], let l = j["left\(part)"], let r = j["right\(part)"] else { return side }

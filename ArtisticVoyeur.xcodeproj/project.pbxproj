@@ -33,6 +33,7 @@
 		3529C684A335199D6BE89E3E /* PasteImageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C629050450BEC7306C0983 /* PasteImageMonitor.swift */; };
 		3D63B6AB4ECF8DFB26A5A200 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A798C92CB93B57505E253B /* SettingsStore.swift */; };
 		3E225F6F5E29F208C3AF7381 /* StyleCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1F3C89B6159C5B6DD07D348 /* StyleCollection.swift */; };
+		3E2DEE79180060BCA34CF22B /* PosePainting.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13A9CF9FACD2E198A9F1F05 /* PosePainting.swift */; };
 		402B90533698CADBCA7F27FB /* DepthModelViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C100D50383E21AE79D8E5D /* DepthModelViews.swift */; };
 		40A0EEE52C1B849D39864663 /* ModChoicePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F08C490AF1A2CCC75201A4 /* ModChoicePicker.swift */; };
 		413DDB20E56B46628ADEC899 /* ArtisticVoyeurApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DF802DEA6636D386896A1C /* ArtisticVoyeurApp.swift */; };
@@ -54,6 +55,7 @@
 		629F9D9EE7C1E3804558AD55 /* ChatTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 690EF2C4C6660647BB81FA46 /* ChatTools.swift */; };
 		63C77595E1AE1BE193736A4F /* ChangeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F59EA90800DF7DB2F8BB9A7 /* ChangeLog.swift */; };
 		6534762C9CB9A0B7A65C9867 /* TargetsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 425799AD1AB5391D400193A2 /* TargetsSettingsView.swift */; };
+		66C5F1A62D64928BBC451BEA /* PosePainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98D6A1634F2F34DF4AF5288 /* PosePainter.swift */; };
 		675A722DA38841F0671E9AC8 /* ProfileResearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7FA93F8C017E8FF338DC80 /* ProfileResearch.swift */; };
 		69FBBACDA4CAAAF7E6B58063 /* AppCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFAAE48AF7F7BC986582EC0F /* AppCommands.swift */; };
 		6A01367C60AB71ECC8BCCFB6 /* AnthropicProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE18CD555B54028F9FFB079 /* AnthropicProvider.swift */; };
@@ -121,6 +123,7 @@
 		DE68EB2E1C552C31D9AC4994 /* PromptVariable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6156A883265CCB4EE55A0516 /* PromptVariable.swift */; };
 		DEE3CCA3C0104F4356084B86 /* ImageGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592BCB88DFCC4839433F9EB1 /* ImageGenerator.swift */; };
 		E42DF9C64367EFCC4CE660E3 /* AddActionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA89F488D1FDCE78F86D9FD /* AddActionSheet.swift */; };
+		E58DC0FA5F1A8174D27BCF6A /* PaintPose.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9566C71093B73A21F515200 /* PaintPose.swift */; };
 		E65BBA8F8B6DCE58B3F02AD8 /* ReferencesStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FA5B43A6B6A926DBB58CE61 /* ReferencesStrip.swift */; };
 		ECD1869C88BAEF99C4DD24C6 /* CharactersSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10FB417417B9638E62D3435 /* CharactersSheet.swift */; };
 		ECFA4D31EB457950E684DDE0 /* BatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A37C1ACE6F1FA862508FA674 /* BatchSheet.swift */; };
@@ -251,6 +254,7 @@
 		D1262D6B2EA36BB5B954B179 /* AppFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFiles.swift; sourceTree = "<group>"; };
 		D52AE5AE0162FC983D1E92F3 /* CanvasViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasViewport.swift; sourceTree = "<group>"; };
 		D7338EB6E8F6E0BF9D5E4D79 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
+		D9566C71093B73A21F515200 /* PaintPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintPose.swift; sourceTree = "<group>"; };
 		DF7DD25DC2ADC4AC63D726F1 /* VariationsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VariationsSheet.swift; sourceTree = "<group>"; };
 		DFB9A28A52DBDEE8A4BEA951 /* WebImageCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebImageCollector.swift; sourceTree = "<group>"; };
 		E1328AD4E44CA4AD2E54F327 /* PromptResponseParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptResponseParser.swift; sourceTree = "<group>"; };
@@ -260,6 +264,7 @@
 		E95BE3AC6F8D1E08336FB087 /* SavedCharacter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCharacter.swift; sourceTree = "<group>"; };
 		EF073372A8590448E4DC2AB2 /* ReferenceVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceVision.swift; sourceTree = "<group>"; };
 		EFE18CD555B54028F9FFB079 /* AnthropicProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicProvider.swift; sourceTree = "<group>"; };
+		F13A9CF9FACD2E198A9F1F05 /* PosePainting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePainting.swift; sourceTree = "<group>"; };
 		F22A6577E7108A64647DD596 /* ProviderError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderError.swift; sourceTree = "<group>"; };
 		F237019F0F1EA95EE8152F2D /* TargetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetStore.swift; sourceTree = "<group>"; };
 		F27C903E3339962CF2045A8B /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
@@ -268,6 +273,7 @@
 		F4B0C6B763678574D635E391 /* ModsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsSettingsView.swift; sourceTree = "<group>"; };
 		F5BD54A7AA9C422F238C0546 /* CameraSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSetup.swift; sourceTree = "<group>"; };
 		F806FA42F2E2874FBDA7B18E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F98D6A1634F2F34DF4AF5288 /* PosePainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePainter.swift; sourceTree = "<group>"; };
 		FAFC80DF42E51853346BF16B /* MidjourneySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidjourneySheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -302,6 +308,7 @@
 				5FC56DFCEB5E545CDBEB4F6C /* ModStore.swift */,
 				A4E96B3018342E822342619D /* ModThumbnails.swift */,
 				0DC446120CB738CD99037985 /* NegativeStore.swift */,
+				F98D6A1634F2F34DF4AF5288 /* PosePainter.swift */,
 				6B7FA93F8C017E8FF338DC80 /* ProfileResearch.swift */,
 				7A51680814063E113875AAEC /* PromptBuilder.swift */,
 				E1328AD4E44CA4AD2E54F327 /* PromptResponseParser.swift */,
@@ -346,6 +353,7 @@
 				91206F4D22667FDDD7232C74 /* ImproveRound.swift */,
 				6EF97EA790F0CFE8665B0CD3 /* Languages.swift */,
 				3EECAD4DC2A51F1F44D51802 /* LoadedImage.swift */,
+				F13A9CF9FACD2E198A9F1F05 /* PosePainting.swift */,
 				780986FE20D158029145E38F /* PromptResult.swift */,
 				98CFA51183C4F7755DDD83AA /* PromptSections.swift */,
 				6156A883265CCB4EE55A0516 /* PromptVariable.swift */,
@@ -529,6 +537,7 @@
 			children = (
 				D52AE5AE0162FC983D1E92F3 /* CanvasViewport.swift */,
 				3FF8CFA95267B376D98F0EA0 /* FaceTab.swift */,
+				D9566C71093B73A21F515200 /* PaintPose.swift */,
 				506401312B5E0B55153AF58E /* PeopleBar.swift */,
 				E8BE984B83DDB0E403724587 /* PerspectivePanel.swift */,
 				35579C4F48E2B3EB5B3043C4 /* ReferenceEditorSheet.swift */,
@@ -688,9 +697,12 @@
 				CE3FD8589FD054E99C46E635 /* NegativeStore.swift in Sources */,
 				8EEF4466CDDC4F975F6B9FDE /* NegativesSettingsView.swift in Sources */,
 				9A1BFD0083868506CCEE0AB9 /* OrganizedPromptView.swift in Sources */,
+				E58DC0FA5F1A8174D27BCF6A /* PaintPose.swift in Sources */,
 				3529C684A335199D6BE89E3E /* PasteImageMonitor.swift in Sources */,
 				14C14BA97FF0A0B9EABF86F3 /* PeopleBar.swift in Sources */,
 				B0D64B29B92D2BC3135098C8 /* PerspectivePanel.swift in Sources */,
+				66C5F1A62D64928BBC451BEA /* PosePainter.swift in Sources */,
+				3E2DEE79180060BCA34CF22B /* PosePainting.swift in Sources */,
 				1F036B37B7DF8724A0327B84 /* ProfileAddSheet.swift in Sources */,
 				675A722DA38841F0671E9AC8 /* ProfileResearch.swift in Sources */,
 				B9ED987A9A93EBB285FBF46D /* PromptBuilder.swift in Sources */,

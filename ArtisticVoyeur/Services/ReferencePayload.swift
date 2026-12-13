@@ -28,17 +28,28 @@ enum ReferencePayload {
         let kinds = Dictionary(grouping: aspects, by: ReferenceAspects.kind(of:))
 
         if let pose = kinds[.pose], !pose.isEmpty {
-            let figures = sent.filter { $0.person.pose != nil }
+            let painted = sent.filter { $0.person.usedPainting != nil }
+            if !painted.isEmpty, let picture = paintedPicture(reference, painted), let png = ReferenceVision.pngData(picture) {
+                parts.append(Part(
+                    title: painted.count > 1
+                        ? "Reference \(letter): painted poses of \(painted.count) people (colors only)"
+                        : "Reference \(letter): painted pose (colors only)",
+                    image: EncodedImage(data: png, mediaType: "image/png"),
+                    note: paintedNote(reference, painted), preview: picture
+                ))
+            }
+            let figures = sent.filter { $0.person.usedPainting == nil && $0.person.pose != nil }
             if !figures.isEmpty, let fig = figure(reference, figures), let png = ReferenceVision.pngData(fig) {
                 parts.append(Part(
                     title: figures.count > 1
                         ? "Reference \(letter): poses of \(figures.count) people (stick figures only)"
-                        : "Reference \(letter): pose (stick figure only)",
+                        : "Reference \(letter): pose\(painted.isEmpty ? "" : " of \(heading(reference, figures[0]))") (stick figure only)",
                     image: EncodedImage(data: png, mediaType: "image/png"),
-                    note: (figures.count > 1 ? "" : "Pose description: ") + peopleNote(reference, figures),
+                    note: (figures.count > 1 ? "" : "Pose description: ") + peopleNote(reference, figures)
+                        + (painted.isEmpty ? "" : " The painted people in the other picture are in the same frame, at the same scale."),
                     preview: fig
                 ))
-            } else {
+            } else if painted.isEmpty {
                 parts.append(Part(title: "Reference \(letter): pose", image: nil,
                                   note: "No body pose could be detected in reference \(letter), so its pose isn't used.", preview: nil))
             }
@@ -50,7 +61,8 @@ enum ReferencePayload {
                 ? "In this map DARKER means closer (it's inverted: the background is the brightest)."
                 : "In this map brighter means closer and darker means farther (the background is darkest)."
             var note = "This is a depth map, not a photo. \(polarity)"
-            let figures = sent.filter { $0.person.pose != nil }
+            // A painted pose that goes along says it better than what the app reads.
+            let figures = sent.filter { $0.person.pose != nil && (kinds[.pose] == nil || $0.person.usedPainting == nil) }
             if !figures.isEmpty { note += " On-device pose reading: " + peopleNote(reference, figures) }
             else if !reference.perspective.isEmpty { note += " Perspective: \(reference.perspective.sentence())" }
             parts.append(Part(title: "Reference \(letter): depth map (pose and 3D shape only)",
@@ -125,7 +137,7 @@ enum ReferencePayload {
         }
 
         if !reference.coverStrokes.isEmpty {
-            for i in parts.indices where parts[i].image != nil && !parts[i].title.contains("stick figure")
+            for i in parts.indices where parts[i].image != nil && !parts[i].title.contains("stick figure") && !parts[i].title.contains("painted pose")
                 && !parts[i].title.contains("depth map") {
                 parts[i].note = [parts[i].note, "Flat grey areas are intentionally covered; don't guess what's under them."]
                     .compactMap { $0 }.joined(separator: " ")
@@ -170,6 +182,56 @@ enum ReferencePayload {
         return ReferenceVision.stickFigures(
             ordered.compactMap { item in item.person.pose.map { ($0, several ? item.index : nil, several ? item.letter : nil) } },
             width: reference.pixelWidth, height: reference.pixelHeight)
+    }
+
+    private static func paintedPicture(_ reference: ReferenceImage, _ people: [Sent]) -> CGImage? {
+        let ordered = people.filter { $0.person.id != reference.frontPerson } + people.filter { $0.person.id == reference.frontPerson }
+        let labelled = reference.includedPeople.count > 1
+        return PosePainter.picture(ordered.compactMap { item in item.person.usedPainting.map { ($0, labelled ? item.letter : nil) } },
+                                   width: reference.pixelWidth, height: reference.pixelHeight)
+    }
+
+    /// The colour key, then per person what can't be seen, the corrected reading and what the user chose elsewhere.
+    static func paintedNote(_ reference: ReferenceImage, _ people: [(letter: String, index: Int, person: FigurePerson)]) -> String {
+        let seen = people.map { item in
+            item.person.usedPainting.map { PosePainter.visibleParts($0, width: reference.pixelWidth, height: reference.pixelHeight) } ?? []
+        }
+        let several = reference.includedPeople.count > 1
+        var lines = [PosePainter.key(for: seen.reduce(into: []) { $0.formUnion($1) })]
+        if several {
+            lines.append("""
+            Everyone uses the same colors; the letter on the head says who is who. \(labelRule) Match each one to a person in \
+            the prompt by what "in the prompt" says, otherwise by where they are in the frame. Give everyone their own pose, \
+            never swap or merge them, and make clear whose left or right you mean.
+            """)
+        }
+        func low(_ person: FigurePerson) -> Bool {
+            guard let head = person.painting?.center(of: .head), let hips = person.painting?.center(of: .hips) else { return false }
+            return head.y > hips.y
+        }
+        let shared = [reference.perspective.cameraSentence(headBelowHips: people.allSatisfy { low($0.person) }), reference.perspective.framingSentence]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        if !shared.isEmpty { lines.append(shared) }
+        for (item, visible) in zip(people, seen) {
+            guard let painting = item.person.usedPainting else { continue }
+            let hands = reference.hands(of: item.person)
+            let body = item.person.perspective.bodySentence(headBelowHips: low(item.person))
+            var text: [String] = []
+            if let reading = painting.currentReading {
+                text.append("The pose in words, checked by the user; follow it where the painting is unclear: \(reading)")
+            }
+            text += ["left", "right"].compactMap { side in
+                hands[side].map { ReferenceVision.handSentence(side, on: $0, joints: item.person.pose?.joints ?? [:], aspect: reference.aspectRatio) }
+            }
+            text += [PosePainter.hiddenNote(painting, visible: visible), body].filter { !$0.isEmpty }
+            let all = text.joined(separator: " ")
+            if several { lines.append(heading(reference, item) + ": " + named(all, "Person \(item.letter)")) }
+            else { lines.append(whose(reference, item.person) + all) }
+        }
+        if several, let front = people.first(where: { $0.person.id == reference.frontPerson }) {
+            lines.append("Person \(front.letter) is in front, nearest the camera.")
+        }
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// The poses in words. Written fresh, so poses saved by an earlier version get the current wording too.

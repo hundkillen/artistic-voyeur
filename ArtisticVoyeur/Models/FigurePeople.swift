@@ -7,10 +7,15 @@ struct FigurePerson: Identifiable, Codable, Hashable, Sendable {
     var perspective = PosePerspective()
     var expression: FaceExpression?
     var headCrop: CGRect?
+    var painting: PosePainting?
     /// Off = found in the image, but not sent.
     var included = true
     /// Who this is in the prompt ("the woman in the red coat"). Empty = matched by where they are in the frame.
     var role = ""
+}
+
+extension FigurePerson {
+    var usedPainting: PosePainting? { painting.flatMap { $0.isUsed ? $0 : nil } }
 }
 
 /// Several people in one reference. The fields on `ReferenceImage` itself (pose, perspective, expression, headCrop) are
@@ -23,7 +28,7 @@ extension ReferenceImage {
     /// Everyone, with the edited person's current values. The camera and framing belong to the picture, so all share them.
     var allPeople: [FigurePerson] {
         guard !people.isEmpty else {
-            return [FigurePerson(id: id, pose: pose, perspective: perspective, expression: expression, headCrop: headCrop)]
+            return [FigurePerson(id: id, pose: pose, perspective: perspective, expression: expression, headCrop: headCrop, painting: painting)]
         }
         return people.map { person in
             var person = person
@@ -32,6 +37,7 @@ extension ReferenceImage {
                 person.perspective = perspective
                 person.expression = expression
                 person.headCrop = headCrop
+                person.painting = painting
             }
             person.perspective.cameraAngle = perspective.cameraAngle
             person.perspective.framing = perspective.framing
@@ -70,6 +76,7 @@ extension ReferenceImage {
         perspective = next.perspective
         expression = next.expression
         headCrop = next.headCrop
+        painting = next.painting
     }
 
     /// Everyone found in the image; the first one given as `active` is edited first.
@@ -123,7 +130,7 @@ extension ReferenceImage {
     /// "left in the frame", from the figures of the people who are sent.
     func place(of person: UUID) -> String? {
         let spots = includedPeople.compactMap { item -> (id: UUID, x: Double, y: Double)? in
-            guard let center = item.person.pose?.center else { return nil }
+            guard let center = item.person.usedPainting?.center() ?? item.person.pose?.center else { return nil }
             return (item.person.id, center.x, center.y)
         }
         guard spots.count > 1, let own = spots.first(where: { $0.id == person }) else { return nil }
